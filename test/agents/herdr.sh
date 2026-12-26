@@ -695,10 +695,10 @@ pane_scenario() {
 }
 
 ready_chat() {
-# The chat column's rows between the chat's header and the input card, as the shots of a 1440x900 window place them: the
-# chat pane fills Claude Code's tab under the pane's 30 px header.
+# The chat column's rows between the chat's header and the input card with the usage strip (62 px) at its top, as the
+# shots of a 1440x900 window place them: the chat pane fills Claude Code's tab under the pane's 30 px header.
 CHAT_ROWS_Y=131
-CHAT_ROWS_H=594
+CHAT_ROWS_H=532
 # The chat's content runs from x 374 to 1334 (the Medium column, 960 px): the user's bubbles sit at its right edge, the
 # notices at its middle.
 BUBBLE_EDGE_X=1328
@@ -1075,9 +1075,10 @@ sleep 0.8
 at_chat 800 450
 settled_shot "$SHOTS/claude-chat-long.png"
 echo "shot: claude-chat-long.png"
-# The jump button sits at the bottom centre of the scroll area, 16 px above the input card, whose block (the card and the
-# space around it) is CARD_BLOCK pixels high with one row in its field; the window's status bar takes the last 28 px.
-CARD_BLOCK=148
+# The jump button sits at the bottom centre of the scroll area, 16 px above the input card, whose block (the card with
+# its usage strip and the space around it) is CARD_BLOCK pixels high with one row in its field; the window's status bar
+# takes the last 28 px.
+CARD_BLOCK=210
 at_chat $(( (WINDOW_W + 268) / 2 )) $((WINDOW_H - 28 - CARD_BLOCK - 32)); xdotool click 1
 settled_shot "$SHOTS/claude-chat-jumped.png"
 JUMPED=$(chat_differs "$SHOTS/claude-chat-bottom.png" "$SHOTS/claude-chat-jumped.png")
@@ -1089,6 +1090,31 @@ echo "chat: the jump button brought it back to the newest row"
   return 0
 }
 unit "the parked terminal keeps its card, the chat draws the second turn and a long conversation scrolls and jumps back" --needs "Claude Code takes the prompt and shows its final text in a Herdr terminal" --needs "a click on the header's chat button turns Claude Code's pane into its conversation" --needs "the plugin's binding code answers Claude Code's terminal with the transcript Claude Code wrote, before and after /clear" check_parked_and_long_chat
+
+# check_usage_bar: the usage strip at the top of the input card says, a few seconds after the last reply, what Claude Code's
+# transcript says of its context, in the accessibility tree and drawn: USAGE_AREA is the strip of the 1440x900 window.
+USAGE_AREA="956x58+376+667"
+check_usage_bar() {
+  echo "=== chat: the usage of Claude Code's session at the top of the input card"
+  wait_for "the usage of Claude Code's terminal, with its context and tokens" 60 probe_holds "((d.usage || {})[\"$CLAUDE_T\"] || {}).context && d.usage[\"$CLAUDE_T\"].tokens"
+  echo "usage of $CLAUDE_T: $(probe_settled "JSON.stringify(d.usage[\"$CLAUDE_T\"])")"
+  local name
+  name=$(probe_now "JSON.stringify(d.usage[\"$CLAUDE_T\"].context)" | node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e '
+import { readFileSync } from "node:fs";
+const { tokenWords } = await import(process.argv[1]);
+const { used, size } = JSON.parse(readFileSync(0, "utf8"));
+console.log("Context: " + tokenWords(used) + " of " + tokenWords(size) + " tokens");
+' "$COPY/src/plugins/agents/src/ui/usage-bar/parts.ts")
+  timeout 60 python3 /agents/atspi.py named "$name" 30 || { echo "the chat names no \"$name\"" >&2; exit 1; }
+  echo "named: \"$name\""
+  shot usage-bar
+  # The strip's dark pixels: its words. Its lines and its empty bars are light.
+  local ink
+  ink=$(convert "$SHOTS/usage-bar.png" -crop "$USAGE_AREA" +repage -colorspace Gray -threshold 55% -negate -format '%[fx:int(mean*w*h)]' info: 2> /dev/null)
+  [ "$ink" -ge 200 ] || { echo "the usage strip holds $ink dark pixels: its words are not drawn" >&2; exit 1; }
+  echo "drawn: the strip's words, $ink dark pixels"
+}
+unit "the usage of the agent's session shows at the top of the input card" --needs "the parked terminal keeps its card, the chat draws the second turn and a long conversation scrolls and jumps back" check_usage_bar
 
 # card_shot <png>: a shot of the window once the card has been drawn for a moment (its caret blinks, so it never settles).
 card_shot() {
@@ -1395,7 +1421,7 @@ PILL_PROMPT=$(node -p 'require("/agents/replies.json").pill.prompt')
 # seconds, and it fades. PILL_AREA is that corner of the 1440x900 window, where nothing else is drawn: the
 # pill changes at least PILL_PIXELS of it, and the corner without the pill differs from another such shot by at most
 # PILL_NOISE.
-PILL_AREA="175x170+1240+556"
+PILL_AREA="175x170+1240+494"
 PILL_PIXELS=300
 PILL_NOISE=40
 # The Done pill is a bare check of about 20 pixels at the 5% tolerance: once it faded, a corner that holds the turn's own

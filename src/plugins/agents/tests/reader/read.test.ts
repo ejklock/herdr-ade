@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { HelperRun, HelperRunners, UsageSnapshot } from "@herdr-ade/agent-port";
 import { harnessFor, usageWatcherOf } from "../../src/adapters/registry.ts";
-import { parseWant, UsagePublisher, type StartWatch, type UsageTarget } from "../../src/reader/read.ts";
+import { UsagePublisher, type StartWatch, type UsageTarget } from "../../src/reader/read.ts";
 
 const CLAUDE = "claude";
 const PI = "pi";
@@ -24,63 +24,6 @@ const snapshot = (terminal: string, used = 10): UsageSnapshot => ({
   costUsd: null,
   limitsNote: null,
   windows: [],
-});
-
-describe("the terminals a consumer wants", () => {
-  it("keeps each entry with a terminal, a machine (null for this computer) and the key of its program", () => {
-    assert.deepEqual(
-      parseWant([
-        { terminal: "t3", machine: null, program: CLAUDE },
-        { terminal: "box/t1", machine: "box", program: PI },
-      ]),
-      [target("t3"), target("box/t1", "box", PI)],
-    );
-  });
-
-  it("reads an entry with no machine as this computer", () => {
-    assert.deepEqual(parseWant([{ terminal: "t3", program: CLAUDE }]), [target("t3")]);
-  });
-
-  it("leaves out an entry whose program is missing, empty or not a string", () => {
-    assert.deepEqual(
-      parseWant([
-        { terminal: "t1", machine: null },
-        { terminal: "t2", machine: null, program: "" },
-        { terminal: "t3", machine: null, program: 7 },
-        { terminal: "t4", machine: null, program: null },
-        { terminal: "t5", machine: null, program: CLAUDE },
-      ]),
-      [target("t5")],
-    );
-  });
-
-  it("leaves out an entry with no terminal, a machine that is not a name, or one that is not an object", () => {
-    assert.deepEqual(
-      parseWant([
-        { machine: "box", program: CLAUDE },
-        { terminal: "t1", machine: 3, program: CLAUDE },
-        "t2",
-        null,
-        { terminal: "t3", machine: null, program: CLAUDE },
-      ]),
-      [target("t3")],
-    );
-  });
-
-  it("keeps a terminal asked for twice once, as its first entry", () => {
-    assert.deepEqual(
-      parseWant([
-        { terminal: "t3", machine: null, program: CLAUDE },
-        { terminal: "t3", machine: null, program: PI },
-      ]),
-      [target("t3")],
-    );
-  });
-
-  it("wants nothing when the value is not a list", () => {
-    assert.deepEqual(parseWant(undefined), []);
-    assert.deepEqual(parseWant({ terminal: "t3", program: CLAUDE }), []);
-  });
 });
 
 /** Herdr's shared state as a store: what any mod reads back, and how many sets made every mod redraw. */
@@ -115,30 +58,32 @@ class Watches {
 }
 
 describe("publishing the wanted terminals' snapshots", () => {
-  const setUp = (want: unknown = [target("t1")]) => {
+  const setUp = () => {
     const store = new SharedStore();
     const watches = new Watches();
-    store.values.set("usage.want", want);
     const publisher = new UsagePublisher({
       shared: store.shared,
       setShared: store.setShared,
       startWatch: watches.start,
     });
-    return { store, watches, publisher };
+    /** The chats on screen, with those open in tabs not shown. */
+    const reconcile = (wanted: UsageTarget[], hidden: string[] = []) =>
+      publisher.reconcile({ wanted, open: new Set([...wanted.map(({ terminal }) => terminal), ...hidden]) });
+    return { store, watches, publisher, reconcile };
   };
 
   it("starts nothing for an empty want, and publishes an empty map once", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([]);
-    publisher.reconcile([]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([]);
+    reconcile([]);
     assert.equal(watches.started.length, 0);
     assert.equal(store.sets, 1);
     assert.deepEqual(store.values.get("usage.byTerminal"), {});
   });
 
   it("starts one watch for a new terminal, given its machine and program", () => {
-    const { watches, publisher } = setUp();
-    publisher.reconcile([target("box/t3", "box")]);
+    const { watches, reconcile } = setUp();
+    reconcile([target("box/t3", "box")]);
     assert.deepEqual(
       watches.started.map((started) => started.target),
       [target("box/t3", "box")],
@@ -146,10 +91,10 @@ describe("publishing the wanted terminals' snapshots", () => {
   });
 
   it("starts no second watch when the same terminal is wanted again", () => {
-    const { watches, publisher } = setUp();
-    publisher.reconcile([target("t1")]);
-    publisher.reconcile([target("t1")]);
-    publisher.reconcile([target("t1"), target("t2")]);
+    const { watches, reconcile } = setUp();
+    reconcile([target("t1")]);
+    reconcile([target("t1")]);
+    reconcile([target("t1"), target("t2")]);
     assert.deepEqual(
       watches.started.map((started) => started.target.terminal),
       ["t1", "t2"],
@@ -157,11 +102,11 @@ describe("publishing the wanted terminals' snapshots", () => {
   });
 
   it("closes the watch of a terminal no longer wanted and removes its snapshot", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("t1"), target("t2")]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("t1"), target("t2")]);
     watches.started[0]?.publish(snapshot("t1"));
     watches.started[1]?.publish(snapshot("t2"));
-    publisher.reconcile([target("t2")]);
+    reconcile([target("t2")]);
     assert.deepEqual(
       watches.started.map((started) => started.closed),
       [true, false],
@@ -170,35 +115,35 @@ describe("publishing the wanted terminals' snapshots", () => {
   });
 
   it("starts nothing for a program with no usage part", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("t1", null, PI)]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("t1", null, PI)]);
     assert.equal(watches.started.length, 0);
     assert.deepEqual(store.values.get("usage.byTerminal"), {});
   });
 
   it("publishes a watch's snapshot keyed by Herdr's terminal id", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("box/t3", "box")]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("box/t3", "box")]);
     watches.started[0]?.publish(snapshot("box/t3"));
     assert.deepEqual(store.values.get("usage.byTerminal"), { "box/t3": snapshot("box/t3") });
   });
 
   it("sets the shared key only when the published map changed", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("t1")]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("t1")]);
     const setsAtStart = store.sets;
     watches.started[0]?.publish(snapshot("t1"));
     watches.started[0]?.publish(snapshot("t1"));
-    publisher.reconcile([target("t1")]);
+    reconcile([target("t1")]);
     assert.equal(store.sets, setsAtStart + 1);
     watches.started[0]?.publish(snapshot("t1", 20));
     assert.equal(store.sets, setsAtStart + 2);
   });
 
   it("drops a snapshot that arrives after its terminal left", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("t1")]);
-    publisher.reconcile([]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("t1")]);
+    reconcile([]);
     const sets = store.sets;
     watches.started[0]?.publish(snapshot("t1"));
     assert.equal(store.sets, sets);
@@ -206,9 +151,9 @@ describe("publishing the wanted terminals' snapshots", () => {
   });
 
   it("drops a snapshot of a watch that a restart replaced", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("t1", null, CLAUDE)]);
-    publisher.reconcile([target("t1", "box", CLAUDE)]);
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("t1", null, CLAUDE)]);
+    reconcile([target("t1", "box", CLAUDE)]);
     assert.deepEqual(
       watches.started.map((started) => started.closed),
       [true, false],
@@ -220,15 +165,15 @@ describe("publishing the wanted terminals' snapshots", () => {
   });
 
   it("removes a snapshot another mod left in the shared key when the terminal is not wanted", () => {
-    const { store, publisher } = setUp();
+    const { store, reconcile } = setUp();
     store.values.set("usage.byTerminal", { t9: snapshot("t9") });
-    publisher.reconcile([]);
+    reconcile([]);
     assert.deepEqual(store.values.get("usage.byTerminal"), {});
   });
 
   it("closes every watch when it is closed, and publishes nothing from them afterwards", () => {
-    const { store, watches, publisher } = setUp();
-    publisher.reconcile([target("t1"), target("t2")]);
+    const { store, watches, publisher, reconcile } = setUp();
+    reconcile([target("t1"), target("t2")]);
     watches.started[0]?.publish(snapshot("t1"));
     const sets = store.sets;
     publisher.close();
@@ -241,19 +186,29 @@ describe("publishing the wanted terminals' snapshots", () => {
     assert.deepEqual(store.values.get("usage.byTerminal"), { t1: snapshot("t1") });
   });
 
-  it("refresh reconciles with the terminals the shared want key names now", () => {
-    const { store, watches, publisher } = setUp([
-      { terminal: "t1", machine: null, program: CLAUDE },
-      { terminal: "t2", machine: null },
-    ]);
-    publisher.refresh();
-    assert.deepEqual(
-      watches.started.map((started) => started.target.terminal),
-      ["t1"],
-    );
-    store.values.set("usage.want", []);
-    publisher.refresh();
+  it("keeps the last snapshot of a chat in a tab not shown, with no watch running for it, until the chat closes", () => {
+    const { store, watches, reconcile } = setUp();
+    reconcile([target("t1")]);
+    watches.started[0]?.publish(snapshot("t1"));
+    reconcile([], ["t1"]);
     assert.equal(watches.started[0]?.closed, true);
+    assert.deepEqual(store.values.get("usage.byTerminal"), { t1: snapshot("t1") });
+    reconcile([target("t1")]);
+    assert.deepEqual([watches.started.length, store.values.get("usage.byTerminal")], [2, { t1: snapshot("t1") }]);
+    reconcile([]);
+    assert.deepEqual(store.values.get("usage.byTerminal"), {});
+  });
+
+  it("goes on with a watch while Herdr names no program for its terminal, and starts none for one with no name", () => {
+    const { watches, reconcile } = setUp();
+    reconcile([target("t1", null, "")]);
+    assert.equal(watches.started.length, 0);
+    reconcile([target("t1")]);
+    reconcile([target("t1", null, "")]);
+    assert.deepEqual(
+      watches.started.map((started) => started.closed),
+      [false],
+    );
   });
 });
 

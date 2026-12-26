@@ -49,6 +49,7 @@ export default class PaneProbe extends View {
       active: shared("workspaces.active") ?? null,
       chatPanes: shared("chat.panes") ?? null,
       paneButtons: shared("chat.pane-buttons") ?? null,
+      usage: shared("usage.byTerminal") ?? null,
     };
     const text = JSON.stringify(state);
     // The same state is logged again every five seconds, so a quiet log still shows the probe was looking.

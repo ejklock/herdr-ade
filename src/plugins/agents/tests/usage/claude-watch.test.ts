@@ -729,12 +729,13 @@ describe("a watch follows the session its terminal is in now", () => {
     rig.bind = () => binding.promise;
     await rig.clock.advance(30_000);
     const published = rig.published.length;
+    const described = rig.described.length;
     rig.watch?.close();
     binding.resolve(boundToOther);
     await rig.clock.advance(120_000);
     assert.equal(rig.follows.length, 1);
     assert.equal(rig.published.length, published);
-    assert.equal(rig.binds.length, 1);
+    assert.equal(rig.described.length, described);
   });
 
   it("asks the binder again when the terminal first could not be bound, then follows the session it finds, still checking it", async () => {

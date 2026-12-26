@@ -17,6 +17,7 @@ import { cardElapsed } from "#ui/pill/running-pill.ts";
 import { drawRequestCard } from "#ui/request/view/draw-request.ts";
 import type { ChatSession, SessionState } from "#chat-view/session.ts";
 import { MAIN_ENTRY } from "#chat-view/subagent-keys.ts";
+import { drawUsageBar } from "#ui/usage-bar/view/draw-usage-bar.ts";
 import { onOwnWords } from "#chat-view/request-card.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
 
@@ -133,6 +134,7 @@ function inputCard(
   parts.frame.attach("field");
   return drawCard({
     ...inputs,
+    usage: drawUsageBar({ palette, ticking: parts.ticking }, model.app.usage),
     palette,
     width,
     field,

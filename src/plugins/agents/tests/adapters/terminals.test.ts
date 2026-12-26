@@ -38,6 +38,7 @@ describe("the branch the drawing shows", () => {
       window: () => null,
       local: () => undefined,
       places,
+      usage: () => undefined,
     } as unknown as TerminalHost).appSeen(terminal).branch;
   const PLACES = { t1: { folder: "/w/app", branch: "fix/login" }, t2: { folder: "/w/none", branch: null } };
   const unread = (): never => assert.fail("read with the terminal in a pane");
@@ -66,6 +67,39 @@ describe("the branch the drawing shows", () => {
       branch("t1", [chat], () => undefined),
       undefined,
     );
+  });
+});
+
+describe("the usage the drawing shows", () => {
+  const snapshot = { version: 1, agent: "claude-code", terminal: "t1", at: "2026-12-26T12:00:00Z", windows: [] };
+  const usage = (terminal: string | undefined, byTerminal: unknown) =>
+    terminalReads({
+      agents: () => [],
+      panes: () => [],
+      terminals: () => [],
+      settings: () => ({}),
+      layoutOptions: () => ({}),
+      theme: () => ({}),
+      window: () => null,
+      local: () => undefined,
+      places: () => undefined,
+      usage: () => byTerminal,
+    } as unknown as TerminalHost).appSeen(terminal).usage;
+
+  it("is the one published for the pane's terminal", () => {
+    assert.equal(usage("t1", { t1: snapshot, t2: { ...snapshot, terminal: "t2" } })?.terminal, "t1");
+  });
+
+  it("is none for a pane that names no terminal, one not published and a value of another shape", () => {
+    for (const [terminal, value] of [
+      [undefined, { t1: snapshot }],
+      ["t9", { t1: snapshot }],
+      ["constructor", {}],
+      ["t1", { t1: { ...snapshot, version: 2 } }],
+      ["t1", "none"],
+      ["t1", undefined],
+    ] as const)
+      assert.equal(usage(terminal, value), undefined);
   });
 });
 

@@ -1,6 +1,6 @@
-// Publishes the usage of the terminals a consumer wants: one watch per wanted terminal, started when it is first
-// wanted and closed when it is not, each handing over the snapshot it computes, and one shared key holding them all.
-import { BY_TERMINAL_KEY, WANT_KEY, isName, nameOf, type UsageSnapshot } from "@herdr-ade/agent-port";
+// Publishes the usage of the terminals whose chat is on screen: one watch per terminal, started when its chat comes on
+// screen and closed when it leaves, each handing over the snapshot it computes, and one shared key holding them all.
+import { BY_TERMINAL_KEY, type UsageSnapshot } from "@herdr-ade/agent-port";
 
 /**
  * A terminal whose usage a consumer shows: Herdr's terminal id, the machine it runs on (null for this computer) and
@@ -18,34 +18,13 @@ export type UsageWatch = { close(): void };
  */
 export type StartWatch = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch | undefined;
 
-/** The machine an entry names: null for this computer when it names none; undefined when what it names is not a name. */
-const machineOf = (value: unknown): string | null | undefined =>
-  value === undefined || value === null ? null : nameOf(value);
-
-function targetOf(entry: unknown): UsageTarget | undefined {
-  if (typeof entry !== "object" || entry === null) return undefined;
-  const { terminal, machine, program } = entry as Record<string, unknown>;
-  const machineName = machineOf(machine);
-  if (!isName(terminal) || !isName(program) || machineName === undefined) return undefined;
-  return { terminal, machine: machineName, program };
-}
-
-/**
- * The terminals a consumer asked for in the shared want key.
- *
- * @param {unknown} value - The key's value, as any mod may have set it.
- * @returns {UsageTarget[]} Each well-formed entry once, by terminal; an entry with no terminal, no program or a machine
- *   that is not a name is left out, and a value that is not a list wants nothing.
- */
-export function parseWant(value: unknown): UsageTarget[] {
-  if (!Array.isArray(value)) return [];
-  const byTerminal = new Map<string, UsageTarget>();
-  for (const entry of value) {
-    const target = targetOf(entry);
-    if (target !== undefined && !byTerminal.has(target.terminal)) byTerminal.set(target.terminal, target);
-  }
-  return [...byTerminal.values()];
-}
+/** The chats the publisher keeps the usage of. */
+export type ChatUsage = {
+  /** The terminals whose usage is on screen, each once; a program that is empty is one Herdr does not name now. */
+  readonly wanted: readonly UsageTarget[];
+  /** The terminals of every chat that is open, on screen or not. */
+  readonly open: ReadonlySet<string>;
+};
 
 /** What the publisher reaches: Herdr's shared state, and the start of a watch. */
 export type PublishHost = {
@@ -54,44 +33,50 @@ export type PublishHost = {
   startWatch: StartWatch;
 };
 
-/** A terminal's running watch, the target it was started for and the snapshot it last published. */
-type Running = { target: UsageTarget; watch: UsageWatch; snapshot: UsageSnapshot | undefined };
+/** A terminal's running watch and the target it was started for. */
+type Running = { target: UsageTarget; watch: UsageWatch };
 
 /**
- * Keeps one watch per wanted terminal and publishes their snapshots under the by-terminal key: a watch is started the
- * first time its terminal is wanted and closed, with its snapshot removed, when it is not wanted any more.
+ * Keeps one watch per wanted terminal and publishes their snapshots under the by-terminal key. A watch is closed when its
+ * terminal is not wanted any more; its last snapshot stays while the chat is open, so the bar of a chat that comes back on
+ * screen says what it said until the new watch knows better.
  */
 export class UsagePublisher {
   private readonly host: PublishHost;
   private readonly running = new Map<string, Running>();
+  /** The last snapshot of each terminal whose chat is open. */
+  private readonly snapshots = new Map<string, UsageSnapshot>();
 
   constructor(host: PublishHost) {
     this.host = host;
   }
 
-  /** Reconciles the watches with the terminals the shared want key names now. */
-  refresh(): void {
-    this.reconcile(parseWant(this.host.shared(WANT_KEY)));
-  }
-
   /**
    * Starts the watch of each terminal newly wanted (or wanted on another machine or as another program), closes the
-   * watch of each that is not wanted, and publishes the snapshots when they changed.
+   * watch of each that is not wanted, and publishes the snapshots when they changed. A terminal whose program Herdr does
+   * not name now keeps the watch it has.
    *
-   * @param {readonly UsageTarget[]} wanted - The terminals whose usage is shown, each once.
+   * @param {ChatUsage} chats - The terminals whose usage is on screen and those of every open chat.
    */
-  reconcile(wanted: readonly UsageTarget[]): void {
+  reconcile({ wanted, open }: ChatUsage): void {
     const names = new Set(wanted.map((target) => target.terminal));
     for (const [terminal, running] of this.running) {
       if (!names.has(terminal)) this.stop(terminal, running);
     }
-    for (const target of wanted) {
-      const running = this.running.get(target.terminal);
-      if (running !== undefined && sameTarget(running.target, target)) continue;
-      if (running !== undefined) this.stop(target.terminal, running);
-      this.start(target);
-    }
+    for (const terminal of this.snapshots.keys()) if (!open.has(terminal)) this.snapshots.delete(terminal);
+    for (const target of wanted) this.watch(target);
     this.publish();
+  }
+
+  /** Sees to it that the terminal's watch is one of this target. */
+  private watch(target: UsageTarget): void {
+    const running = this.running.get(target.terminal);
+    if (target.program === "" || (running !== undefined && sameTarget(running.target, target))) return;
+    if (running !== undefined) {
+      this.stop(target.terminal, running);
+      this.snapshots.delete(target.terminal);
+    }
+    this.start(target);
   }
 
   /** Closes every watch, for a window that is going away; what was published stays as it was. */
@@ -104,11 +89,11 @@ export class UsagePublisher {
     const watch = this.host.startWatch(target, (snapshot) => {
       // A snapshot that arrives after its watch was closed or replaced is not published.
       if (entry.running === undefined || this.running.get(target.terminal) !== entry.running) return;
-      entry.running.snapshot = snapshot;
+      this.snapshots.set(target.terminal, snapshot);
       this.publish();
     });
     if (watch === undefined) return;
-    entry.running = { target, watch, snapshot: undefined };
+    entry.running = { target, watch };
     this.running.set(target.terminal, entry.running);
   }
 
@@ -119,10 +104,7 @@ export class UsagePublisher {
 
   /** Sets the shared key only when the snapshots changed, since every mod redraws on each set. */
   private publish(): void {
-    const byTerminal: Record<string, UsageSnapshot> = {};
-    for (const [terminal, running] of this.running) {
-      if (running.snapshot !== undefined) byTerminal[terminal] = running.snapshot;
-    }
+    const byTerminal = Object.fromEntries(this.snapshots);
     if (JSON.stringify(this.host.shared(BY_TERMINAL_KEY)) === JSON.stringify(byTerminal)) return;
     this.host.setShared(BY_TERMINAL_KEY, byTerminal);
   }

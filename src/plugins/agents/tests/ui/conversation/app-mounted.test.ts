@@ -42,7 +42,7 @@ import { longTranscript } from "./long-transcript.ts";
 
 // The specifier is a variable so the test typecheck, which has no Herdr types, does not follow it.
 const HERDR = "herdr";
-const host = (await import(HERDR)) as Omit<TerminalHost, "local" | "places">;
+const host = (await import(HERDR)) as Omit<TerminalHost, "local" | "places" | "usage">;
 const { appSeen } = terminalReads({
   agents: host.agents,
   panes: host.panes,
@@ -52,6 +52,7 @@ const { appSeen } = terminalReads({
   theme: host.theme,
   window: host.window,
   places: () => undefined,
+  usage: () => undefined,
   local: () => undefined,
 });
 

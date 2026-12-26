@@ -28,6 +28,7 @@ import {
   window,
   writeTextFile,
 } from "herdr";
+import { BY_TERMINAL_KEY } from "@herdr-ade/agent-port";
 import { LogWriter, TERMINAL_PLACES_SHARED } from "@herdr-ade/kernel";
 import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners, type FoundHere } from "#helper/runner.ts";
@@ -143,6 +144,7 @@ const reads = terminalReads({
   theme,
   window,
   places: () => sharedValue(TERMINAL_PLACES_SHARED),
+  usage: () => sharedValue(BY_TERMINAL_KEY),
   local: listedHere,
 });
 
