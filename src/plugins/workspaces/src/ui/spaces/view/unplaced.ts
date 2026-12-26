@@ -44,6 +44,9 @@ function unplacedRow(model: Model, term: TerminalFacts, send: Send): Element {
     .rounded(6)
     .text_size(12.5)
     .hover((s) => s.bg(paint(t, "hover")))
+    .on_hover((on) => {
+      if (on) send({ type: "unplacedHovered", address: term.address });
+    })
     .child(svg("mods/workspace-chrome/terminal.svg").size(13).flex_none().text_color(paint(t, "dim")))
     .child(
       div()

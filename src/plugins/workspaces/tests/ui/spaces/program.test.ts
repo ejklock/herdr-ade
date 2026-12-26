@@ -109,6 +109,8 @@ function readsOf(state: HostState): Reads {
 
 type Answers = {
   machines?: HcMachine[] | null;
+  /** The folder each terminal works in now; one that is not here cannot be told. */
+  folders?: Record<string, string>;
   /** What git says for a place; without it a look at git never ends. */
   git?: (cmd: Extract<Command, { type: "checkGit" }>) => GitAnswer;
 };
@@ -139,6 +141,10 @@ function start(over: Partial<HostState> = {}, answers: Partial<Answers> = {}) {
       return { type: "folderPicked", folder: "/work/picked", create: cmd.create };
     },
     setGroup: (cmd) => void commands.push(cmd),
+    locateTerminal: (cmd) => {
+      commands.push(cmd);
+      return { type: "terminalLocated", address: cmd.address, folder: answers.folders?.[cmd.address] };
+    },
     placeTerminal: (cmd) => void commands.push(cmd),
     checkGit: (cmd) => {
       commands.push(cmd);
@@ -691,6 +697,32 @@ describe("the terminals no space holds", () => {
     assert.deepEqual(only(commands, "placeTerminal"), [
       { type: "placeTerminal", args: ["label", "t1", "herdr.space=s2"], spaceId: "s2" },
     ]);
+  });
+
+  it("asks where a terminal works when the pointer comes over its row, and names the space that works there", async () => {
+    const { host, commands } = start(
+      {
+        spaces: [space("s1", { active: true }), space("s2", { name: "notes" })],
+        panes: [pane("s2", { cwd: "/work/notes" })],
+        terminals,
+      },
+      { folders: { t1: "/work/notes" } },
+    );
+    const offer = () => byId(host, "unplaced-add-t1")?.calls.find(({ name }) => name === "tooltip")?.args[0];
+    assert.equal(offer(), "Add to s1");
+    const before = only(commands, "locateTerminal").length;
+    const hover = (on: boolean) => {
+      const handler = byId(host, "unplaced-t1")?.calls.find(({ name }) => name === "on_hover")?.args[0];
+      (handler as (on: boolean) => void)(on);
+      host.settle();
+    };
+    hover(false);
+    assert.equal(only(commands, "locateTerminal").length, before);
+    hover(true);
+    assert.deepEqual(only(commands, "locateTerminal").slice(before), [{ type: "locateTerminal", address: "t1" }]);
+    await host.idle();
+    assert.equal(offer(), "Add to notes");
+    assert.match(textOf(byId(host, "unplaced-t1") as ElementNode), /node\|notes/);
   });
 
   it("adds a terminal to its project's space when that space shows only a chat", () => {

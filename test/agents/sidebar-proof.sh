@@ -51,6 +51,8 @@
 #   chat-branch-terminal.png    the agent in its terminal, its branch in the status bar
 #   chat-branch.png             the same agent shown as a chat, with the same branch
 #   chat-branch-switched.png    the chat after a turn during which the branch was switched
+#   unplaced-row.png            a terminal under Unplaced, opened in one space's folder and working in another's
+#   unplaced-added.png          after the + of its row was pressed
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -90,6 +92,7 @@
 #   - the worktree items of a space whose agent is shown as a chat act in the folder the space was opened from, or "Remove worktree"
 #     removes one while the agent is behind its chat, or not the agent's once its terminal is shown,
 #   - the branch of an agent shown as a chat is not looked up when its chat opens, or when a turn ends,
+#   - the + of an Unplaced row adds the terminal to the space of the folder it was opened in, not of the one it works in now,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -127,6 +130,8 @@ BAR_PIXELS=40
 # and on the menu's card style row, under its heading.
 CARD_POINT=(134 577)
 AWAY_POINT=(900 500)
+# The middle of the + of a row under Unplaced, across.
+UNPLACED_ADD_X=210
 # The sidebar's Files view button, and the first row of the editor's Files view.
 FILES_BUTTON=(186 77)
 FIRST_FILE=(70 173)
@@ -1508,6 +1513,45 @@ show_tab "$HOME_TAB"
   return 0
 }
 unit "the card and the status bar say the branch of an agent shown as a chat" --needs "Escape ends the held turn and the card says Done" check_chat_branch
+
+# space_label <terminal>: the space the core holds the terminal in by its label; nothing for none.
+space_label() {
+  hc get "$1" --json 2> /dev/null | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).labels?.["herdr.space"] ?? ""'
+}
+
+check_unplaced_add() {
+
+# --- The "+" of an "Unplaced" row adds the terminal to the space of the folder it works in now. The terminal is opened in the
+# folder another space works in and goes to the first space's by `cd`, so the space it lands in says which folder was taken.
+local term y
+app_do space.select "{\"id\":\"$OTHER_SPACE\"}" > /dev/null 2>&1
+term=$(hc run --bg --json --no-parent --name loose --cwd /tmp -- bash -c 'cd /work && exec sleep infinity' 2>&1 | field address)
+[ -n "$term" ] || harness_fails "hc run answered no address"
+wait_for "the terminal in /work" 10 bash -c "hc get $term --json | tr -d ' \n' | grep -q '\"foreground\":{[^}]*\"cwd\":\"/work\"'" || harness_fails "$term is not in /work: $(hc get "$term" --json 2>&1 | tr -d '\n ' | cut -c1-400)"
+point "${AWAY_POINT[@]}"
+# The list asks where a new row's terminal works at its next look, every five seconds, in the active window alone; with no
+# window manager here that is the one with the keyboard.
+xdotool windowfocus "$WINDOW"
+sleep 7
+shot unplaced-row "a terminal opened in one space's folder that works in another's, under Unplaced"
+for y in $(seq 250 10 440); do
+  point "$UNPLACED_ADD_X" "$y"
+  sleep 0.2
+  xdotool click 1
+  sleep 0.4
+  [ -z "$(space_label "$term")" ] || break
+done
+sleep 1
+echo "unplaced: $term added at $y to '$(space_label "$term")', the first space is $FIRST_SPACE, the other $OTHER_SPACE"
+shot unplaced-added "after its + was pressed"
+[ -n "$(space_label "$term")" ] || harness_fails "no press on the + of the Unplaced row added $term"
+[ "$(space_label "$term")" = "$FIRST_SPACE" ] || fails "the + of the Unplaced row added the terminal to the space of the folder it was opened in, not of the one it works in"
+app_do terminal.kill "{\"terminal\":\"$term\"}" > /dev/null 2>&1
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the + of an Unplaced row adds the terminal to the space of the folder it works in now" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_unplaced_add
 
 check_no_errors() {
 

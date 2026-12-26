@@ -6,6 +6,7 @@ import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Adapters } from "@herdr-ade/view-program";
 import { runHost } from "#adapters/host.ts";
 import { focusSpaceAdapter } from "#adapters/project-focus.ts";
+import { folderOfTerminal } from "#adapters/repo.ts";
 import { settleStore } from "#adapters/settle-store.ts";
 import { listedPanes, listedSpaces } from "#adapters/space-list.ts";
 import { changeStoreFile } from "#adapters/store-file.ts";
@@ -230,6 +231,11 @@ export const spacesAdapters: Adapters<Command, Msg> = {
     folder: await runHost({ verb: "pickFolder", prompt: FOLDER_PICKER_BUTTON }),
   }),
   setGroup,
+  locateTerminal: async ({ address }) => ({
+    type: "terminalLocated",
+    address,
+    folder: await folderOfTerminal(address).catch(() => undefined),
+  }),
   placeTerminal,
   checkGit: async (cmd) => {
     const startedAt = Date.now();

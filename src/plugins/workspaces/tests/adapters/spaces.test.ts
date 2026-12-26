@@ -152,6 +152,33 @@ describe("the machines `hc machine ls --json` lists", () => {
   });
 });
 
+describe("where a terminal works", () => {
+  const located = (reply: () => unknown) => {
+    stub.state.hcAnswer = reply;
+    return spacesAdapters.locateTerminal({ type: "locateTerminal", address: "box/t1" });
+  };
+  const told = (folder: string | undefined) => ({ type: "terminalLocated", address: "box/t1", folder });
+
+  it("is the folder of its foreground program, not the one it was opened in", async () => {
+    const stdout = JSON.stringify({ cwd: "/opened", foreground: { cwd: "/work/now" } });
+    assert.deepEqual(await located(() => ({ code: 0, stdout, stderr: "" })), told("/work/now"));
+    assert.deepEqual(called("hc"), [[["get", "box/t1", "--json"]]]);
+  });
+
+  it("is not told when the core does not say, answers no JSON or cannot be asked", async () => {
+    const answers = [
+      { code: 0, stdout: '{"cwd":"/opened","foreground":null}', stderr: "" },
+      { code: 1, stdout: "", stderr: "no such terminal" },
+      { code: 0, stdout: "not JSON", stderr: "" },
+    ];
+    for (const answer of answers) assert.deepEqual(await located(() => answer), told(undefined));
+    const broken = () => {
+      throw new Error("no hc");
+    };
+    assert.deepEqual(await located(broken), told(undefined));
+  });
+});
+
 describe("putting a space in a group", () => {
   const store = {
     version: 1,

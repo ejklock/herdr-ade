@@ -866,6 +866,46 @@ describe("the terminals no space holds", () => {
     assert.deepEqual(feed(start([space("s1")]), { type: "unplacedAddRequested", address: "t1" }).commands, []);
   });
 
+  describe("the folder each works in", () => {
+    const spaces = [space("s1", { active: true }), space("s2")];
+    const moved = { ...live1, cwd: "/work/opened" };
+    const panes = [pane("s1", { cwd: "/work/opened" }), pane("s2", { cwd: "/work/now" })];
+    const from = () => modelOf({ spaces, panes, terminals: [moved] }, { git: looked(...spaces) });
+    const tickOf = (inFront = true): Msg => ({
+      type: "tick",
+      now: 1,
+      live: { spaces, panes, layouts: [], inFront, active: undefined, focusFlag: undefined },
+    });
+    const located = (folder?: string): Msg => ({ type: "terminalLocated", address: "t1", folder });
+    const asks = (...msgs: Msg[]) => feed(from(), ...msgs).commands.filter(({ type }) => type === "locateTerminal");
+    const added = (...msgs: Msg[]) =>
+      feed(from(), ...msgs, { type: "unplacedAddRequested", address: "t1" }).commands.flatMap((command) =>
+        command.type === "placeTerminal" ? [command.spaceId] : [],
+      );
+    const ASK = { type: "locateTerminal", address: "t1" };
+
+    it("is asked for once while the list is in front, and again when the pointer comes over the row", () => {
+      assert.deepEqual(asks(tickOf(), tickOf()), [ASK]);
+      assert.deepEqual(asks(tickOf(false)), []);
+      assert.deepEqual(asks(tickOf(), located("/work/now"), tickOf()), [ASK]);
+      assert.deepEqual(asks(tickOf(), { type: "unplacedHovered", address: "t1" }), [ASK, ASK]);
+    });
+
+    it("says the space it is added to, that of the folder it was opened in standing in until the core tells", () => {
+      assert.deepEqual(added(tickOf()), ["s1"]);
+      assert.deepEqual(added(tickOf(), located()), ["s1"]);
+      assert.deepEqual(added(tickOf(), located("/work/now")), ["s2"]);
+      assert.deepEqual(added(tickOf(), located("/work/now"), { type: "unplacedHovered", address: "t1" }), ["s2"]);
+    });
+
+    it("is forgotten once a space holds the terminal", () => {
+      const held: Msg = { type: "terminalsRead", terminals: [{ ...moved, labels: { "herdr.space": "s1" } }] };
+      const free: Msg = { type: "terminalsRead", terminals: [moved] };
+      assert.deepEqual(asks(tickOf(), located("/work/now"), held, tickOf(), free, tickOf()), [ASK, ASK]);
+      assert.deepEqual(added(tickOf(), held, tickOf(), located("/work/now"), free), ["s1"]);
+    });
+  });
+
   it("closes a terminal through Herdr", () => {
     const { commands } = feed(start(), { type: "unplacedCloseRequested", address: "t1" });
     assert.deepEqual(commands, [{ type: "run", name: "terminal.kill", args: { terminal: "t1" } }]);

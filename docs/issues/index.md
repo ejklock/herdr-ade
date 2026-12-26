@@ -24,6 +24,7 @@
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
 * [0101 — The worktree items of a space act where its agent works, shown as a chat too](0101-the-worktree-items-of-a-space-act-where-its-agent-works-shown-as-a-chat-too.md) - open
 * [0102 — The branch of an agent shown as a chat is on its card and in the status bar](0102-the-branch-of-an-agent-shown-as-a-chat-is-on-its-card-and-in-the-status-bar.md) - open
+* [0103 — The + of an unplaced terminal picks the space of the folder it works in now](0103-the-of-an-unplaced-terminal-picks-the-space-of-the-folder-it-works-in-now.md) - open
 
 ## Closed
 
