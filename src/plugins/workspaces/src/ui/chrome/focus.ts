@@ -51,9 +51,22 @@ export function viewsOf(rail: Rail, inFocus: boolean): SidebarViews {
   return first === undefined ? rail.views : [first, ...rest];
 }
 
+/** The least height kept for the next focus, in pixels: the layout's own least for the blocks that list spaces and agents. */
+const LEAST_KEPT_PX = 90;
+
+/**
+ * The height the agents of the project take when they open next: the one they have in focus, which a person may have dragged.
+ *
+ * @param {number | undefined} kept - The height kept so far; none while there was no focus.
+ * @param {FocusFacts} focus - What the header read about the focus.
+ * @returns {number | undefined} The height read in focus; the kept one out of focus and while the block is closed or too low to show a card.
+ */
+export const keptHeight = (kept: number | undefined, { project, agentsPx = 0 }: FocusFacts): number | undefined =>
+  project === undefined || agentsPx < LEAST_KEPT_PX ? kept : agentsPx;
+
 /** The height the agents block should take; none when it is right. A person may have dragged it, so any height counts as open. */
-function agentsHeight(px: number, inFocus: boolean): number | undefined {
-  if (inFocus) return px === 0 ? FOCUS_AGENTS_PX : undefined;
+function agentsHeight(px: number, inFocus: boolean, kept: number | undefined): number | undefined {
+  if (inFocus) return px === 0 ? (kept ?? FOCUS_AGENTS_PX) : undefined;
   return px === 0 ? undefined : 0;
 }
 
@@ -63,13 +76,14 @@ function agentsHeight(px: number, inFocus: boolean): number | undefined {
  *
  * @param {FocusFacts | undefined} focus - What the header read about the focus; none before the first reading.
  * @param {Rail} rail - The sidebar's views and the shown one.
+ * @param {number | undefined} kept - The height the agents had in the last focus; none before the first one.
  * @returns {readonly RunCommand[]} The commands; none when the layout matches.
  */
-export function layoutFor(focus: FocusFacts | undefined, rail: Rail): readonly RunCommand[] {
+export function layoutFor(focus: FocusFacts | undefined, rail: Rail, kept: number | undefined): readonly RunCommand[] {
   if (focus === undefined) return [];
   const inFocus = focus.project !== undefined;
   const headerPx = inFocus ? FOCUS_HEADER_PX : HEADER_PX;
-  const agentsPx = focus.agentsPx === undefined ? undefined : agentsHeight(focus.agentsPx, inFocus);
+  const agentsPx = focus.agentsPx === undefined ? undefined : agentsHeight(focus.agentsPx, inFocus, kept);
   return [
     ...(inFocus && rail.shown === SPACES_VIEW ? [selectView(viewsOf(rail, true)[0].id)] : []),
     ...(focus.headerPx === undefined || focus.headerPx === headerPx ? [] : [resize("sidebar-header", headerPx)]),

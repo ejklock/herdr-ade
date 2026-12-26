@@ -34,6 +34,8 @@ export type ChromeModel = StoreFollow & {
   readonly rail: Rail;
   /** The project in focus and the blocks that follow it; none until they are read. */
   readonly focus: FocusFacts | undefined;
+  /** The height the agents of a project in focus had last, for the next focus; none before the first one. */
+  readonly agentsPx: number | undefined;
   /** The agents of other projects that need the person while a project is in focus; the footer alone reads them. */
   readonly needs: NeedsElsewhere | undefined;
   /** The repositories of the spaces, which the header alone looks up. */
@@ -113,6 +115,7 @@ export function init(props: unknown): readonly [ChromeModel, readonly ChromeComm
       sidebarPx: undefined,
       rail: railOf(undefined),
       focus: undefined,
+      agentsPx: undefined,
       needs: undefined,
       repos: NO_LOOKS,
       terminals: NO_TERMINALS,
