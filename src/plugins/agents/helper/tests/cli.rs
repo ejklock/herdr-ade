@@ -1135,6 +1135,57 @@ fn usage_ignores_numbers_that_are_not_plain_integers() {
     assert_eq!([field(&text, "messages"), field(&text, "input_tokens"), field(&text, "output_tokens"), field(&text, "cache_read_input_tokens")], [1, 0, 0, 3]);
 }
 
+/// The groups of a scan of `lines`, as the helper prints them.
+fn models(lines: &str) -> String {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, lines.as_bytes());
+    let text = usage(&root, &path, 0, &[]).text();
+    let start = text.find("\"models\":").unwrap_or_else(|| panic!("models is in {text}")) + "\"models\":".len();
+    text[start..].trim_end().strip_suffix('}').expect("the object ends the line").to_string()
+}
+
+fn reply(id: &str, model: &str, usage: &str) -> String {
+    format!("{{\"requestId\":\"req\",\"message\":{{\"id\":\"{id}\",\"model\":{model},\"usage\":{usage}}}}}\n")
+}
+
+#[test]
+fn usage_splits_the_tokens_by_model_with_cache_writes_by_how_long_they_last() {
+    let mut data = reply("a", "\"claude-opus-5-6\"", "{\"input_tokens\":1,\"output_tokens\":2,\"cache_read_input_tokens\":3,\"cache_creation_input_tokens\":10,\"cache_creation\":{\"ephemeral_5m_input_tokens\":4,\"ephemeral_1h_input_tokens\":6}}");
+    data += &reply("b", "\"claude-haiku-5-5\"", "{\"input_tokens\":5,\"cache_creation_input_tokens\":7}");
+    data += &reply("c", "\"claude-opus-5-6\"", "{\"input_tokens\":1}");
+    data += &reply("c", "\"claude-opus-5-6\"", "{\"input_tokens\":1}");
+    assert_eq!(
+        models(&data),
+        "[{\"model\":\"claude-haiku-5-5\",\"fast\":false,\"long\":false,\"input\":5,\"output\":0,\"cache_read\":0,\"cache_write_5m\":7,\"cache_write_1h\":0},\
+         {\"model\":\"claude-opus-5-6\",\"fast\":false,\"long\":false,\"input\":2,\"output\":2,\"cache_read\":3,\"cache_write_5m\":4,\"cache_write_1h\":6}]"
+    );
+}
+
+#[test]
+fn usage_keeps_apart_fast_replies_and_prompts_over_a_hundred_thousand_tokens() {
+    let at = "{\"input_tokens\":1,\"cache_read_input_tokens\":99998,\"cache_creation_input_tokens\":1,\"speed\":\"standard\"}";
+    let over = "{\"input_tokens\":1,\"cache_read_input_tokens\":99999,\"cache_creation_input_tokens\":1}";
+    let fast = "{\"output_tokens\":9,\"speed\":\"fast\"}";
+    let text = models(&(reply("a", "\"m\"", at) + &reply("b", "\"m\"", over) + &reply("c", "\"m\"", fast)));
+    let kinds: Vec<&str> = text.split("},{").map(|group| &group[group.find("\"fast\"").expect("fast")..group.find(",\"input\"").expect("input")]).collect();
+    assert_eq!(kinds, ["\"fast\":false,\"long\":false", "\"fast\":false,\"long\":true", "\"fast\":true,\"long\":false"]);
+}
+
+#[test]
+fn usage_names_no_model_it_cannot_write_plainly_and_lists_none_for_a_reply_without_tokens() {
+    let strange = models(&(reply("a", "\"a\\\"b\"", "{\"input_tokens\":1}") + &reply("b", "7", "{\"input_tokens\":2}")));
+    assert_eq!(strange, "[{\"model\":\"\",\"fast\":false,\"long\":false,\"input\":3,\"output\":0,\"cache_read\":0,\"cache_write_5m\":0,\"cache_write_1h\":0}]");
+    assert_eq!(models(&reply("a", "\"<synthetic>\"", "{\"input_tokens\":0,\"output_tokens\":0}")), "[]");
+}
+
+#[test]
+fn usage_lists_a_bounded_number_of_models_and_loses_no_token_past_it() {
+    let lines: String = (0..100).map(|at| reply(&format!("m{at}"), &format!("\"model-{at}\""), "{\"input_tokens\":1}")).collect();
+    let text = models(&lines);
+    let counts: Vec<u64> = text.split("\"input\":").skip(1).map(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().expect("a count")).collect();
+    assert_eq!((counts.len(), counts.iter().sum::<u64>()), (33, 100));
+}
+
 // ---- follow ----------------------------------------------------------------------------------------------------
 
 fn follow(root: &str, seconds: u32, budget: u64, wanted: &[(&str, &str)]) -> Run {

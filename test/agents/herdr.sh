@@ -364,16 +364,34 @@ chat_differs() {
   echo "${answer%%[ .]*}"
 }
 
+# The input card's block (the card with its usage strip and the space around it) is CARD_BLOCK pixels high with one row in
+# its field; the window's status bar takes the last STATUS_BAR pixels.
+CARD_BLOCK=210
+STATUS_BAR=28
+
+# conversation_differs <png> <png>: how many pixels of the conversation above the input card differ (3% colour tolerance).
+# The usage strip counts the session up to two seconds after a reply, so its numbers change while the conversation stands.
+conversation_differs() {
+  local width height top answer
+  width=$(identify -format %w "$1")
+  height=$(identify -format %h "$1")
+  top=$((height * 15 / 100))
+  local area="$((width * 64 / 100))x$((height - STATUS_BAR - CARD_BLOCK - top))+$((width * 22 / 100))+$top"
+  answer=$(compare -metric AE -fuzz 3% "$1[$area]" "$2[$area]" null: 2>&1 || true)
+  echo "${answer%%[ .]*}"
+}
+
 # block_top_y <png>: the y of the first row whose pixel at x 900 is a shell block's black (#0C0C0C); empty when none is.
 block_top_y() {
   convert "$1" -crop "1x$(identify -format %h "$1")+900+0" +repage -depth 8 txt:- | awk -F'[,:]' 'NR > 1 && /#0C0C0C/ { print $2; exit }'
 }
 
 # chat_differs_aligned <png> <png>: how many pixels of the chat differ (3% colour tolerance) between two shots of one
-# conversation, each cut from 80 px above the top of its first shell block to 480 px below it, so a chat that scrolled a
-# few pixels between the shots compares as the same; a shot with no shell block differs by every pixel.
+# conversation, each cut from 30 px above the top of its first shell block to 480 px below it, so a chat that scrolled a
+# few pixels between the shots compares as the same; the chat's header, higher up, stands still and is left out. A shot
+# with no shell block differs by every pixel.
 chat_differs_aligned() {
-  local first second width left band=560 answer
+  local first second width left band=510 answer
   first=$(block_top_y "$1")
   second=$(block_top_y "$2")
   width=$(identify -format %w "$1")
@@ -382,8 +400,8 @@ chat_differs_aligned() {
     return
   fi
   left=$((width * 22 / 100))
-  convert "$1" -crop "$((width * 64 / 100))x$band+$left+$((first - 80))" +repage /tmp/aligned-first.png
-  convert "$2" -crop "$((width * 64 / 100))x$band+$left+$((second - 80))" +repage /tmp/aligned-second.png
+  convert "$1" -crop "$((width * 64 / 100))x$band+$left+$((first - 30))" +repage /tmp/aligned-first.png
+  convert "$2" -crop "$((width * 64 / 100))x$band+$left+$((second - 30))" +repage /tmp/aligned-second.png
   answer=$(compare -metric AE -fuzz 3% /tmp/aligned-first.png /tmp/aligned-second.png null: 2>&1 || true)
   echo "${answer%%[ .]*}"
 }
@@ -1025,12 +1043,12 @@ echo "shot: claude-chat-2.png"
 
 LINE_MS=$(cat /tmp/line-ms)
 FIRST_SETTLED=
-echo "latency: t0 is the moment the reply's line was first seen in the transcript; each shot, asked and answered at t0 +ms, and how many chat pixels differ from the settled chat:"
+echo "latency: t0 is the moment the reply's line was first seen in the transcript; each shot, asked and answered at t0 +ms, and how many pixels of the conversation differ from the settled one:"
 for png in /tmp/lat/*.png; do
   read -r asked answered < "${png%.png}.ms"
   [ "$answered" -ge $((LINE_MS - 400)) ] || continue
   [ "$asked" -le $((LINE_MS + 1000)) ] || continue
-  differing=$(chat_differs "$png" "$SHOTS/claude-chat-2.png")
+  differing=$(conversation_differs "$png" "$SHOTS/claude-chat-2.png")
   printf '  asked %+d, answered %+d: %s\n' $((asked - LINE_MS)) $((answered - LINE_MS)) "$differing"
   if [ -z "$FIRST_SETTLED" ] && [ "$differing" = 0 ]; then FIRST_SETTLED=$((answered - LINE_MS)); fi
 done
@@ -1075,13 +1093,10 @@ sleep 0.8
 at_chat 800 450
 settled_shot "$SHOTS/claude-chat-long.png"
 echo "shot: claude-chat-long.png"
-# The jump button sits at the bottom centre of the scroll area, 16 px above the input card, whose block (the card with
-# its usage strip and the space around it) is CARD_BLOCK pixels high with one row in its field; the window's status bar
-# takes the last 28 px.
-CARD_BLOCK=210
-at_chat $(( (WINDOW_W + 268) / 2 )) $((WINDOW_H - 28 - CARD_BLOCK - 32)); xdotool click 1
+# The jump button sits at the bottom centre of the scroll area, 16 px above the input card's block.
+at_chat $(( (WINDOW_W + 268) / 2 )) $((WINDOW_H - STATUS_BAR - CARD_BLOCK - 32)); xdotool click 1
 settled_shot "$SHOTS/claude-chat-jumped.png"
-JUMPED=$(chat_differs "$SHOTS/claude-chat-bottom.png" "$SHOTS/claude-chat-jumped.png")
+JUMPED=$(conversation_differs "$SHOTS/claude-chat-bottom.png" "$SHOTS/claude-chat-jumped.png")
 if [ "$JUMPED" != 0 ]; then
   echo "the jump button did not bring the chat back to its newest row: $JUMPED pixels differ from the bottom" >&2
   exit 1
@@ -1096,7 +1111,7 @@ unit "the parked terminal keeps its card, the chat draws the second turn and a l
 USAGE_AREA="956x58+376+667"
 check_usage_bar() {
   echo "=== chat: the usage of Claude Code's session at the top of the input card"
-  wait_for "the usage of Claude Code's terminal, with its context and tokens" 60 probe_holds "((d.usage || {})[\"$CLAUDE_T\"] || {}).context && d.usage[\"$CLAUDE_T\"].tokens"
+  wait_for "the usage of Claude Code's terminal, with its context, tokens and cost" 60 probe_holds "((d.usage || {})[\"$CLAUDE_T\"] || {}).context && d.usage[\"$CLAUDE_T\"].tokens && d.usage[\"$CLAUDE_T\"].costUsd > 0"
   echo "usage of $CLAUDE_T: $(probe_settled "JSON.stringify(d.usage[\"$CLAUDE_T\"])")"
   local name
   name=$(probe_now "JSON.stringify(d.usage[\"$CLAUDE_T\"].context)" | node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e '

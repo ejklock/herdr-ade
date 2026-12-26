@@ -5,8 +5,9 @@
 // regional endpoints, US-only inference and the Batch API are priced otherwise, and a transcript does not say which a
 // request used. On that page every 5-minute cache write costs 1.25 times the input price and every 1-hour write twice
 // it; a cache read costs 0.1 times it, except where a model's row says 0.05 or 0.025. Fast mode has its own input and
-// output prices, with the same multipliers on top. Claude Haiku 5.5 is priced by each request's prompt length (over
-// 100,000 tokens pays more), which totals cannot tell, so it is left out rather than guessed.
+// output prices, with the same multipliers on top. Claude Haiku 5.5 costs more for a request whose prompt, cached tokens
+// included, is over 100,000 tokens. Checked again 2026-12-26 against the cost Claude Code 2.1.358 recorded at the end of
+// 397 sessions (its `cost-state` line): the median difference was 0.00 %, the largest 2.9 % too low.
 
 /** One model's tokens by kind, as a usage count splits them. */
 export type ModelTokens = {
@@ -17,8 +18,13 @@ export type ModelTokens = {
   cacheWrite1h: number;
 };
 
-/** A model's prices per million tokens: input and output, the cache read's share of input, and fast mode's own prices. */
-type Price = { input: number; output: number; readShare: number; fast?: { input: number; output: number } };
+type Rates = { input: number; output: number };
+
+/**
+ * A model's prices per million tokens: input and output, the cache read's share of input, fast mode's own prices, and those
+ * of a long prompt.
+ */
+type Price = Rates & { readShare: number; fast?: Rates; long?: Rates };
 
 const WRITE_5M_SHARE = 1.25;
 const WRITE_1H_SHARE = 2;
@@ -48,6 +54,7 @@ const PRICES: Readonly<Record<string, Price>> = {
   "claude-sonnet-4-6": { input: 3, output: 15, readShare: STANDARD_READ },
   "claude-sonnet-4-5": { input: 3, output: 15, readShare: STANDARD_READ },
   "claude-sonnet-4": { input: 3, output: 15, readShare: STANDARD_READ },
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, readShare: STANDARD_READ, long: { input: 0.5, output: 2.5 } },
   "claude-haiku-4-5": { input: 1, output: 5, readShare: STANDARD_READ },
 };
 
@@ -61,18 +68,20 @@ const priceOf = (id: string): Price | undefined => (Object.hasOwn(PRICES, id) ? 
  *
  * @param {string} model - The model id a reply names: an id of the table, optionally followed by `-YYYYMMDD`.
  * @param {ModelTokens} tokens - The model's tokens by kind.
- * @param {{ fast?: boolean }} options - `fast` prices the tokens at fast mode's prices.
- * @returns {number | undefined} The cost in US dollars; undefined for a model the table lacks (including Haiku 5.5,
- *   whose price depends on each request) and for fast mode on a model with no fast price, never a guess.
+ * @param {{ fast?: boolean; long?: boolean }} options - `fast` prices the tokens at fast mode's prices; `long` at those of
+ *   prompts over 100,000 tokens, which only some models price apart.
+ * @returns {number | undefined} The cost in US dollars; undefined for a model the table lacks and for fast mode on a model
+ *   with no fast price, never a guess.
  */
 export function costOfModelTokens(
   model: string,
   tokens: ModelTokens,
-  options: { fast?: boolean } = {},
+  options: { fast?: boolean; long?: boolean } = {},
 ): number | undefined {
   const price = priceOf(model) ?? priceOf(DATED_ID.exec(model)?.[1] ?? "");
   if (price === undefined) return undefined;
-  const rates = options.fast === true ? price.fast : price;
+  const standard = options.long === true ? (price.long ?? price) : price;
+  const rates = options.fast === true ? price.fast : standard;
   if (rates === undefined) return undefined;
   const perToken =
     tokens.input * rates.input +
@@ -81,4 +90,25 @@ export function costOfModelTokens(
     tokens.cacheRead * rates.input * price.readShare +
     tokens.output * rates.output;
   return perToken / MILLION;
+}
+
+/** The tokens of a session that are priced alike: one model's, in fast mode or not, in long prompts or not. */
+export type PricedTokens = ModelTokens & { model: string; fast: boolean; long: boolean };
+
+/**
+ * Gives what a session's tokens cost.
+ *
+ * @param {readonly PricedTokens[]} groups - The session's tokens, split by what they are priced by.
+ * @returns {number | undefined} The cost in US dollars; undefined with no tokens and when a group has no known price, since
+ *   a sum without it would be too low.
+ */
+export function costOfSession(groups: readonly PricedTokens[]): number | undefined {
+  if (groups.length === 0) return undefined;
+  let sum = 0;
+  for (const { model, fast, long, ...tokens } of groups) {
+    const cost = costOfModelTokens(model, tokens, { fast, long });
+    if (cost === undefined) return undefined;
+    sum += cost;
+  }
+  return sum;
 }

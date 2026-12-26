@@ -58,10 +58,13 @@ const lines = (...found: FollowLine[]): OpenAnswer => ({ kind: "lines", lines: f
 const more = (...found: FollowLine[]): NextAnswer => ({ kind: "lines", lines: found, reset: false });
 const reset = (...found: FollowLine[]): NextAnswer => ({ kind: "lines", lines: found, reset: true });
 
-const counted = (n: number): ClaudeUsageRead => ({
-  kind: "totals",
-  totals: { messages: n, input: n * 10, output: n, cacheRead: n * 100, cacheWrite: n * 5 },
-});
+const counted = (n: number, model = "claude-opus-5-6"): ClaudeUsageRead => {
+  const tokens = { input: n * 10, output: n, cacheRead: n * 100, cacheWrite5m: n * 5, cacheWrite1h: 0 };
+  const priced = [{ model, fast: false, long: false, ...tokens }];
+  return { kind: "totals", totals: { messages: n, ...tallyOf(n), priced } };
+};
+/** What `counted(1)` costs: 10 input, 5 written, 100 read and 1 output token of Opus 5.6. */
+const COST_OF_ONE = (10 * 4 + 5 * 5 + 100 * 0.2 + 1 * 20) / 1_000_000;
 const tallyOf = (n: number) => ({ input: n * 10, output: n, cacheRead: n * 100, cacheWrite: n * 5 });
 
 const CLAUDE_FOREGROUND = { pid: 4242, name: "claude", argv: ["claude"], cwd: "/work" };
@@ -765,6 +768,18 @@ describe("a watch counts the tokens when the transcript grows", () => {
     rig.watch?.close();
   });
 
+  it("publishes what the tokens cost, and no cost for a model whose price is not known", async () => {
+    const rig = new Rig();
+    rig.readAnswers = [counted(1), counted(1, "claude-next-1")];
+    await rig.start();
+    assert.equal(rig.last?.costUsd, COST_OF_ONE);
+    await rig.clock.advance(5000);
+    rig.follower.say(more(filler(10)));
+    await settle();
+    assert.equal(rig.last?.costUsd, null);
+    rig.watch?.close();
+  });
+
   it("reads again at once for lines that arrive 2 s or more after the last read", async () => {
     const rig = new Rig();
     rig.readAnswers = [counted(1), counted(2)];
@@ -1104,7 +1119,7 @@ describe("a watch reads the account's rate limits", () => {
 });
 
 describe("the snapshot a watch publishes", () => {
-  it("is the port's, for Claude Code and Herdr's terminal id, with the clock's time and no cost or limits", async () => {
+  it("is the port's, for Claude Code and Herdr's terminal id, with the clock's time and no limits", async () => {
     const rig = new Rig();
     await rig.start({ terminal: "box/t3", machine: "box" });
     assert.deepEqual(rig.last, {
@@ -1115,7 +1130,7 @@ describe("the snapshot a watch publishes", () => {
       model: "claude-opus-4-1",
       context: { used: 1150, size: 200_000 },
       tokens: tallyOf(1),
-      costUsd: null,
+      costUsd: COST_OF_ONE,
       limitsNote: null,
       windows: [],
     });

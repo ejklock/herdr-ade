@@ -203,7 +203,7 @@ const costColumn = (usd: number): Column => ({
   label: "Cost",
   value: costWords(usd),
   detail: "this session",
-  meaning: "Cost of the session",
+  meaning: "Cost of the session at API prices",
 });
 
 /**
