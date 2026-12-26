@@ -28,7 +28,7 @@ export type MenuReads = FollowReads & {
   readonly folderRequest: () => unknown;
   /** What the shared state holds for the open-in-new-window request. */
   readonly openRequest: () => unknown;
-  /** Where a space is now: the folder of its first terminal, else where it was made; undefined when it has none. */
+  /** Where a space is now, and whether an agent of it is shown as a chat; undefined when it has no folder. */
   readonly placeOf: (spaceId: string) => Place | undefined;
 };
 
@@ -75,7 +75,7 @@ function subscriptionsOf(reads: MenuReads, source: StoreSource): (model: MenuMod
         })),
       );
     const space = model.target.id;
-    if (model.awaitingPlace && space !== undefined)
+    if (model.tab === "space" && space !== undefined)
       subs.push(
         reading(
           "place",

@@ -2,11 +2,13 @@
 // "+" menus, as one program on the shared view loop. This is where the program meets Herdr: its readings read from Herdr's
 // functions and its commands run through the host interpreter.
 import { appHome, home, keys, panes, shared, spaces, terminals, theme, window } from "herdr";
+import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
 import { programDelegate, startProgram, type Adapters } from "@herdr-ade/view-program";
 import { closeThenAdapter } from "#adapters/close-then.ts";
 import { roleWarning, runHost } from "#adapters/host.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import { settleStore } from "#adapters/settle-store.ts";
+import { listedPanes } from "#adapters/space-list.ts";
 import { changeStoreFile, storeFile } from "#adapters/store-file.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import { FOLDER_SPACE_REQUEST_KEY } from "#kernel/new-space.ts";
@@ -38,13 +40,19 @@ function terminalFacts(t: ReturnType<typeof terminals>[number]): MenuTerminal {
   };
 }
 
-/** Where a space is now: its first terminal's live folder, else where it was made; none when it has neither. */
+/**
+ * Where a space is now: the live folder of its first terminal or of the agent behind its first chat, else where it was made;
+ * none when it has neither.
+ */
 function placeOf(spaceId: string): Place | undefined {
   const found = spaces().find((s) => s.id === spaceId);
   if (found === undefined) return undefined;
   const tabs = new Set(found.tabs.map((tab) => tab.id));
-  const folder = panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || found.folder;
-  return folder ? { folder, machine: found.machine } : undefined;
+  const own = listedPanes().filter((p) => tabs.has(p.tab));
+  const folder = own.find((p) => p.cwd)?.cwd || found.folder;
+  if (!folder) return undefined;
+  const chats = new Set(parseChatPanePairs(shared(CHAT_PANES_SHARED)).map(([pane]) => pane));
+  return { folder, machine: found.machine, hasChat: own.some((p) => chats.has(p.pane)) };
 }
 
 const reads: MenuReads = {

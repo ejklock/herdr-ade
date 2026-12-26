@@ -165,7 +165,7 @@ const checkedWith = (answer: unknown) =>
   mountMenu(
     spaceMenu,
     (state) => {
-      state.place = { folder: "/work/app", machine: "abby-stg" };
+      state.place = { folder: "/work/app", machine: "abby-stg", hasChat: false };
     },
     { lookAtCheckout: () => ({ type: "checkoutLooked", answer }) },
   );
@@ -297,7 +297,7 @@ describe("the checkout of a space", () => {
     const { host, seen, state } = mountMenu(spaceMenu);
     await host.idle();
     assert.deepEqual(seen, []);
-    state.place = { folder: "/work/app", machine: null };
+    state.place = { folder: "/work/app", machine: null, hasChat: false };
     host.invalidate();
     await host.idle();
     assert.deepEqual(seen, [{ type: "lookAtCheckout", folder: "/work/app", on: null }]);
@@ -345,7 +345,7 @@ describe("the checkout of a space", () => {
     assert.equal(asked.place, 0);
   });
 
-  it("opens the worktree dialog of the item chosen, sized for its action", async () => {
+  it("opens the worktree dialog of the item chosen, sized for its action, in the folder git was asked about", async () => {
     const { host, seen } = checkedWith({ kind: "read", top: "/work/app-wt", common: "/work/app/.git" });
     await host.idle();
     seen.length = 0;
@@ -359,10 +359,32 @@ describe("the checkout of a space", () => {
       assert.deepEqual(seen.splice(0), [
         closeThen({
           type: "openOverlay",
-          spec: { mod: "worktree", kind: "dialog", width, height, props: { space: "s1", action } },
+          spec: { mod: "worktree", kind: "dialog", width, height, props: { space: "s1", action, folder: "/work/app" } },
         }),
       ]);
     }
+  });
+
+  it("removes no worktree while an agent of the space is shown as a chat, also one that turned into it since the menu opened", async () => {
+    const { host, seen, state } = checkedWith({ kind: "read", top: "/work/app-wt", common: "/work/app/.git" });
+    await host.idle();
+    state.place = { folder: "/work/app", machine: "abby-stg", hasChat: true };
+    host.invalidate();
+    await host.idle();
+    seen.length = 0;
+    click(rowOf(host, "Remove worktree"));
+    host.settle();
+    assert.deepEqual(seen.splice(0), [
+      {
+        type: "notifyError",
+        title: "Could not remove the worktree",
+        body: "An agent of this space is shown as a chat. Show its terminal first, so that it ends with the space.",
+      },
+      closeOv1,
+    ]);
+    click(rowOf(host, "New worktree"));
+    host.settle();
+    assert.equal((seen[0] as { type: string }).type, "closeThen", "the other items still open their dialog");
   });
 });
 

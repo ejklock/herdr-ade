@@ -23,6 +23,9 @@ type Step = readonly [MenuModel, readonly MenuCommand[]];
 const MOVE_TITLE = "Could not move the space";
 const DELETE_GROUP_TITLE = "Could not delete the group";
 const UNPLACE_TITLE = "Could not remove the terminal from its space";
+const REMOVE_WORKTREE_TITLE = "Could not remove the worktree";
+const REMOVE_WORKTREE_WITH_CHAT =
+  "An agent of this space is shown as a chat. Show its terminal first, so that it ends with the space.";
 
 /** The text an item's argument holds, or undefined when it holds none. */
 function argText(args: ItemArgs, key: string): string | undefined {
@@ -118,7 +121,9 @@ function choose(model: MenuModel, index: number): Step {
   }
   const write = storeChangeOf(model, item);
   if (write !== undefined) return [model, [{ type: "writeStore", ...write }]];
-  const spec = overlayFor(item, model.store);
+  if (command === "worktree" && args["action"] === "remove" && model.hasChat)
+    return settled(model, REMOVE_WORKTREE_TITLE, REMOVE_WORKTREE_WITH_CHAT);
+  const spec = overlayFor(item, model.store, model.folder);
   return [
     model,
     [closingThen(model, spec === undefined ? { type: "run", name: command, args } : { type: "openOverlay", spec })],
@@ -205,15 +210,18 @@ function withReading(model: MenuModel, msg: MenuMsg): MenuModel | undefined {
 }
 
 /**
- * The checkout is looked at once, in the first folder the host gives; a later change of the folder does not look again.
+ * The checkout is looked at once, in the first folder the host gives; a later change of the folder does not look again, and the
+ * dialogs of the worktree items act in the folder looked at.
  *
  * @param {MenuModel} model - The menu's model.
  * @param {Place | undefined} place - Where the space is now; none while the host gives no folder.
  * @returns {Step} The model and the look to make.
  */
 function lookedAt(model: MenuModel, place: Place | undefined): Step {
-  if (!model.awaitingPlace || place === undefined) return [model, []];
-  return [{ ...model, awaitingPlace: false }, [{ type: "lookAtCheckout", folder: place.folder, on: place.machine }]];
+  if (place === undefined) return [model, []];
+  const { folder, machine, hasChat } = place;
+  if (!model.awaitingPlace) return [hasChat === model.hasChat ? model : { ...model, hasChat }, []];
+  return [{ ...model, awaitingPlace: false, folder, hasChat }, [{ type: "lookAtCheckout", folder, on: machine }]];
 }
 
 /**
