@@ -318,6 +318,8 @@ function sameApp(a: Model["app"], b: Model["app"]): boolean {
     a.zoom === b.zoom &&
     a.mono === b.mono &&
     a.status === b.status &&
+    // Each snapshot is published with its own time.
+    a.usage?.at === b.usage?.at &&
     sameTurns(a.turns, b.turns) &&
     sameValues(a.options, b.options) &&
     sameValues(a.theme, b.theme) &&

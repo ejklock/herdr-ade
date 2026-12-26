@@ -3,7 +3,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Palette } from "@herdr-ade/look";
-import { elementTree, type ElementNode } from "@herdr-ade/view-program/testing";
+import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { FocusHandle } from "gpui-kit";
 import type { TextareaState } from "gpui-base";
 import type { AgentRequest, SubAgent } from "@herdr-ade/agent-port";
@@ -91,6 +91,32 @@ describe("the card the input area draws", () => {
   it("is the input card while the request shown is another terminal's", () => {
     const { drawn, attached } = area("t1", asked("t2"));
     assert.deepEqual([drawn.map(idOf), attached], [["chat-card"], ["field"]]);
+  });
+
+  it("holds the usage of the agent's session at its top, and no strip while none is known", () => {
+    const usage = {
+      version: 1,
+      agent: "claude-code",
+      terminal: "t1",
+      at: "2026-12-26T12:00:00.000Z",
+      model: null,
+      context: { used: 1000, size: 2000 },
+      tokens: null,
+      costUsd: null,
+      limitsNote: null,
+      windows: [],
+    } as const;
+    const model = asked("t2");
+    const bodyOf = (shown: Model): unknown[] => {
+      const [card] = area("t1", shown).drawn;
+      const body = findNode(card as ElementNode, (node) => idOf(node) === "chat-card-body");
+      return body?.children.map((child) => idOf(child as ElementNode)) ?? [];
+    };
+    assert.deepEqual(bodyOf({ ...model, app: { ...model.app, usage: { ...usage, windows: [] } } }), [
+      "chat-usage",
+      "chat-card-content",
+    ]);
+    assert.deepEqual(bodyOf(model), ["chat-card-content"]);
   });
 
   it("is none, with nothing attached, while it acts for no terminal", () => {

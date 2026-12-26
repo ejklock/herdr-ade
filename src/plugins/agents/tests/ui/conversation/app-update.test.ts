@@ -28,6 +28,7 @@ const SEEN: AppSeen = {
   status: "working",
   turns: { active: true, turn: 3, seen: 3 },
   local: ["core", "lab"],
+  usage: undefined,
 };
 
 const read = (model: Model, seen: AppSeen): Model => {
@@ -69,6 +70,7 @@ describe("a reading of the app that shows what the model holds", () => {
       status: undefined,
       turns: { active: false, turn: undefined, seen: undefined },
       local: undefined,
+      usage: undefined,
     };
     assert.strictEqual(read(initialModel, empty), initialModel);
   });

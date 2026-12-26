@@ -7,15 +7,7 @@ export const SNAPSHOT_VERSION = 1;
 /** The longest snapshot text read, in characters; a longer one is refused before it is parsed. */
 export const MAX_SNAPSHOT_CHARS = 256 * 1024;
 
-/**
- * The shared key a consumer sets to the list of terminals whose usage it shows. Each entry holds `terminal` (Herdr's
- * id), `machine` (the machine the terminal runs on, null or absent for this computer) and `program` (the key of the
- * terminal's program in Herdr's program table, which picks the agent whose usage is read); an entry with no program,
- * or one whose agent's usage is not computed, is left out.
- */
-export const WANT_KEY = "usage.want";
-
-/** The shared key holding each wanted terminal's snapshot, keyed by Herdr's terminal id; a failed read is absent. */
+/** The shared key holding the last snapshot of each terminal whose chat is open, keyed by Herdr's terminal id; one with none is absent. */
 export const BY_TERMINAL_KEY = "usage.byTerminal";
 
 export type ContextUse = { used: number; size: number };
@@ -125,6 +117,16 @@ function readFields(fields: Fields): UsageSnapshot | undefined {
 }
 
 /**
+ * Reads a snapshot another mod shared, against the one version this reader knows.
+ *
+ * @param {unknown} value - The value as it was shared.
+ * @returns {UsageSnapshot | undefined} The snapshot; undefined for a value of another shape, as `parseSnapshot` has it.
+ */
+export function readSnapshot(value: unknown): UsageSnapshot | undefined {
+  return isFields(value) ? readFields(value) : undefined;
+}
+
+/**
  * Reads a snapshot file's text against the one version this reader knows, keeping only the fields of that version.
  *
  * @param {string} text - The file's text as the agent's adapter wrote it.
@@ -140,5 +142,5 @@ export function parseSnapshot(text: string): UsageSnapshot | undefined {
   } catch {
     return undefined;
   }
-  return isFields(value) ? readFields(value) : undefined;
+  return readSnapshot(value);
 }

@@ -1,6 +1,7 @@
 // What the chat view reads of the app's terminals: the lists a status is read from, what the drawing shows of the one
 // terminal a pane is for, and which harness's reading of a prompt or a request answers for a terminal. Every reading
 // takes the lists afresh. It imports nothing from Herdr or the kit, so a node test runs it over lists that are fakes.
+import { readSnapshot, type UsageSnapshot } from "@herdr-ade/agent-port";
 import { agentTurnsOf, parseTerminalPlaces } from "@herdr-ade/kernel";
 import type { Observed } from "#chat-view/looks.ts";
 import {
@@ -26,6 +27,8 @@ export type TerminalHost = {
   readonly window: () => { readonly active: boolean } | null;
   /** What the shared state holds under `TERMINAL_PLACES_SHARED`; nothing where no sidebar writes it. */
   readonly places: () => unknown;
+  /** What the shared state holds under `BY_TERMINAL_KEY`; nothing where no usage mod runs. */
+  readonly usage: () => unknown;
   /** The machines last listed as running on this computer; undefined until a listing answered. */
   readonly local: () => readonly string[] | undefined;
 };
@@ -65,6 +68,14 @@ function branchOf(terminal: string | undefined, panes: ReturnType<TerminalHost["
   if (terminal === undefined) return undefined;
   const pane = panes.find((candidate) => candidate.terminal === terminal);
   return pane === undefined ? parseTerminalPlaces(places()).get(terminal)?.branch : pane.branch;
+}
+
+/** The usage published for the terminal; undefined for none, or for a value of another shape. */
+function usageOf(terminal: string | undefined, byTerminal: unknown): UsageSnapshot | undefined {
+  if (terminal === undefined || typeof byTerminal !== "object" || byTerminal === null) return undefined;
+  return Object.hasOwn(byTerminal, terminal)
+    ? readSnapshot((byTerminal as Record<string, unknown>)[terminal])
+    : undefined;
 }
 
 /** A read of the host made when its value is first asked for, and never again. */
@@ -127,6 +138,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
         agent: agent && seenAgent(agent),
         status: terminal === undefined ? undefined : statusOfTerminal(terminal, lists),
         turns: { active: host.window()?.active === true, ...agentTurnsOf(row ?? {}) },
+        usage: usageOf(terminal, host.usage()),
         local: host.local(),
       };
     },

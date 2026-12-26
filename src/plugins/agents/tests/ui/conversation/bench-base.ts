@@ -9,6 +9,7 @@ export const h_flex = (): unknown => div();
 const widget = { new: (): unknown => div(), markdown: (): unknown => div() };
 export const Button = widget;
 export const Textarea = widget;
+export const Progress = widget;
 export const TextView = widget;
 export const Scrollbar = { vertical: (): unknown => div() };
 

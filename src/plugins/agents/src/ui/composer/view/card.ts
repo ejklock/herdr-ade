@@ -166,6 +166,8 @@ export type CardEnv = {
   palette: Palette;
   /** The column's largest width, as the conversation's, so the card lines up with it. */
   width: ColumnWidth;
+  /** What stands at the card's top, over its status line, from edge to edge: the usage of the agent's session, when known. */
+  usage: readonly Element[];
   field: TextareaState;
   card: Card;
   /** The agent's status; undefined when it reports none. */
@@ -647,25 +649,31 @@ export function drawCard(env: CardEnv): Element {
         .id("chat-card-body")
         .w_full()
         .max_w(env.width)
-        .gap(8)
-        .p(CARD_PADDING)
         .rounded(CARD_RADIUS)
         .bg(palette.get("raised"))
         .border(1)
         .border_color(palette.get(env.card.shell ? SHELL_DRAFT_THEME_KEY : "border"))
         .on_drop(({ paths }, cx) => env.drop(paths, cx))
-        .child(statusLine(env))
-        .children(note(env))
-        .children(chips(env))
-        .child(fieldBox(env))
+        .children([...env.usage])
         .child(
-          h_flex()
+          v_flex()
+            .id("chat-card-content")
             .w_full()
-            .items_center()
-            .gap(12)
-            .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)))
-            .child(promptRow(env))
-            .child(sendButton(env)),
+            .gap(8)
+            .p(CARD_PADDING)
+            .child(statusLine(env))
+            .children(note(env))
+            .children(chips(env))
+            .child(fieldBox(env))
+            .child(
+              h_flex()
+                .w_full()
+                .items_center()
+                .gap(12)
+                .child(h_flex().flex_shrink_0().items_center().gap(8).child(attachButton(env)))
+                .child(promptRow(env))
+                .child(sendButton(env)),
+            ),
         ),
     );
 }

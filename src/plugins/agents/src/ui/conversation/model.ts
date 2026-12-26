@@ -1,5 +1,6 @@
 // The chat view's root program as data: what the model holds, the messages that change it and the commands it asks for.
 // Pure: it imports no Herdr and no kit (the session's and the app's types are type-only), so it runs under Node.
+import type { UsageSnapshot } from "@herdr-ade/agent-port";
 import { Disclosure } from "#chat-view/rows.ts";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import type { TurnsSeen } from "#chat/looked-turn.ts";
@@ -80,6 +81,8 @@ export type AppSeen = {
   readonly status: Status | undefined;
   /** The turns of the terminal's agent, and whether the window is the active one. */
   readonly turns: TurnsSeen;
+  /** The usage of the terminal's agent, as the usage mod last published it; undefined while it has none. */
+  readonly usage: UsageSnapshot | undefined;
   /** The machines that run on this computer, as last listed by any pane; undefined until a listing answered. */
   readonly local: readonly string[] | undefined;
 };
@@ -353,6 +356,7 @@ export const initialModel: Model = {
     agent: undefined,
     status: undefined,
     turns: { active: false, turn: undefined, seen: undefined },
+    usage: undefined,
   },
   lookedTurn: undefined,
   branch: null,
