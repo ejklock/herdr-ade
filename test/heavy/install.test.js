@@ -2347,6 +2347,30 @@ test("a copy that fails partway on a first install leaves no version folder and 
   assert.deepEqual(readdirSync(join(home, "helpers", "reader-helper")), []);
 });
 
+// An open Herdr loads a mod again as soon as its file changes, and the mod then reads the helper's manifest once.
+test("the agents mods are written after the helper, so a mod an open Herdr loads again finds its own helper", () => {
+  const home = freshHome();
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  const run = install(home, { installScript: stub.script, env: failingSecondCopy() });
+  assert.notEqual(run.status, 0);
+  for (const mod of ["chat", "chat-view", "usage", "pane-header", "tab-bar"])
+    assert.equal(existsSync(join(home, "mods", mod)), false, mod);
+});
+
+test("the agents installer run on its own refuses a mod this project did not make before it writes the helper", () => {
+  const home = freshHome();
+  mkdirSync(join(home, "mods", "usage"), { recursive: true });
+  const stub = stubRepo();
+  writeHelperDist(stub, helperTargets);
+  assert.equal(spawnSync("node", ["build.mjs"], { cwd: stub.agents }).status, 0);
+  const run = spawnSync("sh", [join(stub.agents, "bin", "install-files"), home], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /refusing .*mods\/usage: not a copy made by Herdr ADE/);
+  assert.deepEqual(readdirSync(home), ["mods"]);
+  assert.deepEqual(readdirSync(join(home, "mods")), ["usage"]);
+});
+
 test("a dist with no binary installs the mods, says no helper was installed and writes no helpers folder", () => {
   const home = freshHome();
   const stub = stubRepo();

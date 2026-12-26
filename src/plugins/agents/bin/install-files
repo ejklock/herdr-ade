@@ -207,20 +207,32 @@ for home_arg; do :; done
 
 verify_helper "$home_arg" || exit 1
 
-sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
-  --from "$root/build/agents/mods" \
-  --built "chat/main.js chat-view/main.js usage/main.js pane-header/main.js tab-bar/main.js" \
-  --mod "chat" \
-  --mod "chat-view" \
-  --mod "usage" \
-  --mod "pane-header" \
-  --mod "tab-bar" \
-  -- "$@"
+# Usage: install_mods [--check] <app home>
+install_mods() {
+  sh "$root/bin/plugin/install-files" "$plugin" --offer-check \
+    --from "$root/build/agents/mods" \
+    --built "chat/main.js chat-view/main.js usage/main.js pane-header/main.js tab-bar/main.js" \
+    --mod "chat" \
+    --mod "chat-view" \
+    --mod "usage" \
+    --mod "pane-header" \
+    --mod "tab-bar" \
+    -- "$@"
+}
 
-if [ "$check_only" = 1 ]; then exit 0; fi
+if [ "$check_only" = 1 ]; then
+  install_mods "$@"
+  exit 0
+fi
+
+# An open Herdr loads a mod again as soon as its file changes, and the mod reads the helper's manifest once and keeps it:
+# the helper goes first, so a mod never keeps the manifest of the helper before its own. The mods' targets are checked
+# before that, so a refusal still leaves the home untouched.
+install_mods --check "$@"
 home=$(cd "$home_arg" && pwd -P)
 if [ -n "$helper_version" ]; then
   install_helper "$home"
 else
   echo "no reader helper was installed: $helper_dist holds no binary (build one with helper/bin/build, or install a released package)"
 fi
+install_mods "$@"
