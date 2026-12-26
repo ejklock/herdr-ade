@@ -87,6 +87,22 @@ function lookAfterChange(model: Model, next: Model): Step {
   return keys.length > 0 ? requestChecks(looking, keys) : stay(looking);
 }
 
+/** Asks for the folder a terminal works in; the one told before stands until the answer. */
+const locate = (model: Model, address: string): Step => [
+  { ...model, located: { ...model.located, [address]: model.located[address] ?? null } },
+  [{ type: "locateTerminal", address }],
+];
+
+/** Asks once for the folder of each terminal that came under "Unplaced", and forgets the ones that left. O(terminals). */
+function locateNew(model: Model): Step {
+  const unplaced = unplacedOf(model).map(({ address }) => address);
+  const known = Object.keys(model.located);
+  const fresh = unplaced.filter((address) => !(address in model.located));
+  if (fresh.length === 0 && known.length === unplaced.length) return stay(model);
+  const located = Object.fromEntries(unplaced.map((address) => [address, model.located[address] ?? null]));
+  return [{ ...model, located }, fresh.map((address) => ({ type: "locateTerminal", address }))];
+}
+
 /** The list of machines is asked for when somebody sees it; else it is owed until the list is back on screen. */
 function machinesRefresh(model: Model, seen: boolean): Step {
   if (seen) return [model.machinesOwed ? { ...model, machinesOwed: false } : model, [{ type: "listMachines" }]];
@@ -117,8 +133,9 @@ function tick(model: Model, { now, live }: Extract<Msg, { type: "tick" }>): Step
     machineReady: due.machineReady,
   };
   const [looked, looks] = due.keys.length > 0 ? requestChecks(learned, due.keys, now) : stay(learned);
-  const commands = [...looks, ...focusFirst(promoted)];
-  return [unchanged(model, looked) ? model : looked, commands];
+  const [found, asks] = live.inFront ? locateNew(looked) : stay(looked);
+  const commands = [...looks, ...asks, ...focusFirst(promoted)];
+  return [unchanged(model, found) ? model : found, commands];
 }
 
 const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, { type: T }>) => Step } = {
@@ -213,6 +230,11 @@ const handlers: { readonly [T in Msg["type"]]: (model: Model, msg: Extract<Msg, 
     return [{ ...model, folded }, [saveFolds("machines.folded", folded)]];
   },
   machineSpaceRequested: (model, { machine }) => [model, [{ type: "run", name: "space.new", args: { machine } }]],
+  unplacedHovered: (model, { address }) => locate(model, address),
+  terminalLocated: (model, { address, folder }) => {
+    if (folder === undefined || !(address in model.located) || model.located[address] === folder) return stay(model);
+    return stay({ ...model, located: { ...model.located, [address]: folder } });
+  },
   unplacedAddRequested: (model, { address }) => {
     const term = unplacedOf(model).find((t) => t.address === address);
     const target = term === undefined ? undefined : addTarget(term, model.spaces, model);

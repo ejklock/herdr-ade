@@ -24,7 +24,8 @@ const LOG = "/tmp/pane-probe.log";
 
 function log(what, data) {
   const line = JSON.stringify({ at: Date.now(), what, ...data });
-  return exec("sh", ["-c", 'printf "%s\\n" "$1" >> "$2"', "sh", line, LOG]);
+  // A long line goes out in more than one write, and two copies of this mod may log at once: one at a time.
+  return exec("sh", ["-c", 'exec 9>> "$2"; flock 9; printf "%s\\n" "$1" >&9', "sh", line, LOG]);
 }
 
 export default class PaneProbe extends View {

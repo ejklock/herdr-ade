@@ -78,7 +78,8 @@ export function isLoading(model: Model, machine: string | null): boolean {
 }
 
 /**
- * The live terminals no listed space holds, leaving out those behind a chat pane (see `unplacedTerminals`).
+ * The live terminals no listed space holds, leaving out those behind a chat pane (see `unplacedTerminals`), each with the folder it works
+ * in now where the core told it.
  *
  * @param {Model} model - The model.
  * @returns {TerminalFacts[]} The terminals the "Unplaced" rows show.
@@ -92,5 +93,8 @@ export function unplacedOf(model: Model): TerminalFacts[] {
     model.layouts,
     model.chatPanes,
     model.panes,
-  );
+  ).map((terminal) => {
+    const cwd = model.located[terminal.address];
+    return cwd ? { ...terminal, cwd } : terminal;
+  });
 }

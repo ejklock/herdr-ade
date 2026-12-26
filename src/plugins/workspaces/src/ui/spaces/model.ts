@@ -103,6 +103,11 @@ export type Model = {
   readonly terminals: readonly TerminalFacts[];
   /** What the chat toggle shared: the [chat pane, terminal] pairs of the terminals parked behind a chat pane; read as shared, so it is unparsed. */
   readonly chatPanes: unknown;
+  /**
+   * The folder each terminal of the "Unplaced" rows works in now, by address; null while the core has not told it. Herdr 0.1.21 lists the
+   * folder a terminal was opened in, whatever `cd` came after.
+   */
+  readonly located: Readonly<Record<string, string | null>>;
   readonly layouts: readonly MachineLayout[];
   readonly active: string | undefined;
   readonly home: StoreHome;
@@ -207,6 +212,10 @@ export type Msg =
   | { readonly type: "groupHeaderReleased"; readonly groupId: string }
   | { readonly type: "machineHeaderClicked"; readonly key: string }
   | { readonly type: "machineSpaceRequested"; readonly machine: string }
+  /** The pointer came over a terminal's row, where the add button says which space it adds to. */
+  | { readonly type: "unplacedHovered"; readonly address: string }
+  /** The folder a terminal works in now; undefined when the core does not say. */
+  | { readonly type: "terminalLocated"; readonly address: string; readonly folder: string | undefined }
   | { readonly type: "unplacedAddRequested"; readonly address: string }
   | { readonly type: "unplacedCloseRequested"; readonly address: string }
   | { readonly type: "coreRowClicked" };
@@ -229,6 +238,7 @@ export type Command =
       readonly spaceId: string;
       readonly groupId: string | undefined;
     }
+  | { readonly type: "locateTerminal"; readonly address: string }
   | { readonly type: "placeTerminal"; readonly args: readonly string[]; readonly spaceId: string }
   | { readonly type: "checkGit"; readonly key: string; readonly on: string | null; readonly cwd: string }
   | { readonly type: "watchRepo"; readonly repo: string }
