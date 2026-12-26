@@ -121,6 +121,49 @@ describe("the menu role's items", () => {
     assert.ok(!labels(host).includes("Remove worktree"));
   });
 
+  it("looks at git, and opens the dialog, in the folder the agent shown as a chat works in", async () => {
+    stub.state.spaces = [hostSpace("s1", null, "/made/here", ["tab1"])];
+    stub.state.panes = [{ pane: "c1", terminal: null, mod: "chat-view", tab: "tab1", cwd: null }];
+    stub.state.terminals = [{ address: "t1", state: "live", cwd: "/opened/here" }];
+    stub.state.shared["chat.panes"] = [["c1", "t1"]];
+    stub.state.shared["chat.folders"] = [["t1", "/works/here"]];
+    stub.state.execAnswer = (_command, args) => ({
+      code: 0,
+      stdout: args.includes("--show-toplevel") ? "/works/here" : "/works/.git",
+      stderr: "",
+    });
+    const host = mountMenu({ tab: "space", target: { id: "s1" } });
+    await host.idle();
+    assert.deepEqual(
+      called("exec").find((args) => args[0] === "git"),
+      ["git", ["rev-parse", "--show-toplevel"], { cwd: "/works/here", on: null }],
+    );
+    clickLabel(host, "New worktree");
+    await host.idle();
+    const [spec] = called("openOverlay")[0] as [{ props: object }];
+    assert.deepEqual(spec.props, { space: "s1", action: "new", folder: "/works/here" });
+  });
+
+  it("tells that an agent of the space is shown as a chat, and leaves out the chats of other spaces", async () => {
+    stub.state.spaces = [hostSpace("s1", null, "/made/here", ["tab1"]), hostSpace("s2", null, "/made/there", ["tab2"])];
+    stub.state.panes = [
+      { pane: "p1", terminal: "t2", tab: "tab1", cwd: "/made/here" },
+      { pane: "c2", terminal: null, mod: "chat-view", tab: "tab2", cwd: null },
+    ];
+    stub.state.terminals = [{ address: "t1", state: "live", cwd: "/made/there" }];
+    stub.state.shared["chat.panes"] = [["c2", "t1"]];
+    stub.state.execAnswer = (_command, args) => ({
+      code: 0,
+      stdout: args.includes("--show-toplevel") ? "/made/here" : "/made/.git",
+      stderr: "",
+    });
+    const hosts = ["s1", "s2"].map((id) => mountMenu({ tab: "space", target: { id } }));
+    await Promise.all(hosts.map((host) => host.idle()));
+    for (const host of hosts) clickLabel(host, "Remove worktree");
+    await Promise.all(hosts.map((host) => host.idle()));
+    assert.deepEqual([called("openOverlay").length, called("notify").length], [1, 1]);
+  });
+
   it("falls back to the folder the space was made in, and finds a linked worktree there", async () => {
     stub.state.spaces = [hostSpace("s1", null, "/made/here", ["tab1"])];
     stub.state.panes = [{ pane: "p1", terminal: "t1", tab: "other", cwd: "/elsewhere" }];

@@ -6,8 +6,13 @@ import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import { menuItems, type Checkout, type MenuItem, type MenuTarget, type MenuTerminal, type Shortcut } from "./items.ts";
 import type { StoreChange } from "./store-change.ts";
 
-/** Where a space is now: the folder of its first terminal, else where it was made, and the machine it runs on. */
-export type Place = { readonly folder: string; readonly machine: string | null };
+/** Where a space is now: the folder its first agent or terminal works in, else where it was made, and the machine it runs on. */
+export type Place = {
+  readonly folder: string;
+  readonly machine: string | null;
+  /** Whether an agent of the space is shown as a chat, its terminal in no pane. */
+  readonly hasChat: boolean;
+};
 
 /** What one look at a space's checkout gave: the toplevel and the git folder that name it, or why there is none. */
 export type CheckoutAnswer =
@@ -36,6 +41,10 @@ export type MenuModel = StoreFollow & {
   readonly openRequest: unknown;
   /** Whether the menu still waits for the folder of its space to look at its checkout. */
   readonly awaitingPlace: boolean;
+  /** The folder the checkout was looked at in, which the worktree dialogs act in; undefined until then. */
+  readonly folder: string | undefined;
+  /** Whether an agent of the space is shown as a chat now. */
+  readonly hasChat: boolean;
   /** The space's checkout, once looked at. */
   readonly checkout: Checkout;
   /** The selected item's position. */
@@ -131,6 +140,8 @@ export function init(props: unknown): readonly [MenuModel, readonly MenuCommand[
       folderRequest: undefined,
       openRequest: undefined,
       awaitingPlace: tab === "space" && id !== undefined,
+      folder: undefined,
+      hasChat: false,
       checkout: null,
       at: 0,
     },

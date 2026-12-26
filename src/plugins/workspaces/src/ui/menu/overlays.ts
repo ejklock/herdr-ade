@@ -26,9 +26,16 @@ const groupDialog = (given: Record<string, unknown>): OverlayRequest => ({
  *
  * @param {MenuItem} item - The item chosen.
  * @param {Store} store - The store, which holds the name a group dialog starts from.
+ * @param {string | undefined} folder - The folder a worktree dialog acts in. Herdr 0.1.21's dialog, given none, takes that of
+ *   the space's first terminal pane, else the one the space was opened from: with a chat in the terminal's place, that is
+ *   often another checkout.
  * @returns {OverlayRequest | undefined} The overlay to open; undefined for an item that runs a command.
  */
-export function overlayFor([, command, args]: MenuItem, store: Store): OverlayRequest | undefined {
+export function overlayFor(
+  [, command, args]: MenuItem,
+  store: Store,
+  folder: string | undefined,
+): OverlayRequest | undefined {
   switch (command) {
     case "workspaces.move":
       return popup("workspace-move", args["space"]);
@@ -43,7 +50,7 @@ export function overlayFor([, command, args]: MenuItem, store: Store): OverlayRe
         mod: "worktree",
         kind: "dialog",
         ...(args["action"] === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
-        props: { ...args },
+        props: { ...args, ...(folder === undefined ? {} : { folder }) },
       };
     default:
       return undefined;

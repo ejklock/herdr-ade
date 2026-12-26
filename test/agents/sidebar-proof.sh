@@ -46,6 +46,8 @@
 #   chat-name-lists.png         the same with every space listed again
 #   chat-name-lists-terminal.png  those lists with the agent back in its terminal
 #   chat-link-found.png         an agent shown as a chat after the app's files lost its pair and the app started again
+#   worktree-remove-chat.png    after "Remove worktree" on a space whose agent is shown as a chat: a message, nothing removed
+#   worktree-remove-terminal.png  the dialog of the same item once the agent's terminal is shown
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -82,6 +84,8 @@
 #   - the Files view of an agent shown as a chat lists the folder its shell was opened in, not the one the agent works in,
 #   - the name of a space nobody named, or the folder and branch on its card, changes when its agent turns into its chat,
 #   - a chat whose pair the app's files lost is not tied to its agent after a start, or does not turn back into its terminal,
+#   - the worktree items of a space whose agent is shown as a chat act in the folder the space was opened from, or "Remove worktree"
+#     removes one while the agent is behind its chat, or not the agent's once its terminal is shown,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -1374,6 +1378,103 @@ grep "is tied to $term again" "$HERDR_APP_HOME/logs/chat-toggle.log" || fails "t
   return 0
 }
 unit "a chat whose pair the app's files lost finds its agent again" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_lost_chat_link
+
+# row_of <space>: the height of the row whose click shows the space, the first one being shown before; fails when none does.
+row_of() {
+  local y
+  app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+  sleep 1
+  for y in $(seq 150 24 440); do
+    click_at "$SPACE_X" "$y"
+    sleep 0.7
+    if status_is "s.space === \"$1\"" > /dev/null 2>&1; then echo "$y"; return 0; fi
+  done
+  return 1
+}
+
+# space_item <row> <place>: chooses an item of the menu of the space at that row, by its place from the last one: 1 is Close, 2
+# Remove worktree, 3 Open worktree, 4 New worktree.
+space_item() {
+  local up
+  point "$SPACE_X" "$1"
+  sleep 0.3
+  xdotool click 3
+  wait_for "the space menu at $1" 3 status_is 's.overlays.length > 0' || return 1
+  # The worktree items come once git has answered.
+  sleep 1.5
+  import -window root "$SHOTS/worktree-menu.png"
+  for ((up = 0; up < $2; up++)); do xdotool key Up; done
+  xdotool key Return
+}
+
+check_worktree_items() {
+
+# --- The worktree items of a space whose agent is shown as a chat act where the agent works. The space was opened in a worktree of
+# one repository and its agent works in a worktree of another, so what changes says which folder Herdr's dialog was given.
+local term answer space row
+local a=/trees/a b=/trees/b
+for repo in "$a" "$b"; do
+  mkdir -p "$repo"
+  git init -q -b main "$repo"
+  git -C "$repo" -c user.name=proof -c user.email=proof@example.invalid commit -q --allow-empty -m first
+done
+git -C "$a" worktree add -q -b opened /trees/opened || harness_fails "no worktree"
+git -C "$b" worktree add -q -b works /trees/works || harness_fails "no worktree"
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+answer=$(app_do space.new '{"folder":"/trees/opened"}' 2>&1)
+term=$(echo "$answer" | field terminal)
+space=$(echo "$answer" | field space)
+[ -n "$term" ] && [ -n "$space" ] || harness_fails "space.new answered no terminal and space: $answer"
+sleep 2
+hc send "$term" -- "cd /trees/works && exec claude" > /dev/null 2>&1 || harness_fails "the agent's command was not typed"
+wait_for "the agent to run" 60 bash -c "hc get $term --json | grep -q '\"name\": *\"claude\"'" || harness_fails "no agent runs in $term"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "a chat pane in the place of $term" 20 shared_holds "s['chat.panes']?.some(([, t]) => t === '$term')" || harness_fails "the chat did not open"
+wait_for "the chat to share its agent's folder" 20 shared_holds "s['chat.folders']?.some(([t, f]) => t === '$term' && f === '/trees/works')" || harness_fails "the chat did not share its agent's folder"
+row=$(row_of "$space") || harness_fails "no row shows space $space"
+echo "worktree: space $space is at $row, its agent in $term"
+
+# A new worktree comes from the repository the agent works in.
+space_item "$row" 4 || { fails "the space's menu did not open"; return 0; }
+sleep 2
+xdotool type --delay 40 "from-chat"
+sleep 0.5
+xdotool key Return
+wait_for "the new branch" 15 bash -c "[ -n \"\$(git -C '$a' branch --list from-chat; git -C '$b' branch --list from-chat)\" ]"
+sleep 2
+echo "worktree: New worktree with the chat open made from-chat in a: '$(git -C "$a" branch --list from-chat)', in b: '$(git -C "$b" branch --list from-chat)'"
+[ -n "$(git -C "$b" branch --list from-chat)" ] || fails "New worktree with the agent shown as a chat did not branch from the agent's repository"
+[ -z "$(git -C "$a" branch --list from-chat)" ] || fails "New worktree with the agent shown as a chat branched from the repository the space was opened in"
+
+# Herdr's dialog ends only the terminals that are in a pane, so nothing is removed while the agent is behind its chat.
+row=$(row_of "$space") || harness_fails "no row shows space $space"
+space_item "$row" 2 || { fails "the space's menu did not open"; return 0; }
+sleep 2
+import -window root "$SHOTS/worktree-remove-chat.png"
+status_is 's.overlays.length > 0' > /dev/null && { xdotool key Return; sleep 4; }
+echo "worktree: after Remove worktree with the chat open: $(echo /trees/*), $term is $(hc get "$term" --json 2>&1 | field state)"
+[ -d /trees/opened ] || fails "Remove worktree with the agent shown as a chat removed the worktree the space was opened in, not the agent's"
+[ -d /trees/works ] || fails "Remove worktree took the agent's folder while the agent ran behind its chat"
+hc get "$term" --json 2> /dev/null | grep -q '"state": *"live"' || fails "Remove worktree with the chat open ended the agent"
+
+# With its terminal shown again the agent ends with the space, and only the worktree it works in goes.
+app_do space.select "{\"id\":\"$space\"}" > /dev/null 2>&1
+sleep 1
+app_do chat.toggle > /dev/null 2>&1
+wait_for "the terminal back in its place" 20 shared_holds "!s['chat.panes']?.some(([, t]) => t === '$term')" || harness_fails "the chat did not close"
+sleep 2
+row=$(row_of "$space") || harness_fails "no row shows space $space"
+space_item "$row" 2 || { fails "the space's menu did not open"; return 0; }
+sleep 3
+import -window root "$SHOTS/worktree-remove-terminal.png"
+xdotool key Return
+wait_for "the agent's worktree to go" 20 bash -c '[ ! -d /trees/works ]' || fails "Remove worktree with the terminal shown did not remove the agent's worktree"
+echo "worktree: after Remove worktree with the terminal shown: $(echo /trees/*), $term is $(hc get "$term" --json 2>&1 | field state)"
+[ -d /trees/opened ] || fails "Remove worktree with the terminal shown removed the worktree the space was opened in"
+if hc get "$term" --json 2> /dev/null | grep -q '"state": *"live"'; then fails "the agent still runs after its worktree was removed"; fi
+  return 0
+}
+unit "the worktree items of a space act where its agent works, shown as a chat too" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_worktree_items
 
 check_no_errors() {
 
