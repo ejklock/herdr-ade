@@ -1096,7 +1096,7 @@ unit "the parked terminal keeps its card, the chat draws the second turn and a l
 USAGE_AREA="956x58+376+667"
 check_usage_bar() {
   echo "=== chat: the usage of Claude Code's session at the top of the input card"
-  wait_for "the usage of Claude Code's terminal, with its context and tokens" 60 probe_holds "((d.usage || {})[\"$CLAUDE_T\"] || {}).context && d.usage[\"$CLAUDE_T\"].tokens"
+  wait_for "the usage of Claude Code's terminal, with its context, tokens and cost" 60 probe_holds "((d.usage || {})[\"$CLAUDE_T\"] || {}).context && d.usage[\"$CLAUDE_T\"].tokens && d.usage[\"$CLAUDE_T\"].costUsd > 0"
   echo "usage of $CLAUDE_T: $(probe_settled "JSON.stringify(d.usage[\"$CLAUDE_T\"])")"
   local name
   name=$(probe_now "JSON.stringify(d.usage[\"$CLAUDE_T\"].context)" | node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e '

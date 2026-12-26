@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { costOfModelTokens, type ModelTokens } from "#claude-code/pricing.ts";
+import { costOfModelTokens, costOfSession, type ModelTokens, type PricedTokens } from "#claude-code/pricing.ts";
 
 // The cost of one model's tokens from the bundled price table, checked against the rows of Anthropic's pricing page.
 
@@ -9,9 +9,9 @@ const none: ModelTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, 
 const only = (kind: keyof ModelTokens, count = MILLION): ModelTokens => ({ ...none, [kind]: count });
 
 /** Each price of a row, as one million tokens of each kind cost alone. */
-const row = (model: string, fast = false): number[] =>
+const row = (model: string, fast = false, long = false): number[] =>
   (["input", "cacheWrite5m", "cacheWrite1h", "cacheRead", "output"] as const).map(
-    (kind) => costOfModelTokens(model, only(kind), { fast }) ?? Number.NaN,
+    (kind) => costOfModelTokens(model, only(kind), { fast, long }) ?? Number.NaN,
   );
 
 const close = (actual: number[], expected: number[]): void =>
@@ -56,8 +56,10 @@ describe("the cost of a model's tokens", () => {
       assert.equal(costOfModelTokens(model, only("input")), undefined, model);
   });
 
-  it("gives no cost for Haiku 5.5, whose price depends on each request's prompt length", () => {
-    assert.equal(costOfModelTokens("claude-haiku-5-5", only("input")), undefined);
+  it("prices Haiku 5.5 by the length of the prompt, and a long prompt of another model as a short one", () => {
+    close(row("claude-haiku-5-5"), [0.1, 0.125, 0.2, 0.01, 0.5]);
+    close(row("claude-haiku-5-5", false, true), [0.5, 0.625, 1, 0.05, 2.5]);
+    close(row("claude-opus-5-6", false, true), [4, 5, 8, 0.2, 20]);
   });
 
   it("prices fast mode's input and output at its own prices, with the cache multipliers on top of its input price", () => {
@@ -72,5 +74,31 @@ describe("the cost of a model's tokens", () => {
 
   it("costs nothing for no tokens", () => {
     assert.equal(costOfModelTokens("claude-opus-5-6", none), 0);
+  });
+});
+
+describe("the cost of a session", () => {
+  const group = (model: string, tokens: Partial<PricedTokens>): PricedTokens => ({
+    ...none,
+    model,
+    fast: false,
+    long: false,
+    ...tokens,
+  });
+
+  it("adds what each model, mode and prompt length costs", () => {
+    const groups = [
+      group("claude-opus-5-6", { output: MILLION }),
+      group("claude-opus-5-6", { output: MILLION, fast: true }),
+      group("claude-haiku-5-5", { input: MILLION, long: true }),
+    ];
+    assert.equal(costOfSession(groups), 20 + 40 + 0.5);
+  });
+
+  it("is not known when a part of it has no known price, nor before any tokens", () => {
+    const known = group("claude-opus-5-6", { output: 1 });
+    assert.equal(costOfSession([known, group("claude-next-1", { output: 1 })]), undefined);
+    assert.equal(costOfSession([known, group("", { output: 1 })]), undefined);
+    assert.equal(costOfSession([]), undefined);
   });
 });

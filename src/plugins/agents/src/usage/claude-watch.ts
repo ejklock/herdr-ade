@@ -16,6 +16,7 @@ import {
 } from "@herdr-ade/agent-port";
 import {
   contextWindowOf,
+  costOfSession,
   latestContextOf,
   type Foreground,
   type LatestContext,
@@ -82,9 +83,14 @@ type Call = "open" | "next" | "page";
 type Answer = OpenAnswer | NextAnswer | EarlierAnswer;
 
 /** What a watch knows of the session; each part is null until it is read. */
-type Known = { model: string | null; context: ContextUse | null; tokens: TokenTally | null };
+type Known = {
+  model: string | null;
+  context: ContextUse | null;
+  tokens: TokenTally | null;
+  costUsd: number | null;
+};
 
-const NOTHING_KNOWN: Known = { model: null, context: null, tokens: null };
+const NOTHING_KNOWN: Known = { model: null, context: null, tokens: null, costUsd: null };
 
 /** The session a watch follows now; a loop of an earlier session ends when it sees another object here. */
 type Session = { id: string; transcript: string };
@@ -387,8 +393,9 @@ export class ClaudeWatch implements UsageWatch {
       endedAt = this.deps.clock.now();
       if (this.closed || this.session !== session) return;
       if (read.kind === "totals") {
-        const { input, output, cacheRead, cacheWrite } = read.totals;
-        this.known = { ...this.known, tokens: { input, output, cacheRead, cacheWrite } };
+        const { input, output, cacheRead, cacheWrite, priced } = read.totals;
+        const tokens = { input, output, cacheRead, cacheWrite };
+        this.known = { ...this.known, tokens, costUsd: costOfSession(priced) ?? null };
         this.emit();
       }
     }
@@ -397,10 +404,10 @@ export class ClaudeWatch implements UsageWatch {
   /** Publishes the snapshot of what is known when it differs from the last one published; nothing while nothing is known. */
   private emit(): void {
     if (this.closed) return;
-    const { model, context, tokens } = this.known;
+    const { model, context, tokens, costUsd } = this.known;
     const windows = [...this.windows];
     const limitsNote = this.limitsNote;
-    const key = JSON.stringify({ model, context, tokens, windows, limitsNote });
+    const key = JSON.stringify({ model, context, tokens, costUsd, windows, limitsNote });
     if (key === this.lastPublished) return;
     if (this.lastPublished === undefined && model === null && tokens === null && windows.length === 0) return;
     this.lastPublished = key;
@@ -412,7 +419,7 @@ export class ClaudeWatch implements UsageWatch {
       model,
       context,
       tokens,
-      costUsd: null,
+      costUsd,
       limitsNote,
       windows,
     });

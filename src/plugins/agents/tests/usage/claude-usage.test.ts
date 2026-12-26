@@ -111,8 +111,25 @@ function usageOf(files: Files, path: string, offset: number, carried: string[]):
     sums.messages = (sums.messages ?? 0) + 1;
     for (const field of COUNTED) sums[field] = (sums[field] ?? 0) + Number(counted.usage[field] ?? 0);
   }
-  return ran(`${JSON.stringify({ ...sums, next, recent: order.slice(-MOST_KEYS) })}\n`);
+  return ran(`${JSON.stringify({ ...sums, next, recent: order.slice(-MOST_KEYS), models: modelsOf(sums) })}\n`);
 }
+
+/** The counts as the helper's one group of one model; none when nothing was counted. */
+const modelsOf = (sums: Record<string, number>): unknown[] =>
+  sums.messages === 0
+    ? []
+    : [
+        {
+          model: "claude-opus-5-6",
+          fast: false,
+          long: false,
+          input: sums.input_tokens,
+          output: sums.output_tokens,
+          cache_read: sums.cache_read_input_tokens,
+          cache_write_5m: sums.cache_creation_input_tokens,
+          cache_write_1h: 0,
+        },
+      ];
 
 /** The helper's `usage` and `subagents` commands over files in memory, by the rules its README states. */
 function helperOver(files: Files): (args: string[]) => HelperRun {
@@ -173,8 +190,12 @@ function harness(): Harness {
 }
 
 const usageCalls = (calls: string[][]): string[][] => calls.filter(([command]) => command === "usage");
-const totalsOf = (answer: Awaited<ReturnType<ClaudeUsage["read"]>>): unknown =>
-  answer.kind === "totals" ? answer.totals : answer;
+/** The five counts of an answer; the answer itself when the read failed. */
+const totalsOf = (answer: Awaited<ReturnType<ClaudeUsage["read"]>>): unknown => {
+  if (answer.kind !== "totals") return answer;
+  const { priced: _priced, ...counts } = answer.totals;
+  return counts;
+};
 
 describe("the totals of a session read with no checkpoint", () => {
   let world: Harness;
@@ -247,6 +268,15 @@ describe("the totals of a session read again", () => {
     assert.deepEqual(totalsOf(answer), { messages: 4, input: 100, output: 10, cacheRead: 600, cacheWrite: 18 });
     const fresh = usageCalls(world.calls).find(([, , path]) => path === agentFile("b2"));
     assert.equal(fresh?.[3], "0");
+  });
+
+  it("adds the tokens of each file to those priced alike, across the reads", async () => {
+    world.files.set(SESSION, SESSION_TEXT + M4);
+    const answer = await world.usage.read(LOCAL, SESSION);
+    const tokens = { input: 100, output: 10, cacheRead: 600, cacheWrite5m: 18, cacheWrite1h: 0 };
+    assert.deepEqual(answer.kind === "totals" && answer.totals.priced, [
+      { model: "claude-opus-5-6", fast: false, long: false, ...tokens },
+    ]);
   });
 
   it("gives the totals of a full scan of the same files", async () => {
@@ -371,7 +401,7 @@ describe("a session whose files were replaced by shorter ones", () => {
         ? {
             kind: "ran",
             code: 0,
-            stdout: `${JSON.stringify({ messages: 0, input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, next: 3, recent: [] })}\n`,
+            stdout: `${JSON.stringify({ messages: 0, input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, next: 3, recent: [], models: [] })}\n`,
             stderr: "",
           }
         : undefined;

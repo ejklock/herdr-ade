@@ -79,6 +79,12 @@ describe("the usage strip", () => {
     assert.deepEqual([79, 80, 89, 90].map(fillAt), ["#0000ff", "#e09a1f", "#e09a1f", "#ff0000"]);
   });
 
+  it("says the cost is counted at API prices, since a plan does not bill it", () => {
+    const [drawn] = strip({ ...FULL, context: null, tokens: null, windows: [] });
+    const cost = findNode(drawn as ElementNode, (node) => idOf(node) === "usage-cost");
+    assert.equal(callOf(cost, "tooltip"), "Cost of the session at API prices");
+  });
+
   it("warns when the pace ends a limit before it resets", () => {
     const resetsAt = new Date(Date.now() + 150 * 60_000).toISOString();
     const fast = { id: "five_hour", label: "5h", usedPercent: 80, resetsAt, minutes: 300 };

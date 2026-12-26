@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { PricedTokens } from "#claude-code/pricing.ts";
 import {
   addUsageTotals,
   EMPTY_USAGE_TOTALS,
@@ -19,6 +20,30 @@ import {
 const SESSION = "/home/u/.claude/projects/-work/0aaaaaaa-0000-4000-8000-000000000001.jsonl";
 const MIB = 1024 * 1024;
 
+/** One group as the helper prints it. */
+const GROUP = {
+  model: "claude-opus-5-6",
+  fast: false,
+  long: true,
+  input: 10,
+  output: 20,
+  cache_read: 40,
+  cache_write_5m: 25,
+  cache_write_1h: 5,
+};
+
+/** The same group as it is read. */
+const PRICED: PricedTokens = {
+  model: "claude-opus-5-6",
+  fast: false,
+  long: true,
+  input: 10,
+  output: 20,
+  cacheRead: 40,
+  cacheWrite5m: 25,
+  cacheWrite1h: 5,
+};
+
 const line = (fields: Record<string, unknown>): string =>
   `${JSON.stringify({
     messages: 3,
@@ -28,6 +53,7 @@ const line = (fields: Record<string, unknown>): string =>
     cache_read_input_tokens: 40,
     next: 512,
     recent: ["msg_1:req_1", "msg_2:req_2"],
+    models: [GROUP],
     ...fields,
   })}\n`;
 
@@ -43,15 +69,16 @@ const totals = (fields: Partial<UsageTotals> = {}): UsageTotals => ({
   output: 0,
   cacheRead: 0,
   cacheWrite: 0,
+  priced: [],
   ...fields,
 });
 
 describe("the helper's usage line", () => {
-  it("is read into the five counts, where the next scan starts and the keys it carries", () => {
+  it("is read into the five counts, the tokens priced alike, where the next scan starts and the keys it carries", () => {
     assert.deepEqual(parseUsageScan(line({})), {
       kind: "scan",
       scan: {
-        totals: { messages: 3, input: 10, output: 20, cacheWrite: 30, cacheRead: 40 },
+        totals: { messages: 3, input: 10, output: 20, cacheWrite: 30, cacheRead: 40, priced: [PRICED] },
         next: 512,
         recent: ["msg_1:req_1", "msg_2:req_2"],
       },
@@ -73,6 +100,11 @@ describe("the helper's usage line", () => {
     ["more than one line", line({}) + line({})],
     ["a blank line after the line", `${line({})}\n`],
     ["a missing messages count", withoutField("messages")],
+    ["no list of models, as a helper of an older build prints", withoutField("models")],
+    ["a model that is not a plain id", line({ models: [{ ...GROUP, model: "a b" }] })],
+    ["a model's count that is negative", line({ models: [{ ...GROUP, cache_read: -1 }] })],
+    ["a model's mode that is not a yes or no", line({ models: [{ ...GROUP, fast: 1 }] })],
+    ["more than 64 models", line({ models: Array.from({ length: 65 }, () => GROUP) })],
     ["a missing input count", withoutField("input_tokens")],
     ["a missing output count", withoutField("output_tokens")],
     ["a missing cache write count", withoutField("cache_creation_input_tokens")],
@@ -117,7 +149,18 @@ describe("the totals of token counts", () => {
       totals({ messages: 1, input: 2, output: 3, cacheRead: 4, cacheWrite: 5 }),
       totals({ messages: 10, input: 20, output: 30, cacheRead: 40, cacheWrite: 50 }),
     );
-    assert.deepEqual(sum, { messages: 11, input: 22, output: 33, cacheRead: 44, cacheWrite: 55 });
+    assert.deepEqual(sum, totals({ messages: 11, input: 22, output: 33, cacheRead: 44, cacheWrite: 55 }));
+  });
+
+  it("add the tokens of one model, mode and prompt length together, and keep the others apart", () => {
+    const [fast, short, sonnet] = [
+      { ...PRICED, fast: true },
+      { ...PRICED, long: false },
+      { ...PRICED, model: "claude-sonnet-5-6" },
+    ];
+    const sum = addUsageTotals(totals({ priced: [PRICED, fast] }), totals({ priced: [short, PRICED, sonnet] }));
+    const twice = { ...PRICED, input: 20, output: 40, cacheRead: 80, cacheWrite5m: 50, cacheWrite1h: 10 };
+    assert.deepEqual(sum.priced, [twice, fast, short, sonnet]);
   });
 
   it("are unchanged by adding nothing", () => {
@@ -140,14 +183,14 @@ describe("the totals of token counts", () => {
 });
 
 const checkpoint = (fields: Partial<UsageCheckpoint> = {}): UsageCheckpoint => ({
-  version: 2,
+  version: 3,
   machine: null,
   transcript: SESSION,
   files: new Map([
     [SESSION, { offset: 4096, recent: ["msg_1:req_1", "msg_2:req_2"] }],
     [`${SESSION.slice(0, -".jsonl".length)}/subagents/agent-a1.jsonl`, { offset: 0, recent: ["msg_3:req_3"] }],
   ]),
-  totals: totals({ messages: 2, input: 7, output: 8, cacheRead: 9, cacheWrite: 10 }),
+  totals: totals({ messages: 2, input: 7, output: 8, cacheRead: 9, cacheWrite: 10, priced: [PRICED] }),
   ...fields,
 });
 
@@ -193,9 +236,9 @@ describe("the usage checkpoint", () => {
   });
 
   it("is absent for another version", () => {
-    assert.equal(parseUsageCheckpoint(altered({ version: 1 }), OWN), undefined);
-    assert.equal(parseUsageCheckpoint(altered({ version: 3 }), OWN), undefined);
-    assert.equal(parseUsageCheckpoint(altered({ version: "2" }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: 2 }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: 4 }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: "3" }), OWN), undefined);
   });
 
   it("is absent for a checkpoint that keeps one list of keys for the whole session and an offset for each file", () => {
@@ -277,8 +320,9 @@ describe("the usage checkpoint", () => {
         ],
       }),
     ],
-    ["a negative total", altered({ totals: { messages: 1, input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } })],
-    ["a missing total", altered({ totals: { messages: 1, input: 1, output: 0, cacheRead: 0 } })],
+    ["a negative total", altered({ totals: totals({ messages: 1, input: -1 }) })],
+    ["a missing total", altered({ totals: { ...totals(), cacheWrite: undefined } })],
+    ["totals with no list of models", altered({ totals: { ...totals(), priced: undefined } })],
     ["a key that is not a message and request pair", altered({ files: [[SESSION, { offset: 1, recent: ["nope"] }]] })],
     ["a key that is not text", altered({ files: [[SESSION, { offset: 1, recent: [7] }]] })],
     [

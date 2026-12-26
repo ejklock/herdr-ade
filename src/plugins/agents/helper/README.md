@@ -76,8 +76,9 @@ delivered unchanged.
 ### usage
 
 Prints one JSON line: `messages`, `input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
-`cache_read_input_tokens`, `next` (where the next scan starts, after the last whole line) and `recent` (the last 64
-message keys, oldest first, each `<message.id>:<requestId>`). A scan of the next file, or of the same file from `next`,
+`cache_read_input_tokens`, `next` (where the next scan starts, after the last whole line), `recent` (the last 64
+message keys, oldest first, each `<message.id>:<requestId>`) and `models` (the same tokens split by what sets their
+price). A scan of the next file, or of the same file from `next`,
 is given those keys (at most 64 as arguments) and never counts a key again.
 
 The counting rules are those of JavaScript's `JSON.parse`, because the plugin reads the same lines in TypeScript:
@@ -89,6 +90,12 @@ The counting rules are those of JavaScript's `JSON.parse`, because the plugin re
   remembered, so a later line of the same message can count;
 - a line without a `requestId` or a `message.id` of letters, digits and `_.-` is not counted;
 - a count past the largest 64-bit integer stops at it.
+
+Each entry of `models` is `{"model","fast","long","input","output","cache_read","cache_write_5m","cache_write_1h"}`: one
+entry per model, fast mode (`usage.speed` is `fast`) and long prompt (input, cache writes and cache reads over 100,000
+tokens together). `model` is empty for a line that names none or whose name is not a plain id, and for every model past
+the first 32 groups. A cache write counts as 1-hour as far as `usage.cache_creation` says so, and as 5-minute for the
+rest. A message without tokens adds no entry.
 
 ### bind
 

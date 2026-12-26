@@ -3,10 +3,14 @@
 // order a session's files are scanned in. Running the helper and keeping the checkpoint are the host's; this is the
 // pure part.
 import type { TokenTally } from "@herdr-ade/agent-port";
+import type { ModelTokens, PricedTokens } from "./pricing.ts";
 import { subAgentTranscript } from "./subagents.ts";
 
-/** The counts of the messages a scan found: how many were counted, and their tokens by kind. */
-export type UsageTotals = TokenTally & { messages: number };
+/**
+ * The counts of the messages a scan found: how many were counted, their tokens by kind, and the same tokens split by what
+ * they are priced by, each model, fast mode and prompt length once.
+ */
+export type UsageTotals = TokenTally & { messages: number; priced: readonly PricedTokens[] };
 
 /** What one scan of one file came to: its totals, where the next scan of it starts and the last message keys it saw. */
 export type UsageScan = { totals: UsageTotals; next: number; recent: string[] };
@@ -15,7 +19,7 @@ export type UsageScan = { totals: UsageTotals; next: number; recent: string[] };
 export type UsageScanParse = { kind: "scan"; scan: UsageScan } | { kind: "failed"; message: string };
 
 /** The only checkpoint version that is read; a checkpoint of another version is as good as none. */
-export const USAGE_CHECKPOINT_VERSION = 2;
+export const USAGE_CHECKPOINT_VERSION = 3;
 
 /** Which session a checkpoint is of: the machine its agent runs on (null for this computer) and its transcript. */
 export type UsageIdentity = { machine: string | null; transcript: string };
@@ -52,7 +56,14 @@ const MAX_KEPT_KEYS = 8;
 const MESSAGE_KEY = /^[A-Za-z0-9_.-]{1,128}:[A-Za-z0-9_.-]{1,128}$/;
 
 /** Totals of nothing counted yet. */
-export const EMPTY_USAGE_TOTALS: UsageTotals = { messages: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+export const EMPTY_USAGE_TOTALS: UsageTotals = {
+  messages: 0,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  priced: [],
+};
 
 type Fields = Record<string, unknown>;
 
@@ -80,18 +91,107 @@ function keysOf(value: unknown): string[] | undefined {
   return keys;
 }
 
+/** The most groups of tokens read from one list: twice what the helper prints, since the scans of many files add up. */
+const MAX_GROUPS = 64;
+
+/** A model's id as the helper writes it; empty for one with no plain name. */
+const MODEL_ID = /^[A-Za-z0-9_.-]{0,128}$/;
+
+/** How a group's token counts are read from its fields, whatever each is. */
+type TokensOf = (fields: Fields) => Record<keyof ModelTokens, unknown>;
+
+const areCounts = (tokens: Record<keyof ModelTokens, unknown>): tokens is ModelTokens =>
+  Object.values(tokens).every(isWholeCount);
+
+/** One group read by `tokensOf`; undefined for anything else. */
+function groupOf(value: unknown, tokensOf: TokensOf): PricedTokens | undefined {
+  if (!isFields(value)) return undefined;
+  const { model, fast, long } = value;
+  if (typeof model !== "string" || !MODEL_ID.test(model)) return undefined;
+  if (typeof fast !== "boolean" || typeof long !== "boolean") return undefined;
+  const tokens = tokensOf(value);
+  if (!areCounts(tokens)) return undefined;
+  return {
+    model,
+    fast,
+    long,
+    input: capped(tokens.input),
+    output: capped(tokens.output),
+    cacheRead: capped(tokens.cacheRead),
+    cacheWrite5m: capped(tokens.cacheWrite5m),
+    cacheWrite1h: capped(tokens.cacheWrite1h),
+  };
+}
+
+/** The groups of a list, each read by `tokensOf`; undefined for anything else. */
+function groupsOf(value: unknown, tokensOf: TokensOf): PricedTokens[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_GROUPS) return undefined;
+  const groups: PricedTokens[] = [];
+  for (const one of value) {
+    const group = groupOf(one, tokensOf);
+    if (group === undefined) return undefined;
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** The helper's groups, under the names it prints. */
+const helperGroupsOf = (value: unknown): PricedTokens[] | undefined =>
+  groupsOf(value, ({ input, output, cache_read, cache_write_5m, cache_write_1h }) => ({
+    input,
+    output,
+    cacheRead: cache_read,
+    cacheWrite5m: cache_write_5m,
+    cacheWrite1h: cache_write_1h,
+  }));
+
+/** The groups of a checkpoint, under this file's own names. */
+const keptGroupsOf = (value: unknown): PricedTokens[] | undefined =>
+  groupsOf(value, ({ input, output, cacheRead, cacheWrite5m, cacheWrite1h }) => ({
+    input,
+    output,
+    cacheRead,
+    cacheWrite5m,
+    cacheWrite1h,
+  }));
+
+/** Two lists of groups as one, the tokens of a group both hold added. */
+function addGroups(first: readonly PricedTokens[], second: readonly PricedTokens[]): PricedTokens[] {
+  const sums = new Map<string, PricedTokens>();
+  for (const group of [...first, ...second]) {
+    const key = `${group.model} ${group.fast} ${group.long}`;
+    const sum = sums.get(key);
+    sums.set(
+      key,
+      sum === undefined
+        ? group
+        : {
+            ...sum,
+            input: capped(sum.input + group.input),
+            output: capped(sum.output + group.output),
+            cacheRead: capped(sum.cacheRead + group.cacheRead),
+            cacheWrite5m: capped(sum.cacheWrite5m + group.cacheWrite5m),
+            cacheWrite1h: capped(sum.cacheWrite1h + group.cacheWrite1h),
+          },
+    );
+  }
+  return [...sums.values()];
+}
+
 /** The helper's counts, each stopped at the largest exact number; undefined when one is missing or not a count. */
 function helperTotalsOf(fields: Fields): UsageTotals | undefined {
   const { messages, input_tokens: input, output_tokens: output } = fields;
   const { cache_creation_input_tokens: cacheWrite, cache_read_input_tokens: cacheRead } = fields;
   if (!isWholeCount(messages) || !isWholeCount(input) || !isWholeCount(output)) return undefined;
-  if (!isWholeCount(cacheWrite) || !isWholeCount(cacheRead)) return undefined;
+  const priced = helperGroupsOf(fields.models);
+  if (!isWholeCount(cacheWrite) || !isWholeCount(cacheRead) || priced === undefined) return undefined;
   return {
     messages: capped(messages),
     input: capped(input),
     output: capped(output),
     cacheRead: capped(cacheRead),
     cacheWrite: capped(cacheWrite),
+    priced,
   };
 }
 
@@ -123,7 +223,7 @@ export function parseUsageScan(output: string): UsageScanParse {
 }
 
 /**
- * Adds two totals field by field.
+ * Adds two totals field by field, and their tokens group by group.
  *
  * @param {UsageTotals} first - One of the totals.
  * @param {UsageTotals} second - The other.
@@ -136,6 +236,7 @@ export function addUsageTotals(first: UsageTotals, second: UsageTotals): UsageTo
     output: capped(first.output + second.output),
     cacheRead: capped(first.cacheRead + second.cacheRead),
     cacheWrite: capped(first.cacheWrite + second.cacheWrite),
+    priced: addGroups(first.priced, second.priced),
   };
 }
 
@@ -181,12 +282,14 @@ function filesOf(value: unknown): Map<string, FileUsage> | undefined {
   return files;
 }
 
-/** The kept totals: five exact, non-negative whole numbers; undefined for anything else. */
+/** The kept totals: five exact, non-negative whole numbers and the groups; undefined for anything else. */
 function keptTotalsOf(value: unknown): UsageTotals | undefined {
   if (!isFields(value)) return undefined;
   const { messages, input, output, cacheRead, cacheWrite } = value;
+  const priced = keptGroupsOf(value.priced);
+  if (priced === undefined) return undefined;
   return isOffset(messages) && isOffset(input) && isOffset(output) && isOffset(cacheRead) && isOffset(cacheWrite)
-    ? { messages, input, output, cacheRead, cacheWrite }
+    ? { messages, input, output, cacheRead, cacheWrite, priced }
     : undefined;
 }
 

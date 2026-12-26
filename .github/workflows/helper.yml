@@ -2,9 +2,10 @@ name: Helper
 
 # Runs the reader helper crate's tests on Linux, macOS and Windows for every change that touches the helper or this
 # workflow. The Linux binding reads /proc, the macOS one asks ps and sysctl and the Windows one asks the process's
-# token and creation time, so each runs its own binding tests only on its own system. The release
-# workflow runs the same tests again on every target before it builds the binaries. The steps run in bash, which the
-# Windows runner has, so one script serves the three systems.
+# token and creation time, so each runs its own binding tests only on its own system. The targets, runners and flags are
+# the release workflow's, and each binary is kept for a week as `reader-helper-<target>`, so that a package of a commit
+# that is not released can carry the helper of that commit. The steps run in bash, which the Windows runner has, so one
+# script serves the three systems.
 #
 # A second job runs the PowerShell and icacls commands that the plugin's helper runner sends to a Windows machine,
 # for real, on a Windows runner: no other system has them. It runs for a change to the runner or to its tests too.
@@ -36,17 +37,34 @@ concurrency:
 
 jobs:
   test:
-    name: test (${{ matrix.runner }})
+    name: test (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     env:
       RUST_VERSION: "1.99.1"
     strategy:
       fail-fast: false
       matrix:
-        runner:
-          - ubuntu-24.04
-          - macos-15
-          - windows-2025
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+            rustflags: "-C target-feature=+crt-static"
+            exe: ""
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            rustflags: "-C target-feature=+crt-static"
+            exe: ""
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+            rustflags: ""
+            exe: ""
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            rustflags: ""
+            exe: ""
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+            rustflags: "-C target-feature=+crt-static"
+            exe: ".exe"
     defaults:
       run:
         shell: bash
@@ -55,14 +73,34 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install musl-tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Install the pinned Rust toolchain
         run: |
-          rustup toolchain install "${RUST_VERSION}" --profile minimal --no-self-update
+          rustup toolchain install "${RUST_VERSION}" --profile minimal --target "${{ matrix.target }}" --no-self-update
           rustup default "${RUST_VERSION}"
 
-      - name: Test the crate
+      - name: Test the crate on its target
         working-directory: src/plugins/agents/helper
-        run: cargo test --locked
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+        run: cargo test --locked --target "${{ matrix.target }}"
+
+      - name: Build the release binary
+        working-directory: src/plugins/agents/helper
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+        run: cargo build --release --locked --target "${{ matrix.target }}"
+
+      - name: Keep the binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reader-helper-${{ matrix.target }}
+          path: src/plugins/agents/helper/target/${{ matrix.target }}/release/reader-helper${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 7
 
   windows-scripts:
     name: install scripts (windows-2025)
