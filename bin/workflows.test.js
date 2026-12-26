@@ -284,15 +284,38 @@ test("helper.yml reads the repository and nothing else", () => {
   assert.doesNotMatch(helper, /^ {4,}permissions:/m);
 });
 
-test("helper.yml tests the crate with the pinned Rust version on ubuntu-24.04, macos-15 and windows-2025, in bash", () => {
-  const job = helperSection("jobs");
-  assert.deepEqual(listUnder(job, "runner"), ["ubuntu-24.04", "macos-15", "windows-2025"]);
+// The part of a job's text from one line to the line before another, both by how they start once trimmed.
+function between(text, from, to) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.trim().startsWith(from));
+  assert.notEqual(start, -1, `no line starts with ${from}`);
+  const length = lines.slice(start).findIndex((line) => line.trim().startsWith(to));
+  assert.notEqual(length, -1, `no line after ${from} starts with ${to}`);
+  return lines.slice(start, start + length).join("\n");
+}
+
+test("helper.yml tests and builds the crate on the release's targets, runners and flags, with its steps, in bash", () => {
+  const [job, release] = [helperJob("test"), jobText("helper")];
+  const matrix = (text) => between(text, "matrix:", "steps:").split("defaults:")[0].trimEnd();
+  assert.equal(matrix(job), matrix(release));
+  const steps = (text) =>
+    between(text, "- name: Install musl-tools", "uses: actions/upload-artifact").split("\n").slice(0, -1);
+  assert.deepEqual(steps(job), steps(release));
   assert.match(job, /^ {4}defaults:\n {6}run:\n {8}shell: bash$/m);
   assert.match(job, /runs-on: \$\{\{ matrix\.runner \}\}/);
   assert.match(job, /RUST_VERSION: "?1\.99\.1"?/);
-  assert.match(job, /rustup toolchain install "\$\{RUST_VERSION\}"/);
-  assert.match(job, /rustup default "\$\{RUST_VERSION\}"/);
-  assert.match(job, /working-directory: src\/plugins\/agents\/helper\n\s+run: cargo test --locked$/m);
+});
+
+test("helper.yml keeps each target's binary for a week under the release's artifact name", () => {
+  const upload = helperJob("test").split("- name: Keep the binary")[1] ?? "";
+  assert.match(upload, /uses: actions\/upload-artifact@[0-9a-f]{40} # v\d/);
+  assert.match(upload, /name: reader-helper-\$\{\{ matrix\.target \}\}/);
+  assert.match(
+    upload,
+    /path: src\/plugins\/agents\/helper\/target\/\$\{\{ matrix\.target \}\}\/release\/reader-helper\$\{\{ matrix\.exe \}\}$/m,
+  );
+  assert.match(upload, /if-no-files-found: error/);
+  assert.match(upload, /retention-days: 7$/m);
 });
 
 test("helper.yml checks the repository out without leaving the token in its git config", () => {
