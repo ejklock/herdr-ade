@@ -146,7 +146,8 @@ beforeEach(() => {
   for (const folder of [appHome, localAppData, decoy]) mkdirSync(folder);
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+// Windows can refuse to delete a folder for a moment after a program in it ran (EPERM), so the removal is tried again.
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 describe("installing the helper on a Windows machine", { skip: SKIP }, () => {
   it(
