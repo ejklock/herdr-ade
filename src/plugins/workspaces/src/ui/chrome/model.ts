@@ -14,8 +14,10 @@ import { UNREAD_THEME, type Theme } from "#ui/switcher/workspace-look.ts";
 import type { OpenWindowCommand } from "#ui/window/command.ts";
 import type { NeedsElsewhere } from "#kernel/focus.ts";
 import type { Place } from "#kernel/project-spaces.ts";
+import type { ParkedTerminal } from "#kernel/terminal-places.ts";
 import type { FocusFacts } from "./focus.ts";
 import { railOf, type Rail } from "./rail.ts";
+import { NO_TERMINALS, type LookAtTerminalCommand, type TerminalLooked, type TerminalLooks } from "./terminals.ts";
 import { NO_LOOKS, type LookAtRepoCommand, type LooksDue, type RepoLooked, type RepoLooks } from "./repos.ts";
 
 /** Which block of the layout this copy of the chrome draws. */
@@ -36,6 +38,8 @@ export type ChromeModel = StoreFollow & {
   readonly needs: NeedsElsewhere | undefined;
   /** The repositories of the spaces, which the header alone looks up. */
   readonly repos: RepoLooks;
+  /** Where the agents shown as chats work, which the header alone looks up. */
+  readonly terminals: TerminalLooks;
   /** Whether Herdr has an update staged for restart. */
   readonly updateReady: boolean;
   /** The id of the active workspace; null for Default. */
@@ -55,6 +59,9 @@ export type ChromeMsg =
   /** Where the project in focus and the spaces with agents are; none out of focus. */
   | { readonly type: "placesRead"; readonly places: readonly Place[] }
   | RepoLooked
+  /** The terminals behind the chats. */
+  | { readonly type: "parkedRead"; readonly parked: readonly ParkedTerminal[] }
+  | TerminalLooked
   | LooksDue
   | { readonly type: "updateReadyRead"; readonly ready: boolean }
   | { readonly type: "activeRead"; readonly id: unknown }
@@ -82,6 +89,7 @@ export type ChromeCommand =
   | HostCommand
   | FocusSpaceCommand
   | LookAtRepoCommand
+  | LookAtTerminalCommand
   | OpenWindowCommand
   | SettleStoreCommand
   | ToggleSidebarCommand;
@@ -107,6 +115,7 @@ export function init(props: unknown): readonly [ChromeModel, readonly ChromeComm
       focus: undefined,
       needs: undefined,
       repos: NO_LOOKS,
+      terminals: NO_TERMINALS,
       updateReady: false,
       activeId: null,
       handledSeq: null,

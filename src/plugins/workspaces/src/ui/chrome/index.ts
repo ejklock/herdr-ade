@@ -2,6 +2,7 @@
 export { chromeProgram, type ChromeReads } from "./program.ts";
 export type { FocusFacts } from "./focus.ts";
 export type { LookAtRepoCommand, RepoLooked } from "./repos.ts";
+export type { LookAtTerminalCommand, TerminalLooked } from "./terminals.ts";
 export { PANELS_KEY } from "./keys.ts";
 export { railOf, type LayoutFacts, type Rail, type ViewsStack } from "./rail.ts";
 export type { ChromeCommand, ChromeModel, ChromeMsg } from "./model.ts";

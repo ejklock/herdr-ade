@@ -4,14 +4,29 @@ import {
   CHAT_FOLDERS_SHARED,
   CHAT_PANES_SHARED,
   LAST_FILES_SHARED,
+  TERMINAL_PLACES_SHARED,
   joinedLastFiles,
   lastFileOf,
   parseChatFolders,
   parseChatPanePairs,
+  parseTerminalPlaces,
   withChatFolder,
   withLastFile,
   withoutLastFile,
 } from "@herdr-ade/kernel";
+
+describe("the shared key of where the terminals behind the chats work", () => {
+  it("is the name the sidebar's header writes and the chat view reads", () => {
+    assert.equal(TERMINAL_PLACES_SHARED, "workspaces.terminal-places");
+  });
+
+  it("reads each place of a record, and none of a broken value or entry", () => {
+    for (const value of [undefined, null, 3, "t1", ["t1"], { t1: null, t2: { folder: 1, branch: null } }])
+      assert.equal(parseTerminalPlaces(value).size, 0);
+    const places = { t1: { folder: "/w/app", branch: "fix/login" }, t2: { folder: "/w/none", branch: null } };
+    assert.deepEqual([...parseTerminalPlaces({ ...places, t4: { folder: "/w" } })], Object.entries(places));
+  });
+});
 
 describe("the shared key that lists the chat panes", () => {
   it("is the name the chat toggle writes and the workspaces sidebar reads", () => {

@@ -26,6 +26,49 @@ function listed() {
   return { reads: terminalReads(host), read };
 }
 
+describe("the branch the drawing shows", () => {
+  const branch = (terminal: string | undefined, panes: object[], places: () => unknown) =>
+    terminalReads({
+      agents: () => [],
+      panes: () => panes,
+      terminals: () => [],
+      settings: () => ({}),
+      layoutOptions: () => ({}),
+      theme: () => ({}),
+      window: () => null,
+      local: () => undefined,
+      places,
+    } as unknown as TerminalHost).appSeen(terminal).branch;
+  const PLACES = { t1: { folder: "/w/app", branch: "fix/login" }, t2: { folder: "/w/none", branch: null } };
+  const unread = (): never => assert.fail("read with the terminal in a pane");
+  const chat = { pane: "c1", terminal: null, tab: "tab", mod: "chat-view", branch: null };
+
+  it("is that of the pane that shows the terminal", () => {
+    assert.equal(branch("t1", [chat, { pane: "p1", terminal: "t1", tab: "tab", branch: "main" }], unread), "main");
+    assert.equal(branch("t1", [{ pane: "p1", terminal: "t1", tab: "tab", branch: null }], unread), null);
+    assert.equal(branch(undefined, [chat], unread), undefined);
+  });
+
+  it("is the one looked up for a terminal behind its chat, and undefined for one not looked up", () => {
+    assert.equal(
+      branch("t1", [chat], () => PLACES),
+      "fix/login",
+    );
+    assert.equal(
+      branch("t2", [chat], () => PLACES),
+      null,
+    );
+    assert.equal(
+      branch("t3", [chat], () => PLACES),
+      undefined,
+    );
+    assert.equal(
+      branch("t1", [chat], () => undefined),
+      undefined,
+    );
+  });
+});
+
 describe("the lists a status is read from", () => {
   it("are only the agents for a terminal whose agent reports", () => {
     const { reads, read } = listed();

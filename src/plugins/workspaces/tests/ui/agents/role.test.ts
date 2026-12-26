@@ -120,6 +120,18 @@ describe("the agents role in the sidebar", () => {
     assert.deepEqual(listIds(host), ["sec-1", "ag-t1"]);
   });
 
+  it("shows the branch an agent shown as a chat works on", () => {
+    twoMachines();
+    world.agents = [];
+    world.panes = [{ pane: "p9", mod: "chat-view", tab: "tab-1", branch: null }];
+    world.shared[CHAT_PANES_SHARED] = [["p9", "t1"]];
+    world.shared["workspaces.terminal-places"] = { t1: { folder: "/w/app", branch: "fix/login" } };
+    const card = nodes(drawn(startRole())).find((n) => idOf(n) === "ag-t1");
+    assert.ok(card, "no card");
+    const words = nodes(card).flatMap((n) => n.children.filter((child) => typeof child === "string"));
+    assert.ok(words.includes("fix/login"), words.join(" | "));
+  });
+
   it("lists the agents of the workspace the window shows once it has read the workspace store", async () => {
     twoMachines();
     world.shared["workspaces.active"] = "w1";

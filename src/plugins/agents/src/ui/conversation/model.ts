@@ -70,7 +70,7 @@ export type AppSeen = {
   readonly zoom: number;
   /** The code font of the settings; empty when they name none. */
   readonly mono: string;
-  /** The git branch of a pane that shows the terminal: null when that pane has none, undefined when no pane shows it. */
+  /** The git branch the terminal works on: null when there is none, undefined when no pane shows it and none was looked up. */
   readonly branch: string | null | undefined;
   /** The terminal's row in the terminal list; undefined when the app does not list it. */
   readonly row: SeenRow | undefined;
@@ -125,7 +125,7 @@ export type Model = {
   readonly app: Omit<AppSeen, "branch" | "local">;
   /** The turn of the agent the person looked at since this chat came to the front; undefined for none. */
   readonly lookedTurn: number | undefined;
-  /** The branch last read from a pane that showed the terminal, which a parked terminal keeps; null until one named it. */
+  /** The branch last read for the terminal, which stands while none is told; null until one was. */
   readonly branch: string | null;
   /** Whether the window runs on macOS, which says how the key held with Enter is written. */
   readonly macOS: boolean;

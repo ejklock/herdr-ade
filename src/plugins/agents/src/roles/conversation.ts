@@ -28,7 +28,7 @@ import {
   window,
   writeTextFile,
 } from "herdr";
-import { LogWriter } from "@herdr-ade/kernel";
+import { LogWriter, TERMINAL_PLACES_SHARED } from "@herdr-ade/kernel";
 import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners, type FoundHere } from "#helper/runner.ts";
 import { adapterChooser } from "#adapters/registry.ts";
@@ -134,7 +134,17 @@ const listedHere = (): readonly string[] | undefined => localHere && [...localHe
 const claimReads: ClaimReads = new Map();
 
 /** The readings of the app's terminals, which every pane and the shared composer take. */
-const reads = terminalReads({ agents, panes, terminals, settings, layoutOptions, theme, window, local: listedHere });
+const reads = terminalReads({
+  agents,
+  panes,
+  terminals,
+  settings,
+  layoutOptions,
+  theme,
+  window,
+  places: () => sharedValue(TERMINAL_PLACES_SHARED),
+  local: listedHere,
+});
 
 /**
  * The one composer of every chat pane, made when the first pane opens and kept until the mod is reloaded: a terminal's

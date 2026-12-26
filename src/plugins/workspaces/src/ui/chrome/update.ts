@@ -15,7 +15,8 @@ import { switcherHeight } from "#ui/switcher/workspace-look.ts";
 import { layoutFor, selectView, viewsOf } from "./focus.ts";
 import { PANELS_KEY } from "./keys.ts";
 import type { ChromeCommand, ChromeModel, ChromeMsg } from "./model.ts";
-import { lookAgain, takePlaces, takeRepo, type RepoLooks } from "./repos.ts";
+import { lookAgain, takePlaces, takeRepo } from "./repos.ts";
+import { lookAtTerminalsAgain, takeParked, takeTerminal, type TerminalLooks } from "./terminals.ts";
 
 /** The `seq` of a shared request, 0 when it holds no finite one. */
 function seqOf(request: unknown): number {
@@ -80,28 +81,46 @@ function readValue(model: ChromeModel, msg: ValueMsg): ChromeModel {
   }
 }
 
-/** The messages about the repositories the spaces are at. */
-type LookMsg = Extract<ChromeMsg, { type: "placesRead" | "repoLooked" | "looksDue" }>;
+/** The messages about the repositories the spaces are at, and about where the agents shown as chats work. */
+type LookMsg = Extract<ChromeMsg, { type: "placesRead" | "repoLooked" | "parkedRead" | "terminalLooked" | "looksDue" }>;
 
-const isLook = (msg: { readonly type: string }): msg is LookMsg =>
-  msg.type === "placesRead" || msg.type === "repoLooked" || msg.type === "looksDue";
+const LOOK_TYPES: ReadonlySet<string> = new Set([
+  "placesRead",
+  "repoLooked",
+  "parkedRead",
+  "terminalLooked",
+  "looksDue",
+]);
 
-/** What is known of the repositories after a message about them, with the looks to make and what to share. */
-function look(looks: RepoLooks, msg: LookMsg): ReturnType<typeof takePlaces> {
-  switch (msg.type) {
-    case "placesRead":
-      return takePlaces(looks, msg.places);
-    case "repoLooked":
-      return takeRepo(looks, msg);
-    case "looksDue":
-      return lookAgain(looks);
-  }
-}
+const isLook = (msg: { readonly type: string }): msg is LookMsg => LOOK_TYPES.has(msg.type);
 
-/** The model after a message about the repositories. */
+/** The model with what is known of the terminals behind the chats. */
+const withTerminals = (
+  model: ChromeModel,
+  [terminals, commands]: readonly [TerminalLooks, readonly ChromeCommand[]],
+): readonly [ChromeModel, readonly ChromeCommand[]] => [{ ...model, terminals }, commands];
+
+/** The model after a message about the looks, with the looks to make and what to share. */
 function lookedAt(model: ChromeModel, msg: LookMsg): readonly [ChromeModel, readonly ChromeCommand[]] {
-  const [repos, commands] = look(model.repos, msg);
-  return [{ ...model, repos }, commands];
+  switch (msg.type) {
+    case "placesRead": {
+      const [repos, commands] = takePlaces(model.repos, msg.places);
+      return [{ ...model, repos }, commands];
+    }
+    case "repoLooked": {
+      const [repos, commands] = takeRepo(model.repos, msg);
+      return [{ ...model, repos }, commands];
+    }
+    case "parkedRead":
+      return withTerminals(model, takeParked(model.terminals, msg.parked));
+    case "terminalLooked":
+      return withTerminals(model, takeTerminal(model.terminals, msg));
+    case "looksDue": {
+      const [repos, asks] = lookAgain(model.repos);
+      const [next, commands] = withTerminals(model, lookAtTerminalsAgain(model.terminals));
+      return [{ ...next, repos }, [...asks, ...commands]];
+    }
+  }
 }
 
 /** The messages a click sends. */

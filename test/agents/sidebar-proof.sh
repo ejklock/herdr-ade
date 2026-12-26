@@ -48,6 +48,9 @@
 #   chat-link-found.png         an agent shown as a chat after the app's files lost its pair and the app started again
 #   worktree-remove-chat.png    after "Remove worktree" on a space whose agent is shown as a chat: a message, nothing removed
 #   worktree-remove-terminal.png  the dialog of the same item once the agent's terminal is shown
+#   chat-branch-terminal.png    the agent in its terminal, its branch in the status bar
+#   chat-branch.png             the same agent shown as a chat, with the same branch
+#   chat-branch-switched.png    the chat after a turn during which the branch was switched
 # Each of these is a check of the run's report (/out/report.md) that fails with its message and the shot it left; a check that
 # waits on another is skipped when it fails. The run fails when
 #   - the window reports errors at the end,
@@ -86,6 +89,7 @@
 #   - a chat whose pair the app's files lost is not tied to its agent after a start, or does not turn back into its terminal,
 #   - the worktree items of a space whose agent is shown as a chat act in the folder the space was opened from, or "Remove worktree"
 #     removes one while the agent is behind its chat, or not the agent's once its terminal is shown,
+#   - the branch of an agent shown as a chat is not looked up when its chat opens, or when a turn ends,
 # The dark shots are set up by writing settings.json, never by Settings > Look: a Settings dialog opened after an outside
 # write of settings.json took no click and did not close (seen twice on Herdr 0.1.21; the cause is not proven).
 #   - the harness's own setup breaks (no X display, the layout or the agents plugin does not install or load, the app does
@@ -1475,6 +1479,35 @@ if hc get "$term" --json 2> /dev/null | grep -q '"state": *"live"'; then fails "
   return 0
 }
 unit "the worktree items of a space act where its agent works, shown as a chat too" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_worktree_items
+
+check_chat_branch() {
+
+# --- The branch of an agent shown as a chat: looked up when the chat opens, and again when a turn ends, so a branch switched
+# during the turn shows on its card and in the status bar.
+local before branch
+branch=$(git -C /work branch --show-current)
+app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+show_tab "$TAB"
+shot chat-branch-terminal "the agent shown as a terminal, its branch in the status bar"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "a chat pane in the place of $TERM_ID" 20 chat_in_place_of "$TERM_ID" "$TAB" || harness_fails "the chat did not open"
+wait_for "the branch of the chat's agent" 10 shared_holds "s['workspaces.terminal-places']?.['$TERM_ID']?.branch === '$branch'" || fails "the branch $branch of the agent shown as a chat was not looked up"
+sleep 1
+shot chat-branch "the same agent shown as a chat"
+before=$(turn_seen "$TERM_ID" | cut -d' ' -f1)
+git -C /work switch -q -c feat/switched || harness_fails "no branch"
+hc send "$TERM_ID" -- "$PROMPT" > /dev/null 2>&1
+wait_for "the turn to end" 60 turn_past "$TERM_ID" "$before" || harness_fails "the turn did not end: hc reports $(status_of "$TERM_ID"), turns $(turn_seen "$TERM_ID")"
+wait_for "the branch switched during the turn" 10 shared_holds "s['workspaces.terminal-places']?.['$TERM_ID']?.branch === 'feat/switched'" || fails "the branch switched during a turn of the chat was not looked up when it ended"
+sleep 1
+shot chat-branch-switched "the chat after a turn that switched the branch"
+git -C /work switch -q "$branch"
+app_do chat.toggle > /dev/null 2>&1
+wait_for "the terminal back in tab $TAB" 20 terminal_back_in "$TERM_ID" "$TAB" || fails "the chat did not turn back into the terminal"
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "the card and the status bar say the branch of an agent shown as a chat" --needs "Escape ends the held turn and the card says Done" check_chat_branch
 
 check_no_errors() {
 

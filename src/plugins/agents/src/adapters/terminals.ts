@@ -1,7 +1,7 @@
 // What the chat view reads of the app's terminals: the lists a status is read from, what the drawing shows of the one
 // terminal a pane is for, and which harness's reading of a prompt or a request answers for a terminal. Every reading
 // takes the lists afresh. It imports nothing from Herdr or the kit, so a node test runs it over lists that are fakes.
-import { agentTurnsOf } from "@herdr-ade/kernel";
+import { agentTurnsOf, parseTerminalPlaces } from "@herdr-ade/kernel";
 import type { Observed } from "#chat-view/looks.ts";
 import {
   programOf,
@@ -24,6 +24,8 @@ export type TerminalHost = {
   readonly layoutOptions: () => Record<string, boolean | string>;
   readonly theme: () => Record<string, string>;
   readonly window: () => { readonly active: boolean } | null;
+  /** What the shared state holds under `TERMINAL_PLACES_SHARED`; nothing where no sidebar writes it. */
+  readonly places: () => unknown;
   /** The machines last listed as running on this computer; undefined until a listing answered. */
   readonly local: () => readonly string[] | undefined;
 };
@@ -57,6 +59,13 @@ const seenAgent = ({ address, status, program }: AgentRow): SeenAgent => ({
   status,
   program: { name: program.name },
 });
+
+/** The branch of the pane that shows the terminal; of a terminal in no pane, the one looked up for it, or undefined for none. */
+function branchOf(terminal: string | undefined, panes: ReturnType<TerminalHost["panes"]>, places: () => unknown) {
+  if (terminal === undefined) return undefined;
+  const pane = panes.find((candidate) => candidate.terminal === terminal);
+  return pane === undefined ? parseTerminalPlaces(places()).get(terminal)?.branch : pane.branch;
+}
 
 /** A read of the host made when its value is first asked for, and never again. */
 function onFirstAsk<Value>(read: () => Value): () => Value {
@@ -113,7 +122,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
         theme: host.theme(),
         zoom: Number(given["zoom"] ?? 1) || 1,
         mono: String(given["font_family"] ?? ""),
-        branch: panes.find((pane) => pane.terminal !== null && pane.terminal === terminal)?.branch,
+        branch: branchOf(terminal, panes, host.places),
         row: row && seenRow(row),
         agent: agent && seenAgent(agent),
         status: terminal === undefined ? undefined : statusOfTerminal(terminal, lists),
