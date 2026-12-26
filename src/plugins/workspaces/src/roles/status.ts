@@ -1,15 +1,27 @@
 // The status role: the status bar as a program on the shared view loop. This is where the program meets Herdr: its readings
 // read from Herdr's functions and its command runs through the host interpreter.
 import { agents, panes, shared, terminals, theme, window } from "herdr";
-import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { CHAT_PANES_SHARED, TERMINAL_PLACES_SHARED } from "@herdr-ade/kernel";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { PROJECT_FOCUS_KEY } from "#kernel/focus.ts";
 import { SPACE_REPOS_KEY } from "#kernel/project-spaces.ts";
+import { branchOfSpace } from "#kernel/terminal-places.ts";
 import { statusFacts, statusProgram, type StatusReads } from "#ui/status/index.ts";
 import { roleWarning, startWarningLog } from "#adapters/host.ts";
 import { listedSpaces } from "#adapters/space-list.ts";
 import { failTheTask, hostAdapters } from "#adapters/host-adapters.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
+
+/** The spaces, the active one with the branch its agent works on, shown as a terminal or as a chat. */
+const branchedSpaces = () =>
+  listedSpaces().map((space) =>
+    space.active
+      ? {
+          ...space,
+          branch: branchOfSpace(space, panes(), shared(CHAT_PANES_SHARED), () => shared(TERMINAL_PLACES_SHARED)),
+        }
+      : space,
+  );
 
 const reads: StatusReads = {
   theme: () => theme() as Theme,
@@ -20,7 +32,7 @@ const reads: StatusReads = {
       agents(),
       terminals() as unknown as Parameters<typeof statusFacts>[1],
       panes(),
-      listedSpaces(),
+      branchedSpaces(),
       shared(CHAT_PANES_SHARED),
       shared(PROJECT_FOCUS_KEY),
       shared(SPACE_REPOS_KEY),

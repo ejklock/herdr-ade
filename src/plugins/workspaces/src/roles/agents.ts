@@ -6,7 +6,7 @@
 // `layoutOptions` came in Herdr 0.1.21; a named import of it would stop the mod loading on an older Herdr.
 import * as herdr from "herdr";
 import { agents, focused, layout, panes, props, settings, shared, spaces, terminals, theme, window } from "herdr";
-import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { CHAT_PANES_SHARED, TERMINAL_PLACES_SHARED } from "@herdr-ade/kernel";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { agentsAdapters } from "#adapters/agents.ts";
 import { roleWarning, runHost, startWarningLog } from "#adapters/host.ts";
@@ -15,6 +15,7 @@ import { listedSpaces } from "#adapters/space-list.ts";
 import { followWorkspaceStore } from "#adapters/store-source.ts";
 import { PROJECT_FOCUS_KEY, focusedSpace } from "#kernel/focus.ts";
 import { SPACE_REPOS_KEY, projectSpaces } from "#kernel/project-spaces.ts";
+import { withChatBranches } from "#kernel/terminal-places.ts";
 import { cardStyleFromLayout } from "#kernel/card.ts";
 import { STORE_CACHE_KEY } from "#ui/switcher/keys.ts";
 import { storeFromShared } from "#kernel/store.ts";
@@ -67,13 +68,14 @@ function toTerminal(terminal: ReturnType<typeof terminals>[number]): TerminalFac
 
 function readFleet(): Fleet {
   const active = shared("workspaces.active");
+  // An agent whose pane turned into its chat is parked behind the chat pane, which agents() leaves out.
+  const chatPanes = shared(CHAT_PANES_SHARED);
   return {
     agents: agents(),
     terminals: terminals().map(toTerminal),
-    panes: panes(),
+    panes: withChatBranches(panes(), chatPanes, () => shared(TERMINAL_PLACES_SHARED)),
     spaces: listedSpaces(),
-    // An agent whose pane turned into its chat is parked behind the chat pane, which agents() leaves out.
-    chatPanes: shared(CHAT_PANES_SHARED),
+    chatPanes,
     active: typeof active === "string" ? active : undefined,
     shown: focused()?.agent,
   };

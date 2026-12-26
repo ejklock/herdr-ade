@@ -1,7 +1,7 @@
 // The chrome role: the brand row, the workspace header and the footer, as one program on the shared view loop. This is where
 // the program meets Herdr: its readings read from Herdr's functions and its commands run through the host interpreter.
 import { agents, appHome, home, layout, panes, shared, spaces, terminals, theme, updates, window } from "herdr";
-import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
+import { CHAT_PANES_SHARED, TERMINAL_PLACES_SHARED } from "@herdr-ade/kernel";
 import { programDelegate, startProgram } from "@herdr-ade/view-program";
 import { find } from "#adapters/sidebar.ts";
 import { withChatAgents } from "#kernel/rows.ts";
@@ -25,7 +25,8 @@ import { settleStore } from "#adapters/settle-store.ts";
 import { followStoreFile } from "#adapters/store-source.ts";
 import type { Theme } from "#ui/switcher/workspace-look.ts";
 import { SPACE_REPOS_KEY, projectPlaces, projectSpaces, type Place } from "#kernel/project-spaces.ts";
-import { lookAtRepoAdapter } from "#adapters/repo.ts";
+import { parkedTerminals } from "#kernel/terminal-places.ts";
+import { lookAtRepoAdapter, lookAtTerminalAdapter } from "#adapters/repo.ts";
 import { openWorkspaceWindow } from "#adapters/open-window.ts";
 
 /** A block of the shown layout, as far as the chrome reads it. */
@@ -75,6 +76,12 @@ const reads: ChromeReads = {
   }),
   focus: readFocus,
   places: readPlaces,
+  parked: () =>
+    parkedTerminals({
+      chatPanes: () => shared(CHAT_PANES_SHARED),
+      places: () => shared(TERMINAL_PLACES_SHARED),
+      terminals,
+    }),
   needs: readNeeds,
   updateReady: () => Boolean(updates().app.ready),
   activeId: () => shared(ACTIVE_KEY),
@@ -103,6 +110,7 @@ export default programDelegate("the chrome", (props, cx) =>
         toggleSidebar: toggleSidebarAdapter,
         focusSpace: focusSpaceAdapter,
         lookAtRepo: lookAtRepoAdapter,
+        lookAtTerminal: lookAtTerminalAdapter,
         settleStore: async ({ store, path }) => ({
           type: "storeSettled" as const,
           store: await settleStore(store, path),

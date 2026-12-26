@@ -23,6 +23,7 @@
 * [0064 — Google's Antigravity CLI gets a chat and usage through its own adapter](0064-google-s-antigravity-cli-gets-a-chat-and-usage-through-its-own-adapter.md) - open
 * [0066 — Agents shown as chats keep their space when the app restarts](0066-agents-shown-as-chats-keep-their-space-when-the-app-restarts.md) - open
 * [0101 — The worktree items of a space act where its agent works, shown as a chat too](0101-the-worktree-items-of-a-space-act-where-its-agent-works-shown-as-a-chat-too.md) - open
+* [0102 — The branch of an agent shown as a chat is on its card and in the status bar](0102-the-branch-of-an-agent-shown-as-a-chat-is-on-its-card-and-in-the-status-bar.md) - open
 
 ## Closed
 

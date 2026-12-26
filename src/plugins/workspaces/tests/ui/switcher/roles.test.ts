@@ -14,6 +14,7 @@
 // | footer                     | a click on Settings                                         | Herdr is asked for the settings                      |
 // | status                     | agents, one blocked; a click on the shortcut                | the count; the palette is asked for                  |
 // | a project's worktree       | two spaces at one repository, one blocked agent in the other | the look, the shared value, the count, no notice     |
+// | a chat's branch            | git names a branch, none, or cannot be asked                | the shared value; the branch in the status bar       |
 // | switcher                   | a click on a workspace                                      | the active key is set and the popup's overlay closed |
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -280,6 +281,47 @@ describe("the status role", () => {
     click(byId(host.drawn!, "palette"));
     await host.idle();
     assert.deepEqual(called("run"), [["app.palette", undefined]]);
+  });
+});
+
+describe("an agent shown as a chat", () => {
+  const PLACES = "workspaces.terminal-places";
+  const branchShared = async (git: { code: number; stdout: string; stderr: string }, terminal = "t1") => {
+    stub.reset();
+    stub.state.shared["chat.panes"] = [["c1", terminal]];
+    stub.state.terminals = [{ address: terminal, state: "live", status: "idle" }];
+    stub.state.hcAnswer = () => ({
+      code: 0,
+      stdout: JSON.stringify({ address: terminal, cwd: "/opened", foreground: { cwd: "/w/tree" } }),
+      stderr: "",
+    });
+    stub.state.execAnswer = () => git;
+    await mountRole(Chrome, { header: true }).idle();
+    return stub.state.shared[PLACES];
+  };
+
+  it("has the branch of the folder it works in looked up by the header, and shown by the status bar", async () => {
+    assert.deepEqual(await branchShared({ code: 0, stdout: "fix/login\n", stderr: "" }, "box/t1"), {
+      "box/t1": { folder: "/w/tree", branch: "fix/login" },
+    });
+    assert.deepEqual(called("hc"), [[["get", "box/t1", "--json"]]]);
+    assert.deepEqual(
+      called("exec").filter(([command]) => command === "git"),
+      [["git", ["symbolic-ref", "--short", "--quiet", "HEAD"], { cwd: "/w/tree", on: "box", timeout: 10_000 }]],
+    );
+    stub.state.spaces = [
+      { id: "s1", name: "s1", active: true, machine: "box", branch: null, tabs: [{ id: "tab1", active: true }] },
+    ];
+    stub.state.panes = [{ pane: "c1", terminal: null, tab: "tab1", mod: "chat-view", cwd: null }];
+    assert.ok(texts(mountRole(Status, {}).drawn!).includes("fix/login"));
+  });
+
+  it("has no branch at a bare commit or outside a repository, and is told nothing when git cannot be asked", async () => {
+    const none = { t1: { folder: "/w/tree", branch: null } };
+    assert.deepEqual(await branchShared({ code: 1, stdout: "", stderr: "" }), none);
+    assert.deepEqual(await branchShared({ code: 128, stdout: "", stderr: "fatal: not a git repository" }), none);
+    assert.equal(await branchShared({ code: 255, stdout: "", stderr: "ssh: no route to host" }), undefined);
+    assert.equal(await branchShared({ code: 1, stdout: "", stderr: "ssh: closed" }), undefined);
   });
 });
 

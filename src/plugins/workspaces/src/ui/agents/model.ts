@@ -107,7 +107,7 @@ export type Derived = {
   groups: readonly Group[];
   /** What each agent's tab says, never an automatic tab number unless two rows would otherwise read the same. */
   detail: ReadonlyMap<string, string | null>;
-  /** The git branch of each pane; Herdr gives none for a chat. */
+  /** The git branch of each pane, a chat's being that of the agent behind it. */
   branches: ReadonlyMap<string, string | null | undefined>;
   /** Each listed agent's live sub-agents, depth first. */
   subs: ReadonlyMap<string, readonly Sub[]>;

@@ -58,6 +58,40 @@ export function withChatFolder(
   return [...[...folders].filter(([other]) => isOpen(other)), [terminal, folder]];
 }
 
+/**
+ * The shared key of where each terminal behind a chat works, by its address: the header of the workspaces sidebar writes it, and the cards,
+ * the status bar and the chat view read it. Herdr 0.1.21 tells a branch for a terminal in a pane alone, and a chat parks its terminal.
+ */
+export const TERMINAL_PLACES_SHARED = "workspaces.terminal-places";
+
+/** Where a terminal's foreground program works. */
+export type TerminalPlace = {
+  readonly folder: string;
+  /** The branch there; null for a folder in no repository, or with no branch checked out. */
+  readonly branch: string | null;
+};
+
+const isPlace = (value: unknown): value is TerminalPlace =>
+  typeof value === "object" &&
+  value !== null &&
+  "folder" in value &&
+  typeof value.folder === "string" &&
+  "branch" in value &&
+  (value.branch === null || typeof value.branch === "string");
+
+/**
+ * The places a read of `TERMINAL_PLACES_SHARED` holds.
+ *
+ * @param {unknown} value - What `shared(TERMINAL_PLACES_SHARED)` returned.
+ * @returns {ReadonlyMap<string, TerminalPlace>} The place of each terminal, by its address; empty when the value is missing or is no record.
+ */
+export const parseTerminalPlaces = (value: unknown): ReadonlyMap<string, TerminalPlace> =>
+  new Map(
+    Object.entries(typeof value === "object" && value !== null ? value : {}).filter(
+      (entry): entry is [string, TerminalPlace] => isPlace(entry[1]),
+    ),
+  );
+
 /** The shared key that holds the file each space last opened in the editor; the editor writes it and the workspaces sidebar reads it. */
 export const LAST_FILES_SHARED = "editor.last-files";
 

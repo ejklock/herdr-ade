@@ -1,12 +1,18 @@
-// Asks git which repository a folder is in, for the header.
+// Asks git which repository a folder is in, and where a terminal works and on which branch, for the header.
 import { runHost } from "#adapters/host.ts";
-import type { LookAtRepoCommand, RepoLooked } from "#ui/chrome/index.ts";
+import { machineOf } from "#kernel/rows.ts";
+import type { LookAtRepoCommand, LookAtTerminalCommand, RepoLooked, TerminalLooked } from "#ui/chrome/index.ts";
 
 /** How long git may take, in milliseconds: a machine that does not answer must not hold the look for ever. */
 const LOOK_TIMEOUT_MS = 10_000;
 
-/** The folder a terminal works in now, that of its foreground program; undefined when the core does not say. */
-async function folderOfTerminal(terminal: string): Promise<string | undefined> {
+/**
+ * The folder a terminal works in now, that of its foreground program. Rejects when the core cannot be asked or answers no JSON.
+ *
+ * @param {string} terminal - The terminal's address.
+ * @returns {Promise<string | undefined>} The folder; undefined when the core does not say.
+ */
+export async function folderOfTerminal(terminal: string): Promise<string | undefined> {
   const { code, stdout } = await runHost({ verb: "hc", args: ["get", terminal, "--json"] });
   if (code !== 0) return undefined;
   const told = JSON.parse(stdout) as { foreground?: { cwd?: unknown } | null } | null;
@@ -38,5 +44,32 @@ export async function lookAtRepoAdapter(command: LookAtRepoCommand): Promise<Rep
     return looked(/not a git repository/i.test(stderr) ? null : undefined);
   } catch {
     return looked(undefined);
+  }
+}
+
+/**
+ * Looks at where a terminal works, and asks git for the branch there. The branch alone is asked for: a whole status reads every file of
+ * the repository.
+ *
+ * @param {LookAtTerminalCommand} command - The terminal.
+ * @returns {Promise<TerminalLooked>} The folder and its branch, null for a folder in no repository or with no branch checked out; no place when it could not be asked.
+ */
+export async function lookAtTerminalAdapter({ terminal }: LookAtTerminalCommand): Promise<TerminalLooked> {
+  const looked = (place?: TerminalLooked["place"]): TerminalLooked => ({ type: "terminalLooked", terminal, place });
+  try {
+    const folder = await folderOfTerminal(terminal);
+    if (folder === undefined) return looked();
+    const { code, stdout, stderr } = await runHost({
+      verb: "exec",
+      command: "git",
+      args: ["symbolic-ref", "--short", "--quiet", "HEAD"],
+      options: { cwd: folder, on: machineOf(terminal), timeout: LOOK_TIMEOUT_MS },
+    });
+    if (code === 0) return looked({ folder, branch: stdout.trim() || null });
+    // Git exits with 1, and says nothing, when HEAD is at a commit and not at a branch.
+    const none = (code === 1 && stderr.trim() === "") || /not a git repository/i.test(stderr);
+    return looked(none ? { folder, branch: null } : undefined);
+  } catch {
+    return looked();
   }
 }
