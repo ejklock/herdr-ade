@@ -2,6 +2,7 @@
 //!
 //! | Case                    | Input                                                        | Asserts                              |
 //! | lists the meta files    | two meta files, one finished, beside other files             | one line each, newest first, nothing else |
+//! | the transcript's size    | a transcript, an empty one, none, a folder and a symlink there | its bytes for the first two, no size for the rest |
 //! | keeps the newest 500    | 501 meta files, the newest last by name                      | 500 lines, the newest first          |
 //! | skips what is not one   | a bad id, a bad toolUseId, no toolUseId, malformed JSON, a folder named like one, an oversized file | left out |
 //! | no sub-agents yet       | no `<session>/subagents` folder                              | exit 0, nothing printed              |
@@ -77,7 +78,37 @@ fn subagents_prints_each_meta_file_as_one_line_newest_first_and_nothing_else() {
     fs::write(folder.join("agent-a1.jsonl"), b"{}\n").expect("a sub-agent transcript is written");
     fs::write(folder.join("notes.txt"), b"x").expect("another file is written");
     let (code, stdout) = run(&["subagents", &root, &transcript]);
-    assert_eq!((code, stdout.as_str()), (0, "{\"agentId\":\"b2\",\"toolUseId\":\"toolu_2\",\"finished\":false}\n{\"agentId\":\"a1\",\"toolUseId\":\"toolu_1\",\"finished\":true}\n"));
+    assert_eq!((code, stdout.as_str()), (0, "{\"agentId\":\"b2\",\"toolUseId\":\"toolu_2\",\"finished\":false}\n{\"agentId\":\"a1\",\"toolUseId\":\"toolu_1\",\"finished\":true,\"size\":3}\n"));
+}
+
+/// The lines of a session whose only sub-agent is `a1`, once `place` put something at its transcript's path.
+fn listed_with(place: impl FnOnce(&Path)) -> String {
+    let scratch = Scratch::new();
+    let (root, transcript, folder) = session(&scratch);
+    meta(&folder, "a1", r#"{"toolUseId":"toolu_1"}"#);
+    place(&folder.join("agent-a1.jsonl"));
+    let (code, stdout) = run(&["subagents", &root, &transcript]);
+    assert_eq!(code, 0);
+    stdout
+}
+
+#[test]
+fn subagents_says_how_many_bytes_a_transcript_holds_and_nothing_when_there_is_no_regular_file() {
+    let sized = |size: &str| format!("{{\"agentId\":\"a1\",\"toolUseId\":\"toolu_1\",\"finished\":false{size}}}\n");
+    assert_eq!(listed_with(|path| fs::write(path, "olá\n").expect("the transcript is written")), sized(",\"size\":5"));
+    assert_eq!(listed_with(|path| fs::write(path, b"").expect("the transcript is written")), sized(",\"size\":0"));
+    assert_eq!(listed_with(|_| ()), sized(""));
+    assert_eq!(listed_with(|path| fs::create_dir(path).expect("the folder is created")), sized(""));
+}
+
+#[cfg(unix)]
+#[test]
+fn subagents_gives_no_size_for_a_transcript_that_is_a_symlink() {
+    let outside = Scratch::new();
+    let target = outside.path().join("elsewhere.jsonl");
+    fs::write(&target, b"{}\n").expect("the other file is written");
+    let line = listed_with(|path| symlink(&target, path).expect("the symlink is made"));
+    assert_eq!(line, "{\"agentId\":\"a1\",\"toolUseId\":\"toolu_1\",\"finished\":false}\n");
 }
 
 #[test]

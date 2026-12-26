@@ -48,13 +48,16 @@ const ran = (stdout: string, code = 0, stderr = ""): HelperRun => ({ kind: "ran"
 
 const COUNTED = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"] as const;
 
-/** The helper's `subagents` command: one line for each transcript in the session's sub-agents' folder. */
+/** The helper's `subagents` command: one line, with its size, for each transcript in the session's sub-agents' folder. */
 function subagentsOf(files: Files, path: string): HelperRun {
   const prefix = `${path.slice(0, -".jsonl".length)}/subagents/agent-`;
   const lines = [...files.keys()]
     .filter((file) => file.startsWith(prefix))
     .map((file) => file.slice(prefix.length, -".jsonl".length))
-    .map((agentId) => JSON.stringify({ agentId, toolUseId: `toolu_${agentId}` }));
+    .map((agentId) => {
+      const size = Buffer.byteLength(files.get(`${prefix}${agentId}.jsonl`) ?? "");
+      return JSON.stringify({ agentId, toolUseId: `toolu_${agentId}`, finished: false, size });
+    });
   return ran(lines.map((line) => `${line}\n`).join(""));
 }
 
@@ -89,6 +92,12 @@ function parsedOrUndefined(line: string): unknown {
 
 /** Whether a carried key is a message id and a request id, as the helper's argument check demands. */
 const isMessageKey = (key: string): boolean => key.split(":").length === 2 && key.split(":").every(isPart);
+
+/** The answer of a helper that lists the sub-agents without their transcripts' sizes, as releases up to 0.1.27 do. */
+function sizelessListing(files: Files): HelperRun {
+  const answer = subagentsOf(files, SESSION);
+  return answer.kind === "ran" ? { ...answer, stdout: answer.stdout.replaceAll(/,"size":\d+/g, "") } : answer;
+}
 
 /** The helper's `usage` command: each message once, from a byte offset on, the last 64 keys carried. */
 function usageOf(files: Files, path: string, offset: number, carried: string[]): HelperRun {
@@ -233,7 +242,55 @@ describe("the totals of a session read again", () => {
     world.writes.length = 0;
   });
 
-  it("with no growth runs each file from where it ended with the keys it left, and answers the same totals", async () => {
+  it("with no growth scans the session's transcript alone, from where it ended, and answers the same totals", async () => {
+    const answer = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(answer), SESSION_AND_AGENT);
+    assert.deepEqual(world.calls, [
+      ["subagents", ROOT, SESSION],
+      ["usage", ROOT, SESSION, String(SESSION_TEXT.length), "m3:r3", "m1:r1", "m2:r2"],
+    ]);
+  });
+
+  it("scans, of the sub-agents' files, only the ones that grew, however many there are", async () => {
+    const ids = Array.from({ length: 60 }, (_, at) => `n${at}`);
+    const text = (at: number): string =>
+      message(`n${at}`, `q${at}`, { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 });
+    ids.forEach((id, at) => world.files.set(agentFile(id), text(at)));
+    await world.usage.read(LOCAL, SESSION);
+    world.calls.length = 0;
+    world.files.set(agentFile("n7"), text(7) + M4);
+    const answer = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(answer), { messages: 64, input: 160, output: 10, cacheRead: 600, cacheWrite: 18 });
+    assert.deepEqual(
+      usageCalls(world.calls).map(([, , path]) => path),
+      [SESSION, agentFile("n7")],
+    );
+  });
+
+  it("counts once a message the session and a new sub-agent both gained, with an unchanged sub-agent between them", async () => {
+    world.files.set(SESSION, SESSION_TEXT + M4);
+    world.files.set(agentFile("b2"), M4 + M9);
+    const answer = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(answer), { messages: 5, input: 101, output: 11, cacheRead: 601, cacheWrite: 19 });
+  });
+
+  it("scans a file whose last line was not whole yet, and counts the line once it is", async () => {
+    const half = Math.floor(M4.length / 2);
+    world.files.set(agentFile("a1"), AGENT_TEXT + M4.slice(0, half));
+    assert.deepEqual(totalsOf(await world.usage.read(LOCAL, SESSION)), SESSION_AND_AGENT);
+    world.files.set(agentFile("a1"), AGENT_TEXT + M4);
+    const answer = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(answer), { messages: 4, input: 100, output: 10, cacheRead: 600, cacheWrite: 18 });
+  });
+
+  it("scans the session again from its start when a sub-agent's file is shorter than where its scan ended", async () => {
+    world.files.set(agentFile("a1"), M9);
+    const answer = await world.usage.read(LOCAL, SESSION);
+    assert.deepEqual(totalsOf(answer), { messages: 3, input: 31, output: 4, cacheRead: 301, cacheWrite: 12 });
+  });
+
+  it("scans every file when the helper does not say their sizes", async () => {
+    world.override.answer = (args) => (args[0] === "subagents" ? sizelessListing(world.files) : undefined);
     const answer = await world.usage.read(LOCAL, SESSION);
     assert.deepEqual(totalsOf(answer), SESSION_AND_AGENT);
     assert.deepEqual(usageCalls(world.calls), [
@@ -344,6 +401,7 @@ describe("a read that cannot be answered", () => {
   it("is a failure, and leaves the checkpoint as it was, when a later file fails after an earlier one was counted", async () => {
     const before = new Map(world.appFiles);
     world.files.set(SESSION, SESSION_TEXT + M4);
+    world.files.set(agentFile("a1"), AGENT_TEXT + M9);
     world.override.answer = (args) =>
       args[2] === agentFile("a1") ? { kind: "ran", code: 3, stdout: "", stderr: "no such file\n" } : undefined;
     assert.equal((await world.usage.read(LOCAL, SESSION)).kind, "failed");

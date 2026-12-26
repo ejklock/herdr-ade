@@ -29,8 +29,20 @@ export function subAgentTranscript(transcript: string, agentId: string): string 
   return `${transcript.slice(0, -".jsonl".length)}/subagents/agent-${agentId}.jsonl`;
 }
 
-/** The call id and agent id of one line the helper printed; undefined for a line of another shape. */
-function listedPair(line: string): [string, string] | undefined {
+/** A file's size as the helper writes it; undefined for anything else. */
+const byteCountOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/** One sub-agent the helper listed: its id, the call that started it and the bytes its transcript holds, when said. */
+export type ListedSubAgent = { agentId: string; callId: string; size: number | undefined };
+
+/** A session's sub-agents, newest first; or why they could not be listed. */
+export type SubAgentListing =
+  | { kind: "listed"; subAgents: readonly ListedSubAgent[] }
+  | { kind: "failed"; message: string };
+
+/** The sub-agent of one line the helper printed; undefined for a line of another shape. */
+function listedOf(line: string): ListedSubAgent | undefined {
   let value: unknown;
   try {
     value = JSON.parse(line);
@@ -38,12 +50,12 @@ function listedPair(line: string): [string, string] | undefined {
     return undefined;
   }
   if (typeof value !== "object" || value === null) return undefined;
-  const { agentId, toolUseId } = value as Record<string, unknown>;
+  const { agentId, toolUseId, size } = value as Record<string, unknown>;
   return typeof agentId === "string" &&
     typeof toolUseId === "string" &&
     PLAIN_ID.test(agentId) &&
     PLAIN_ID.test(toolUseId)
-    ? [toolUseId, agentId]
+    ? { agentId, callId: toolUseId, size: byteCountOf(size) }
     : undefined;
 }
 
@@ -53,13 +65,14 @@ function listedPair(line: string): [string, string] | undefined {
  * @param {HelperRunners} runners - The helper runners; the one of `target` runs it.
  * @param {HelperTarget} target - The terminal the agent runs in.
  * @param {string} transcript - The session's transcript.
- * @returns {Promise<SubAgentIds>} The agent id of each sub-agent by its call id; or why none could be listed. Never rejects.
+ * @returns {Promise<SubAgentListing>} Each sub-agent, with the size of its transcript when the helper says it; or why none
+ *   could be listed. Never rejects.
  */
-export async function listSubAgentIds(
+export async function listSubAgents(
   runners: HelperRunners,
   target: HelperTarget,
   transcript: string,
-): Promise<SubAgentIds> {
+): Promise<SubAgentListing> {
   const root = projectsRootOf(transcript);
   if (root === undefined || !isSessionTranscript(transcript))
     return { kind: "failed", message: `the path is not a session's transcript: ${transcript}` };
@@ -72,9 +85,24 @@ export async function listSubAgentIds(
       message: `the reader helper stopped with status ${run.code}${complaint === "" ? "" : `: ${complaint}`}`,
     };
   }
-  const pairs = run.stdout.split("\n").flatMap((line) => {
-    const pair = listedPair(line);
-    return pair === undefined ? [] : [pair];
-  });
-  return { kind: "ids", ids: new Map(pairs) };
+  const subAgents = run.stdout.split("\n").flatMap((line) => listedOf(line) ?? []);
+  return { kind: "listed", subAgents };
+}
+
+/**
+ * The ids of a session's sub-agents, from `listSubAgents`.
+ *
+ * @param {HelperRunners} runners - The helper runners; the one of `target` runs it.
+ * @param {HelperTarget} target - The terminal the agent runs in.
+ * @param {string} transcript - The session's transcript.
+ * @returns {Promise<SubAgentIds>} The agent id of each sub-agent by its call id; or why none could be listed. Never rejects.
+ */
+export async function listSubAgentIds(
+  runners: HelperRunners,
+  target: HelperTarget,
+  transcript: string,
+): Promise<SubAgentIds> {
+  const listing = await listSubAgents(runners, target, transcript);
+  if (listing.kind === "failed") return listing;
+  return { kind: "ids", ids: new Map(listing.subAgents.map(({ callId, agentId }) => [callId, agentId])) };
 }

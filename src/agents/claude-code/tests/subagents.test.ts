@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
-import { listSubAgentIds, subAgentTranscript } from "#claude-code/subagents.ts";
+import { listSubAgentIds, listSubAgents, subAgentTranscript } from "#claude-code/subagents.ts";
 import {
   subAgentsOf,
   type FollowLine,
@@ -53,6 +53,16 @@ describe("the ids of a session's sub-agents", () => {
         ["toolu_3", "b3"],
       ]),
     });
+  });
+
+  it("lists each sub-agent with the size of its transcript, and none for a size that is not said or not a whole count", async () => {
+    const sizes = [',"size":0', ',"size":912', "", ',"size":-1', ',"size":1.5', ',"size":"9"'];
+    const lines = sizes.map((size, at) => `{"agentId":"a${at}","toolUseId":"toolu_${at}","finished":false${size}}\n`);
+    const answer = await listSubAgents(runners(ran(lines.join(""))).runners, TARGET, SESSION);
+    assert.deepEqual(
+      answer.kind === "listed" && answer.subAgents.map(({ agentId, callId, size }) => [agentId, callId, size]),
+      [0, 912, undefined, undefined, undefined, undefined].map((size, at) => [`a${at}`, `toolu_${at}`, size]),
+    );
   });
 
   it("says why when the helper fails, has no binary for the machine or cannot run", async () => {
