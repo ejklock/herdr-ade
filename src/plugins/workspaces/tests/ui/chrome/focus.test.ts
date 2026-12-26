@@ -3,6 +3,7 @@
 // | Case                    | Level                  | Scenario                                               | Asserts                                             |
 // | layout follows focus    | unit (update)          | focus on and off, sizes right, wrong and missing       | only a size that is wrong is asked for              |
 // | a size a person set     | unit (update)          | the agents block taller than the default               | it stays                                            |
+// | the size kept          | unit (update)          | dragged, focus off, focus on another project           | it opens at the dragged height, a closed one at 240 |
 // | Spaces hidden in focus  | unit (update)          | the Spaces view shown, another view shown              | Files is selected, another view is left alone       |
 // | leaving                 | unit (update)          | the exit of the header; the switch off                 | switch cleared; the header alone selects Spaces     |
 // | the key command         | mounted                | the key out of focus, then in it, and another command  | on, then off, then nothing; the next one is awaited |
@@ -55,6 +56,28 @@ describe("the sidebar's layout follows the focus", () => {
     assert.deepEqual(asked(layoutRead(), focusRead(PROJECT, 88, 240)), []);
     assert.deepEqual(asked(layoutRead("sidebar-spaces"), focusRead(undefined, 64, 0)), []);
     assert.deepEqual(asked(layoutRead(), focusRead(PROJECT)), []);
+  });
+
+  it("opens the agents block in the next focus at the height a person dragged it to in the last one", () => {
+    const dragged = [layoutRead(), focusRead(PROJECT, 88, 240), focusRead(PROJECT, 88, 380)];
+    const left = [focusRead(undefined, 88, 380), focusRead(undefined, 64, 0)];
+    assert.deepEqual(asked(...dragged, ...left, focusRead(NEXT_PROJECT, 88, 0)).slice(-1), [
+      resize("focus-agents", 380),
+    ]);
+  });
+
+  it("does not keep a height too small to show a card: the next focus opens at the last one that did", () => {
+    const heights = [380, 90, 89, 4].map((px) => focusRead(PROJECT, 88, px));
+    assert.deepEqual(
+      asked(layoutRead(), ...heights, focusRead(undefined, 64, 0), focusRead(PROJECT, 88, 0)).slice(-1),
+      [resize("focus-agents", 90)],
+    );
+  });
+
+  it("does not take the height of the closed block, nor one read out of focus, for a dragged one", () => {
+    assert.deepEqual(asked(layoutRead(), focusRead(undefined, 64, 300), focusRead(PROJECT, 88, 0)).slice(-1), [
+      resize("focus-agents", 240),
+    ]);
   });
 
   it("keeps the height a person gave the agents block", () => {

@@ -146,82 +146,92 @@
           }
         },
         {
-          "id": "sidebar-views",
-          "type": "stack",
+          "id": "sidebar-body",
+          "type": "column",
           "children": [
             {
-              "id": "sidebar-spaces",
-              "type": "column",
+              "id": "sidebar-views",
+              "type": "stack",
               "children": [
                 {
-                  "id": "spaces",
-                  "type": "block",
-                  "content": {
-                    "mod": "workspaces",
-                    "props": {
-                      "role": "spaces"
+                  "id": "sidebar-spaces",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "spaces",
+                      "type": "block",
+                      "content": {
+                        "mod": "workspaces",
+                        "props": {
+                          "role": "spaces"
+                        }
+                      },
+                      "size": {
+                        "weight": 1
+                      },
+                      "min": 90
+                    },
+                    {
+                      "id": "agents",
+                      "type": "block",
+                      "content": {
+                        "mod": "workspaces",
+                        "props": {
+                          "role": "agents"
+                        }
+                      },
+                      "size": {
+                        "weight": 1
+                      },
+                      "min": 90
                     }
-                  },
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90
+                  ]
                 },
                 {
-                  "id": "agents",
+                  "id": "files",
                   "type": "block",
                   "content": {
-                    "mod": "workspaces",
-                    "props": {
-                      "role": "agents"
-                    }
-                  },
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90
+                    "mod": "files"
+                  }
+                },
+                {
+                  "id": "changes",
+                  "type": "block",
+                  "content": {
+                    "mod": "changes"
+                  }
+                },
+                {
+                  "id": "search",
+                  "type": "block",
+                  "content": {
+                    "mod": "search"
+                  }
                 }
-              ]
+              ],
+              "active": "sidebar-spaces",
+              "size": {
+                "weight": 1
+              },
+              "min": 90
             },
             {
-              "id": "files",
+              "id": "focus-agents",
               "type": "block",
               "content": {
-                "mod": "files"
-              }
-            },
-            {
-              "id": "changes",
-              "type": "block",
-              "content": {
-                "mod": "changes"
-              }
-            },
-            {
-              "id": "search",
-              "type": "block",
-              "content": {
-                "mod": "search"
+                "mod": "workspaces",
+                "props": {
+                  "role": "agents",
+                  "focus": true
+                }
+              },
+              "size": {
+                "px": 0
               }
             }
           ],
-          "active": "sidebar-spaces",
           "size": {
             "weight": 1
-          }
-        },
-        {
-          "id": "focus-agents",
-          "type": "block",
-          "content": {
-            "mod": "workspaces",
-            "props": {
-              "role": "agents",
-              "focus": true
-            }
-          },
-          "size": {
-            "px": 0
           }
         },
         {

@@ -28,6 +28,7 @@
 #   focus-new-agent.png         the menu the "+" of the project's agents opens
 #   focus-card.png              the pointer over a space's card, with its focus button
 #   focus-projects.png          the list of projects the name in the header opens
+#   focus-resized.png           the agents of the project in focus, made taller by a drag of the line over them
 #   focus-changed.png           another project in focus, chosen in that list
 #   focus-found.png             the list with the first project found by its typed name
 #   focus-key-off.png           after the key command: every space again
@@ -491,7 +492,7 @@ mkdir -p "$HERDR_APP_HOME/mods/pane-probe"
 printf '{ "place": "none" }\n' > "$HERDR_APP_HOME/mods/pane-probe/mod.json"
 cat > "$HERDR_APP_HOME/mods/pane-probe/main.js" <<'PROBE'
 import { View, div } from "gpui-kit";
-import { exec, focused, panes, spaces } from "herdr";
+import { exec, focused, layout, panes, spaces } from "herdr";
 
 const LOG = "/tmp/pane-probe.log";
 
@@ -499,6 +500,15 @@ function log(what, data) {
   const line = JSON.stringify({ at: Date.now(), what, ...data });
   // A long line goes out in more than one write, and two copies of this mod may log at once: one at a time.
   return exec("sh", ["-c", 'exec 9>> "$2"; flock 9; printf "%s\\n" "$1" >&9', "sh", line, LOG]);
+}
+
+function blockOf(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = blockOf(child, id);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 export default class PaneProbe extends View {
@@ -515,6 +525,7 @@ export default class PaneProbe extends View {
       focused: focus ? { tab: focus.tab, pane: focus.pane, terminal: focus.terminal } : null,
       panes: panes().map(p => ({ pane: p.pane, tab: p.tab, terminal: p.terminal, mod: p.mod ?? null, focused: p.focused })),
       spaces: spaces().map(s => s.id),
+      agentsPx: blockOf(layout(), "focus-agents")?.size?.px ?? null,
     };
     const text = JSON.stringify(state);
     if (text === this.last) return;
@@ -987,6 +998,49 @@ repos_match() {
     process.exit(repos[process.argv[2]] !== undefined && repos[process.argv[2]] === repos[process.argv[3]] ? 0 : 1);
   ' "$HERDR_APP_HOME/shared.json" "$1" "$2"
 }
+
+# drag_agents <from> <to>: drags the line over the agents of the project in focus, from one height in pixels to another. The line
+# lies on top of them, and the footer, 71 pixels high, under them.
+drag_agents() {
+  local bottom=$((WINDOW_H - 71)) step
+  point "$SPACE_X" $((bottom - $1))
+  sleep 0.3
+  xdotool mousedown 1
+  for step in 1 2 3 4 5 6; do
+    point "$SPACE_X" $((bottom - $1 - ($2 - $1) * step / 6))
+    sleep 0.1
+  done
+  xdotool mouseup 1
+  sleep 1
+}
+
+# agents_px_near <height>: true when the layout holds about that height for the agents of the project in focus.
+# shellcheck disable=SC2329 # called through wait_for
+agents_px_near() { probe_holds "Math.abs(d.agentsPx - $1) <= 6"; }
+
+check_focus_resize() {
+
+# --- The line between the files and the agents of the project in focus is dragged, and the height outlives the focus; with no
+# project in focus the agents' block stays closed under a press at its place.
+drag_agents 0 120
+wait_for "no agents' block out of focus" 3 agents_px_near 0 || fails "out of focus a drag over the footer opened the agents' block: $(probe_now 'd.agentsPx') px"
+focus_on "$FIRST_SPACE" focus-resize || { fails "no row's menu put space $FIRST_SPACE in focus"; return 0; }
+wait_for "the agents' block" 5 agents_px_near 240 || harness_fails "the agents' block is $(probe_now 'd.agentsPx') px high"
+drag_agents 240 380
+point "${AWAY_POINT[@]}"
+shot focus-resized "the agents of the project in focus, made taller by a drag"
+echo "focus: after the drag from 240 to 380 px the agents' block is $(probe_now 'd.agentsPx') px high"
+wait_for "the dragged height" 3 agents_px_near 380 || { fails "the drag left the agents' block at $(probe_now 'd.agentsPx') px, not about 380"; leave_focus; return 0; }
+leave_focus || { fails "the exit in the header did not end the focus"; return 0; }
+wait_for "no agents' block out of focus" 5 agents_px_near 0 || fails "after the exit the agents' block is $(probe_now 'd.agentsPx') px high"
+focus_on "$FIRST_SPACE" focus-resized-again || { fails "no row's menu put space $FIRST_SPACE in focus again"; return 0; }
+wait_for "the dragged height again" 5 agents_px_near 380 || fails "in focus again the agents' block is $(probe_now 'd.agentsPx') px high, not the dragged 380"
+drag_agents "$(probe_now 'd.agentsPx')" 240
+leave_focus || fails "the exit in the header did not end the focus"
+show_tab "$HOME_TAB"
+  return 0
+}
+unit "in focus the line between the files and the agents is dragged, and the height stays for the next focus" --needs "Focus on this space shows one project's files and agents, and the header's exit brings every space back" check_focus_resize
 
 check_focus_worktree() {
 

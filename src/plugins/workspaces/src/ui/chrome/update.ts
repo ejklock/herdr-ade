@@ -12,7 +12,7 @@ import { storeHome, storePaths } from "#kernel/store.ts";
 import { newSpaceCommand } from "#ui/switcher/new-space.ts";
 import { followStore, isStoreFollowMsg } from "#ui/switcher/store-follow.ts";
 import { switcherHeight } from "#ui/switcher/workspace-look.ts";
-import { layoutFor, selectView, viewsOf } from "./focus.ts";
+import { keptHeight, layoutFor, selectView, viewsOf } from "./focus.ts";
 import { PANELS_KEY } from "./keys.ts";
 import type { ChromeCommand, ChromeModel, ChromeMsg } from "./model.ts";
 import { lookAgain, takePlaces, takeRepo } from "./repos.ts";
@@ -71,7 +71,7 @@ function readValue(model: ChromeModel, msg: ValueMsg): ChromeModel {
     case "layoutRead":
       return { ...model, sidebarPx: msg.sidebarPx, rail: msg.rail };
     case "focusRead":
-      return { ...model, focus: msg.focus };
+      return { ...model, focus: msg.focus, agentsPx: keptHeight(model.agentsPx, msg.focus) };
     case "needsRead":
       return { ...model, needs: msg.needs };
     case "updateReadyRead":
@@ -243,7 +243,7 @@ function observed(model: ChromeModel, msg: ValueMsg): readonly [ChromeModel, rea
   const aboutLayout = model.variant === "header" && (msg.type === "layoutRead" || msg.type === "focusRead");
   if (!aboutLayout) return [next, []];
   const ended = model.focus?.project !== undefined && next.focus?.project === undefined;
-  return [next, [...(ended ? [selectView(SPACES_VIEW)] : []), ...layoutFor(next.focus, next.rail)]];
+  return [next, [...(ended ? [selectView(SPACES_VIEW)] : []), ...layoutFor(next.focus, next.rail, next.agentsPx)]];
 }
 
 /** What the messages that come in groups do: the clicks, the looks at repositories and the values Herdr holds. */
