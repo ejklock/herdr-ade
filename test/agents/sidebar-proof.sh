@@ -497,7 +497,8 @@ const LOG = "/tmp/pane-probe.log";
 
 function log(what, data) {
   const line = JSON.stringify({ at: Date.now(), what, ...data });
-  return exec("sh", ["-c", 'printf "%s\\n" "$1" >> "$2"', "sh", line, LOG]);
+  // A long line goes out in more than one write, and two copies of this mod may log at once: one at a time.
+  return exec("sh", ["-c", 'exec 9>> "$2"; flock 9; printf "%s\\n" "$1" >&9', "sh", line, LOG]);
 }
 
 export default class PaneProbe extends View {
@@ -1388,6 +1389,33 @@ grep "is tied to $term again" "$HERDR_APP_HOME/logs/chat-toggle.log" || fails "t
 }
 unit "a chat whose pair the app's files lost finds its agent again" --needs "in focus the agents of the project's worktrees are listed too, and a click shows their space" check_lost_chat_link
 
+# chat_pair_of <terminal>, no_chat_pair_of <terminal>: whether the pairs the chat toggle shares hold the terminal's chat.
+# shellcheck disable=SC2329 # called through wait_for
+chat_pair_of() { shared_holds "s['chat.panes']?.some(([, t]) => t === '$1')"; }
+# shellcheck disable=SC2329 # called through wait_for
+no_chat_pair_of() { ! chat_pair_of "$1"; }
+
+# only_two_spaces: closes what the checks before left, so that the rows of the list are all in view: every space but the first two and every
+# terminal in no pane; and shows the first agent in its terminal again.
+only_two_spaces() {
+  local id
+  app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+  if chat_pair_of "$TERM_ID"; then
+    show_tab "$TAB"
+    app_do chat.toggle > /dev/null 2>&1
+    wait_for "the first agent in its terminal" 20 no_chat_pair_of "$TERM_ID" || harness_fails "the first agent's chat did not close"
+  fi
+  show_tab "$HOME_TAB"
+  for id in $($H ls | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).spaces.map((s) => s.id).filter((id) => !process.argv.includes(id)).join(" ")' "$FIRST_SPACE" "$OTHER_SPACE"); do
+    app_do space.close "{\"id\":\"$id\",\"confirmed\":true}" > /dev/null 2>&1
+  done
+  sleep 2
+  for id in $(hc ls --json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).terminals.map((t) => t.address).join(" ")'); do
+    probe_holds "d.panes.some(p => p.terminal === \"$id\")" || hc kill "$id" > /dev/null 2>&1
+  done
+  sleep 2
+}
+
 # row_of <space>: the height of the row whose click shows the space, the first one being shown before; fails when none does.
 row_of() {
   local y
@@ -1429,6 +1457,7 @@ for repo in "$a" "$b"; do
 done
 git -C "$a" worktree add -q -b opened /trees/opened || harness_fails "no worktree"
 git -C "$b" worktree add -q -b works /trees/works || harness_fails "no worktree"
+only_two_spaces
 app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
 answer=$(app_do space.new '{"folder":"/trees/opened"}' 2>&1)
 term=$(echo "$answer" | field terminal)
@@ -1491,11 +1520,12 @@ check_chat_branch() {
 # during the turn shows on its card and in the status bar.
 local before branch
 branch=$(git -C /work branch --show-current)
-app_do space.select "{\"id\":\"$FIRST_SPACE\"}" > /dev/null 2>&1
+only_two_spaces
 show_tab "$TAB"
 shot chat-branch-terminal "the agent shown as a terminal, its branch in the status bar"
 app_do chat.toggle > /dev/null 2>&1
-wait_for "a chat pane in the place of $TERM_ID" 20 chat_in_place_of "$TERM_ID" "$TAB" || harness_fails "the chat did not open"
+# The probe that lists the panes ended with the restart above, so the pairs the toggle shares tell that the chat is open.
+wait_for "a chat pane in the place of $TERM_ID" 20 chat_pair_of "$TERM_ID" || harness_fails "the chat did not open"
 wait_for "the branch of the chat's agent" 10 shared_holds "s['workspaces.terminal-places']?.['$TERM_ID']?.branch === '$branch'" || fails "the branch $branch of the agent shown as a chat was not looked up"
 sleep 1
 shot chat-branch "the same agent shown as a chat"
@@ -1508,7 +1538,7 @@ sleep 1
 shot chat-branch-switched "the chat after a turn that switched the branch"
 git -C /work switch -q "$branch"
 app_do chat.toggle > /dev/null 2>&1
-wait_for "the terminal back in tab $TAB" 20 terminal_back_in "$TERM_ID" "$TAB" || fails "the chat did not turn back into the terminal"
+wait_for "the terminal back in tab $TAB" 20 no_chat_pair_of "$TERM_ID" || fails "the chat did not turn back into the terminal"
 show_tab "$HOME_TAB"
   return 0
 }
@@ -1524,6 +1554,7 @@ check_unplaced_add() {
 # --- The "+" of an "Unplaced" row adds the terminal to the space of the folder it works in now. The terminal is opened in the
 # folder another space works in and goes to the first space's by `cd`, so the space it lands in says which folder was taken.
 local term y
+only_two_spaces
 app_do space.select "{\"id\":\"$OTHER_SPACE\"}" > /dev/null 2>&1
 term=$(hc run --bg --json --no-parent --name loose --cwd /tmp -- bash -c 'cd /work && exec sleep infinity' 2>&1 | field address)
 [ -n "$term" ] || harness_fails "hc run answered no address"
