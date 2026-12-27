@@ -189,6 +189,16 @@ fn is_copilot_layout(parts: &[&str]) -> bool {
     matches!(parts, [session, "events.jsonl"] if is_uuid(session))
 }
 
+/// Whether the parts of a path are those of a Grok session's file: `<its folder's path, encoded>/<uuid>/updates.jsonl`.
+fn is_grok_layout(parts: &[&str]) -> bool {
+    matches!(parts, [folder, session, "updates.jsonl"] if is_session_folder_name(folder) && is_uuid(session))
+}
+
+/// Whether the parts of a path are those of a file of an agent that names its own in a way no other does.
+fn is_one_agents_layout(parts: &[&str]) -> bool {
+    [is_codex_layout, is_gemini_layout, is_copilot_layout, is_grok_layout].iter().any(|is_layout| is_layout(parts))
+}
+
 /// Checks the ids in the path of a sub-agent's transcript: its session's and its own.
 fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
     if !is_uuid(session) {
@@ -209,12 +219,12 @@ fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
 /// Exit 2 when the parts are not `<folder>/<uuid>.jsonl`, `<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
 /// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path, or, as Codex names
 /// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`, or, as Gemini does, `<folder>/chats/session-<minute>-<id>.jsonl`,
-/// or, as Copilot does, `<uuid>/events.jsonl`.
+/// or, as Copilot does, `<uuid>/events.jsonl`, or, as Grok does, `<folder>/<uuid>/updates.jsonl`, whose folder is as Pi's.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
     match parts.as_slice() {
-        named if is_codex_layout(named) || is_gemini_layout(named) || is_copilot_layout(named) => Ok(()),
+        named if is_one_agents_layout(named) => Ok(()),
         [folder, file] if is_session_folder_name(folder) => {
             let stem = file.strip_suffix(".jsonl").ok_or_else(refused)?;
             if session_id_of(stem).is_none() {

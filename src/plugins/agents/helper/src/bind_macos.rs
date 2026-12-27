@@ -21,7 +21,7 @@ use super::config_root;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 
-const WANTED: [&[u8]; 10] = [
+const WANTED: [&[u8]; 11] = [
     b"CLAUDE_CONFIG_DIR=",
     b"HOME=",
     b"TZ=",
@@ -32,6 +32,7 @@ const WANTED: [&[u8]; 10] = [
     b"OPENCODE_DB=",
     b"GEMINI_CLI_HOME=",
     b"COPILOT_HOME=",
+    b"GROK_HOME=",
 ];
 /// How much of the environment is read, as on Linux: the first 1 MiB, an entry the cap cuts being dropped.
 const LARGEST_ENVIRONMENT: usize = 1 << 20;
@@ -357,7 +358,7 @@ mod tests {
     /// Every variable a part of the helper asks a process for, which on another system than macOS is read with no list.
     #[test]
     fn each_place_an_agent_keeps_its_files_in_is_kept() {
-        for name in ["CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "OPENCODE_DB", "GEMINI_CLI_HOME", "COPILOT_HOME"] {
+        for name in ["CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "OPENCODE_DB", "GEMINI_CLI_HOME", "COPILOT_HOME", "GROK_HOME"] {
             let entry = format!("{name}=/of its own");
             let buffer = buffer(1, "/bin/x", 0, &["agent"], &[&entry, "OTHER_HOME=/x", "LAST=1"]);
             assert_eq!(wanted_entries(&buffer), format!("{entry}\0").as_bytes(), "{name}");
