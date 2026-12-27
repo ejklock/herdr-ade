@@ -8,7 +8,7 @@
 // | a failure that passes   | the helper answers nothing usable, then `several`     | not used, then used again            |
 // | another chat pane       | a second binder over the same memory                  | the same choice                      |
 // | a file per session      | Codex with two conversations open, and a third later  | the file chosen, then asked again    |
-// | a title that moves      | Codex at work, asking, named, in another conversation | kept for the first two only          |
+// | one with no message     | Codex just after /new                                 | an empty chat, with the list offered |
 // | the list                | lines, an unnamed one, none, a bad line, exit 3, none | what they say; a failure's reason    |
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -162,18 +162,20 @@ describe("the conversation chosen for a Codex terminal", () => {
     assert.equal((await binder.bindTerminal(terminal())).kind, "cant-tell");
   });
 
-  it("stays while Codex works and asks, and ends with the name in the title", async () => {
+  it("ends with the name in the title", async () => {
     const { binder, says } = codex();
     says(torn(A, B));
-    binder.choose(terminal("⠋ Fix it | work"), SESSIONS, chosen);
-    for (const title of [
-      "⠙ Fix it | work",
-      "[ ! ] Action Required | Fix it | work",
-      "[ . ] Action Required | Fix it | work",
-      "Fix it | work",
-    ])
-      assert.deepEqual(await binder.bindTerminal(terminal(title)), bound, title);
+    binder.choose(terminal("Fix it | work"), SESSIONS, chosen);
+    assert.deepEqual(await binder.bindTerminal(terminal("Fix it | work")), bound);
     assert.equal((await binder.bindTerminal(terminal("work"))).kind, "cant-tell");
+  });
+
+  it("is offered on an empty chat while one of them has no message yet", async () => {
+    const { binder, helper, says } = codex();
+    says(torn(A, `${B} empty`));
+    const untold = await binder.bindTerminal(terminal("work"));
+    assert.deepEqual(untold.kind === "cant-tell" && [untold.mayBeEmpty, untold.store], [true, SESSIONS]);
+    assert.deepEqual(helper.asked, [["codex-session", "1304", "work"]]);
   });
 
   it("is listed with its file, and a line without its own is not read", async () => {

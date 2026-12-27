@@ -3,10 +3,10 @@
 //! started it.
 //!
 //! A session's folder stands in the first line of its file, so files are read from the one changed last on, until enough are
-//! of the folder. The names people gave them are in `<codex home>/session_index.jsonl`, one line for each naming, the last
-//! of a session being its name (`rollout/src/session_index.rs` of 0.180.0).
+//! of the folder. A session's title is the last name it was given (see `codex_names`).
 
 use crate::args::{Root, is_day, open_without_following, rollout_id_of};
+use crate::codex_names::names;
 use crate::codex_session::{Meta, first_line, session_file};
 use crate::failure::Failure;
 use crate::session_list::{Folder, Listed, count, start_of};
@@ -23,7 +23,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MOST_READ: usize = 1000;
 /// How much of a file's end is searched for the person's last message: a little first, as most have it there.
 const ENDS: [u64; 2] = [64 << 10, 4 << 20];
-const LARGEST_INDEX: u64 = 8 << 20;
 
 struct Session {
     file: PathBuf,
@@ -106,25 +105,6 @@ fn last_asked(file: &Path) -> Option<String> {
     })
 }
 
-#[derive(Deserialize)]
-struct Named {
-    id: String,
-    thread_name: String,
-}
-
-/// The names of the sessions, by id; none where Codex keeps no index, or one too large to read.
-fn names(index: &Path) -> HashMap<String, String> {
-    let read = || {
-        let file = open_without_following(index).ok()?;
-        let metadata = file.metadata().ok().filter(|metadata| metadata.is_file() && metadata.len() <= LARGEST_INDEX)?;
-        let mut text = String::new();
-        file.take(metadata.len()).read_to_string(&mut text).ok()?;
-        Some(text)
-    };
-    let text = read().unwrap_or_default();
-    text.lines().filter_map(|line| serde_json::from_str::<Named>(line).ok()).map(|named| (named.id, named.thread_name)).collect()
-}
-
 /// The sessions of a folder below `sessions`, at most `most`; one that goes on in another file is told by the newest.
 fn of_folder(sessions: &Path, folder: &Folder, most: usize) -> Vec<Session> {
     let mut found: Vec<Session> = Vec::new();
@@ -155,7 +135,7 @@ pub fn run(sessions: &Root, folder: &str, most: &str, out: &mut impl Write) -> R
     if found.is_empty() {
         return Ok(());
     }
-    let mut names = names(&sessions.with_file_name("session_index.jsonl"));
+    let mut names: HashMap<String, String> = names(sessions).into_iter().map(|named| (named.id, named.name)).collect();
     for Session { file, changed } in found {
         let Some(session) = session_file(&file) else { continue };
         let id = session.session_id;

@@ -1,5 +1,6 @@
 // Which terminal the chat shows and what the session needs to know about it, read from Herdr's lists.
 import { machineToReach } from "@herdr-ade/kernel";
+import { steadyTitle } from "#bind/title.ts";
 import type { ShownTerminal } from "./session.ts";
 import { programOf, type TerminalRow } from "./state.ts";
 
@@ -48,6 +49,6 @@ export function shownTerminalOf({ terminal, terminals, local, boundByTitle }: Sh
     local: machine === null,
     programKey,
     turn: typeof row.turn === "number" ? row.turn : 0,
-    ...(typeof row.title === "string" && boundByTitle?.(programKey) === true ? { title: row.title } : {}),
+    ...(typeof row.title === "string" && boundByTitle?.(programKey) === true ? { title: steadyTitle(row.title) } : {}),
   };
 }

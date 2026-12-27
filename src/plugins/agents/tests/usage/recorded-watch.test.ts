@@ -259,6 +259,16 @@ describe("the usage watch of an agent that records its usage in its transcript",
     rig.watch?.close();
   });
 
+  it("binds with the title the terminal has, which tells some agents' sessions", async () => {
+    const rig = new Rig();
+    const stdout = JSON.stringify({ foreground: FOREGROUND, status: null, turn: 0, title: "⠙ Fix it | work" });
+    rig.hc = () => Promise.resolve({ code: 0, stdout, stderr: "" });
+    rig.start("box");
+    await rig.clock.advance(0);
+    assert.equal(rig.binds[0]?.title, "Fix it | work");
+    rig.watch?.close();
+  });
+
   it("adds what the agent writes next, and publishes again only when the usage changed", async () => {
     const rig = new Rig();
     rig.start();

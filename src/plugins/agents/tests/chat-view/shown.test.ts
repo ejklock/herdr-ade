@@ -53,6 +53,8 @@ describe("the terminal the chat shows", () => {
     const titled = { terminals: [row("t7", { title: "OC | Fix it" })] };
     const byTitle = { ...titled, boundByTitle: (key: string) => key === CLAUDE.key };
     assert.equal(shownTerminalOf(input(byTitle))?.title, "OC | Fix it");
+    const working = { ...byTitle, terminals: [row("t7", { title: "⠙ Fix it | work" })] };
+    assert.equal(shownTerminalOf(input(working))?.title, "Fix it | work");
     assert.equal(shownTerminalOf(input({ ...byTitle, boundByTitle: () => false }))?.title, undefined);
     assert.equal(shownTerminalOf(input(titled))?.title, undefined);
     assert.equal(shownTerminalOf(input({ ...byTitle, terminals: [row("t7", { title: 3 })] }))?.title, undefined);

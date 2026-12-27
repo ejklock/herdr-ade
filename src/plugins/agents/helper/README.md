@@ -17,7 +17,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
-| `codex-session PID` | The session id and file of a Codex process, from what it told herdr-core or from the files it has open, or `no transcript yet <session id>`, or `can't tell` with what there is to choose from. |
+| `codex-session PID [TITLE]` | The session id and file of a Codex process, from what it told herdr-core, the files it has open or the title of its terminal, or `no transcript yet <session id>`, or `can't tell` with what there is to choose from. |
 | `codex-sessions ROOT FOLDER COUNT` | The Codex sessions of a folder, the one changed last first, for a person to choose from. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
@@ -150,12 +150,13 @@ for none. A sub-agent's session is left out. Exit 3 as for `opencode-rows`.
 
 ### codex-session
 
-Two facts tell the session, the first that is there:
+Three facts tell the session, the first that is there:
 
 1. What Codex told herdr-core, read as `pi-session` reads Pi's: `<codex> resume <id>`, from version 0.176.1 on, once the first message is written. Codex tells nothing while it may write to its own program (full access), on Windows, and when npm installed it. The file is looked for below `~/.codex/sessions` in the day the id says it was made on and the days beside it.
 2. The files the process has open (`/proc/<pid>/fd` on Linux, `libproc` on macOS, nothing on Windows): `thread-writer-locks/<id>.lock` from the start of a session and its file from the first message on. A sub-agent's session, whose first line names the one that started it, does not count.
+3. `TITLE`, the title of its terminal without the activity drawn before it. By default it is `<name> | <folder>`, a name of more than 48 characters cut to 45 and `...`, and only the folder for a session with no name yet. The names are the lines of `session_index.jsonl` beside `sessions` (read up to 8 MiB). It tells the one session that had the name, among those the process has open, or among all for a process with none open.
 
-A process with no session open stands for the one it started that has, as npm's `node` does. One with two sessions open, as after `/new`, is `can't tell`; below it come the folder `sessions` and the id of each session open, a line each.
+A process with no session open stands for the one it started that has, as npm's `node` does. Anything else is `can't tell`, as just after `/new`, when two sessions are open and the title is the folder; below it come the folder `sessions` and the id of each session open, a line each, followed by ` empty` for one with no message yet.
 
 ### codex-sessions
 

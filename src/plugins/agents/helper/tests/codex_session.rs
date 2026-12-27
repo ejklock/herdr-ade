@@ -15,6 +15,8 @@
 //! | a session goes on elsewhere | a file of a session's own second id                          | the session's id and that file |
 //! | not its files              | a file read from another folder, no file at all              | "can't tell"                   |
 //! | installed by npm           | a process with no session that started one with one, or two   | that one's session, "can't tell" |
+//! | the title, two open        | the name of either, one both had, the folder alone, no title | that session, "can't tell"     |
+//! | the title, none open       | a name one session had, one two had, one with no file        | that session, "can't tell"     |
 //! | nothing to choose from     | "can't tell" with a folder of sessions there, and with none  | that folder and the open ids, nothing |
 //! | the token                  | the record's token                                           | in no output                   |
 //! | read back                  | the file answered, given to `follow`                         | its line                       |
@@ -75,7 +77,17 @@ impl Scratch {
     }
 
     fn asked(&self, process: &Holder) -> String {
-        let out = run(&["codex-session", &process.0.id().to_string()], &self.0);
+        self.asked_of(process, "")
+    }
+
+    /// Writes the names sessions were given, the oldest first.
+    fn named(&self, names: &[(&str, &str)]) {
+        let lines: String = names.iter().map(|(id, name)| format!("{{\"id\":\"{id}\",\"thread_name\":\"{name}\",\"updated_at\":\"x\"}}\n")).collect();
+        write(&self.0.join(".codex/session_index.jsonl"), &lines);
+    }
+
+    fn asked_of(&self, process: &Holder, title: &str) -> String {
+        let out = run(&["codex-session", &process.0.id().to_string(), title], &self.0);
         assert!(!out.contains(TOKEN));
         out
     }
@@ -206,7 +218,7 @@ fn codex_session_tells_two_open_sessions_apart_only_by_a_report() {
     let (first, second) = (scratch.lock(SESSION), scratch.lock(OTHER));
     let (old, new) = (scratch.session(DAY, SESSION, BY_A_PERSON), scratch.session(DAY, OTHER, BY_A_PERSON));
     let codex = Holder::of(&[&first, &old, &second]);
-    assert_eq!(scratch.asked(&codex), scratch.cant_tell(&[SESSION, OTHER]));
+    assert_eq!(scratch.asked(&codex), scratch.cant_tell(&[SESSION, &format!("{OTHER} empty")]));
     scratch.told(&codex, &["/opt/codex", "resume", OTHER, "--no-daemon"]);
     assert_eq!(scratch.asked(&codex), answer(OTHER, &new));
 }
@@ -251,5 +263,30 @@ fn codex_session_looks_in_the_process_npm_s_launcher_started() {
     let one = Launcher::of(&[&scratch.lock(SESSION), &file]);
     assert_eq!(scratch.asked(&one.0), format!("{SESSION}\n{}\n", file.display()));
     let two = Launcher::of(&[&scratch.lock(SESSION), &file, &scratch.lock(OTHER)]);
-    assert_eq!(scratch.asked(&two.0), scratch.cant_tell(&[SESSION, OTHER]));
+    assert_eq!(scratch.asked(&two.0), scratch.cant_tell(&[SESSION, &format!("{OTHER} empty")]));
+}
+
+#[test]
+fn codex_session_tells_two_open_sessions_apart_by_the_name_in_the_title() {
+    let scratch = Scratch::new();
+    let (old, new) = (scratch.session(DAY, SESSION, BY_A_PERSON), scratch.session(DAY, OTHER, BY_A_PERSON));
+    let codex = Holder::of(&[&scratch.lock(SESSION), &old, &scratch.lock(OTHER), &new]);
+    scratch.named(&[(SESSION, "Fix it"), (OTHER, "Search"), (SESSION, "Both"), (OTHER, "Both"), (OTHER, "Named again")]);
+    assert_eq!(scratch.asked_of(&codex, "Fix it | work"), answer(SESSION, &old));
+    assert_eq!(scratch.asked_of(&codex, "Named again | work"), answer(OTHER, &new));
+    for title in ["Both | work", "work", "", "Elsewhere | work"] {
+        assert_eq!(scratch.asked_of(&codex, title), scratch.cant_tell(&[SESSION, OTHER]), "title {title}");
+    }
+}
+
+#[test]
+fn codex_session_finds_the_session_of_the_title_for_a_process_with_none_open() {
+    let scratch = Scratch::new();
+    let file = scratch.session(DAY, SESSION, BY_A_PERSON);
+    let codex = Holder::of(&[]);
+    scratch.named(&[(SESSION, "Fix it"), (OTHER, "Lost"), (SESSION, "Both"), (OTHER, "Both")]);
+    assert_eq!(scratch.asked_of(&codex, "Fix it | work"), answer(SESSION, &file));
+    for title in ["Both | work", "Lost | work", "work"] {
+        assert_eq!(scratch.asked_of(&codex, title), scratch.cant_tell(&[]), "title {title}");
+    }
 }

@@ -9,6 +9,7 @@ import type {
   MachineSystem,
 } from "@herdr-ade/agent-port";
 import { isWindowsAbsolutePath } from "#helper/runner.ts";
+import { steadyTitle } from "./title.ts";
 
 /**
  * A Herdr terminal to bind: where its helper runs, what runs in its foreground, how many turns it has finished and the
@@ -67,6 +68,8 @@ export type FileHarness = {
   cantTell: string;
   /** Whether the helper's "can't tell" is also its answer for a process that had no message yet. */
   tellsNoneBeforeAMessage: boolean;
+  /** Whether the title of the terminal, where there is one, helps to tell the session. */
+  readsTitle?: true;
 };
 
 /**
@@ -79,7 +82,11 @@ export type FileHarness = {
  */
 export const boundByFile = (harness: FileHarness, refuses: BindHarness["refuses"] = () => undefined): BindHarness => ({
   refuses,
-  asks: (_terminal, pid) => [harness.command, String(pid)],
+  asks: ({ title = "" }, pid) => [
+    harness.command,
+    String(pid),
+    ...(harness.readsTitle === true && title !== "" ? [title] : []),
+  ],
   answer: (stdout, system) => answerOf(stdout, { harness, system }),
 });
 
@@ -172,7 +179,8 @@ function answerOf(stdout: string, of: AskedOf): Answer {
  * The can't tell a helper's answer states.
  *
  * @param {string[]} below - The lines below "can't tell": none, or the folder the harness's sessions are kept in and then
- *   the id of each one the process has open.
+ *   the id of each one the process has open, followed by ` empty` for one with no message yet. That one is likely the
+ *   conversation on screen, so the chat is an empty one, with the others to choose from.
  * @param {AskedOf} of - The harness asked about and the machine's system.
  * @returns {Answer} Can't tell, kept 5 s, with the folder and the ids where the helper gave them.
  */
@@ -180,7 +188,7 @@ function untoldOf([store, ...open]: string[], { harness, system }: AskedOf): Ans
   const binding: Binding = {
     kind: "cant-tell",
     reason: harness.cantTell,
-    ...(harness.tellsNoneBeforeAMessage ? { mayBeEmpty: true } : {}),
+    ...(harness.tellsNoneBeforeAMessage || open.some((id) => id.endsWith(" empty")) ? { mayBeEmpty: true } : {}),
     ...(store !== undefined && isAbsoluteOn(store, system) ? { store, among: open.join(" ") } : {}),
   };
   return { binding, keptForMs: CANT_TELL_KEPT_MS };
@@ -294,7 +302,7 @@ export async function describeTerminal(hc: HcRun, terminal: string, turn: number
     kind: "described",
     foreground: foregroundOf(parsed["foreground"]),
     turn: typeof answered === "number" && Number.isInteger(answered) ? answered : turn,
-    ...(typeof title === "string" ? { title } : {}),
+    ...(typeof title === "string" ? { title: steadyTitle(title) } : {}),
   };
 }
 

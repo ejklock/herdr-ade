@@ -33,8 +33,6 @@ export type ChoiceHarness = {
   isSession(id: string): boolean;
   /** Whether a path is the file of a session; absent for a harness whose store holds them all. */
   isTranscript?(id: string, path: string): boolean;
-  /** The part of a terminal's title that stays while the conversation does; absent when that is all of it. */
-  steadyTitle?(title: string): string;
 };
 
 /**
@@ -138,13 +136,9 @@ export class ChoiceBinder {
   private isFor(choice: Choice, terminal: BindableTerminal, among: string | undefined): boolean {
     return (
       choice.pid === terminal.foreground?.pid &&
-      choice.title === this.titleOf(terminal) &&
+      choice.title === terminal.title &&
       (choice.among === undefined || among === undefined || choice.among === among)
     );
-  }
-
-  private titleOf({ title }: BindableTerminal): string | undefined {
-    return title === undefined ? undefined : (this.harness.steadyTitle?.(title) ?? title);
   }
 
   /**
@@ -159,8 +153,8 @@ export class ChoiceBinder {
     store: string,
     { sessionId, transcript = store }: Pick<Candidate, "sessionId" | "transcript">,
   ): void {
-    const [pid, title] = [terminal.foreground?.pid, this.titleOf(terminal)];
-    this.choices.set(terminal.terminal, { sessionId, transcript, store, pid, title });
+    const { foreground, title } = terminal;
+    this.choices.set(terminal.terminal, { sessionId, transcript, store, pid: foreground?.pid, title });
   }
 
   /**

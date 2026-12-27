@@ -6,7 +6,7 @@
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
-//! - `codex-session PID`: the session id and file of a Codex process, or "can't tell" (see `codex_session`);
+//! - `codex-session PID [TITLE]`: the session id and file of a Codex process, or "can't tell" (see `codex_session`);
 //! - `codex-sessions ROOT FOLDER COUNT`: the Codex sessions of a folder, newest first (see `codex_sessions`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
@@ -22,6 +22,7 @@
 
 pub mod args;
 pub mod bind;
+mod codex_names;
 pub mod codex_session;
 pub mod codex_sessions;
 mod core_record;
@@ -127,10 +128,12 @@ fn pi_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failu
 }
 
 fn codex_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    let [pid] = rest else {
-        return Err(Failure::refused("usage: codex-session PID"));
+    let (pid, title) = match rest {
+        [pid] => (pid, ""),
+        [pid, title] => (pid, title.as_str()),
+        _ => return Err(Failure::refused("usage: codex-session PID [TITLE]")),
     };
-    codex_session::run(pid, out)
+    codex_session::run(pid, title, out)
 }
 
 fn codex_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {

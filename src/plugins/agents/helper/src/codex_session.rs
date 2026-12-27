@@ -1,12 +1,14 @@
-//! `codex-session`: the session a Codex process is in, from one of two facts, the first that is there:
+//! `codex-session`: the session a Codex process is in, from one of three facts, the first that tells it:
 //!
 //! 1. What Codex told herdr-core (see `core_record`): from version 0.176.1 on it reports `<codex> resume <id>` once the
 //!    first message of a session is written. It reports nothing while it may write to its own program, which full access
-//!    allows, and never on Windows (`tui/src/app/terminal_resume.rs` of 0.180.0).
+//!    allows, never on Windows, and not when npm installed it (`tui/src/app/terminal_resume.rs` of 0.180.0).
 //! 2. The files the process has open. A Codex process that writes a session itself (`--no-daemon`, as Herdr starts it)
 //!    holds `<codex home>/thread-writer-locks/<id>.lock`, an exclusive lock, from the moment the session exists, and the
-//!    session's file from its first message on. After `/new` it holds both sessions', and nothing says which one is
-//!    shown, so only a process with one session of a person is told by them; a sub-agent's session does not count.
+//!    session's file from its first message on. After `/new` it holds both sessions', so only a process with one session of
+//!    a person is told by them; a sub-agent's session does not count.
+//! 3. The name in the terminal's title (see `codex_names`), when it is one of a single session: of those the process has
+//!    open, or of all of them for a process that has none, as when they are kept in a shared one.
 //!
 //! Codex installed by npm runs under a `node` that starts it, and that is the process a terminal shows. So a process with
 //! no session's file open stands for the one it started that has.
@@ -14,11 +16,13 @@
 //! The file is `<codex home>/sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`. Codex reports only sessions of the
 //! default home, `~/.codex`, and an id is a UUID of version 7, which begins with the time it was made at: the file is in
 //! that day's folder, or in the one before or after, as the folder is of the local time. A process that holds a session
-//! with no file yet is answered `no transcript yet <id>`; no fact, or two that differ, is "can't tell", with the folder
-//! `sessions` a person can choose from (see `codex_sessions`) and the ids of the sessions the process has open.
+//! with no file yet is answered `no transcript yet <id>`. When nothing tells the session it is "can't tell", with the
+//! folder `sessions` a person can choose from (see `codex_sessions`) and the ids of the sessions the process has open, one
+//! with no message yet marked `empty`.
 
 use crate::args::{self, is_day, is_uuid, open_without_following, rollout_id_of};
 use crate::bind::{Answer, Binding, CANT_TELL, NO_TRANSCRIPT_YET, Proc, process_id};
+use crate::codex_names::{names, shown};
 use crate::core_record::{Told, told_by};
 use crate::failure::Failure;
 use serde::Deserialize;
@@ -176,9 +180,20 @@ fn codex_of(proc: &Proc, pid: u64) -> (u64, Vec<PathBuf>) {
     started.into_iter().find(|(_, open)| holds_a_session(open)).unwrap_or((pid, files))
 }
 
-/// Prints the session id and file of the Codex process `pid`, `no transcript yet <id>`, or "can't tell"; below the last,
-/// where there is one, the folder of the sessions and then the id of each the process has open.
-pub fn run(pid: &str, out: &mut impl Write) -> Result<(), Failure> {
+/// The session whose name the title shows, among the ones the process has open, or among all for one that has none.
+fn session_titled(sessions: &Path, title: &str, files: &[PathBuf], open: &[&str]) -> Option<Answer> {
+    if title.is_empty() {
+        return None;
+    }
+    let names = names(sessions);
+    let id = shown(&names, title, |id| open.is_empty() || open.contains(&id))?;
+    if open.is_empty() { session_file(&file_of(sessions, id)?).map(Answer::Bound) } else { session_open(files, id) }
+}
+
+/// Prints the session id and file of the Codex process `pid`, whose terminal has the title `title`, `no transcript yet
+/// <id>`, or "can't tell"; below the last, where there is one, the folder of the sessions and then the id of each the
+/// process has open, followed by ` empty` for one with no message yet.
+pub fn run(pid: &str, title: &str, out: &mut impl Write) -> Result<(), Failure> {
     let pid = process_id(pid)?;
     let Some(proc) = Proc::system() else {
         return Ok(writeln!(out, "{CANT_TELL}")?);
@@ -186,17 +201,19 @@ pub fn run(pid: &str, out: &mut impl Write) -> Result<(), Failure> {
     let (pid, files) = codex_of(&proc, pid);
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute());
     let told = home.as_ref().and_then(|home| session_told(&proc, pid, home, std::env::var_os("XDG_STATE_HOME")));
+    let sessions = sessions_beside(&files).or_else(|| Some(home?.join(".codex").join("sessions"))).filter(|sessions| sessions.is_dir());
     let open = sessions_open(&files);
     let only = || if let [id] = open.as_slice() { session_open(&files, id) } else { None };
-    match told.or_else(only) {
+    let titled = || session_titled(sessions.as_deref()?, title, &files, &open);
+    match told.or_else(only).or_else(titled) {
         Some(Answer::Bound(found)) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
         Some(Answer::NoTranscriptYet { session_id }) => writeln!(out, "{NO_TRANSCRIPT_YET} {session_id}")?,
         None => {
             writeln!(out, "{CANT_TELL}")?;
-            let sessions = sessions_beside(&files).or_else(|| Some(home?.join(".codex").join("sessions")));
-            if let Some(sessions) = sessions.filter(|sessions| sessions.is_dir()) {
+            if let Some(sessions) = sessions {
                 writeln!(out, "{}", sessions.display())?;
-                open.iter().try_for_each(|id| writeln!(out, "{id}"))?;
+                let has_file = |id: &str| files.iter().any(|file| written(file) == Some(id));
+                open.iter().try_for_each(|id| writeln!(out, "{id}{}", if has_file(id) { "" } else { " empty" }))?;
             }
         }
     }

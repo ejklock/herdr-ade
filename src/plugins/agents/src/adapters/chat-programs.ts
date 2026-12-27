@@ -35,4 +35,4 @@ export function hasChatAdapter(programKey: string): programKey is ChatProgramKey
  * @param {string} programKey - The key of the program in Herdr's program table.
  * @returns {boolean} True when the session the program is in is told from the title it gives its terminal.
  */
-export const isBoundByTitle = (programKey: string): boolean => programKey === OPENCODE_KEY;
+export const isBoundByTitle = (programKey: string): boolean => programKey === OPENCODE_KEY || programKey === CODEX_KEY;

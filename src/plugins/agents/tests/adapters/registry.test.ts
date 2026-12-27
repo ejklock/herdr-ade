@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHAT_PROGRAM_KEYS, OPENCODE_KEY, hasChatAdapter, isBoundByTitle } from "../../src/adapters/chat-programs.ts";
+import {
+  CHAT_PROGRAM_KEYS,
+  CODEX_KEY,
+  OPENCODE_KEY,
+  hasChatAdapter,
+  isBoundByTitle,
+} from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
@@ -410,7 +416,7 @@ describe("the session adapter the chat view chooses for OpenCode", () => {
 
   it("is the one program bound by its title, with no prompt, request or command reading yet", async () => {
     const adapter = adapterChooser(fakeRunners(answers).runners, clock, noExec)(OPENCODE_KEY);
-    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY]);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY]);
     assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
     assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
     assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);
