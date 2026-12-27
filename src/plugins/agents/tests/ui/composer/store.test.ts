@@ -328,6 +328,19 @@ describe("what a press runs", () => {
     assert.equal(composer.draft("t1"), "!ls");
   });
 
+  it("sends nothing for a shell command where no key has the program take one, says so and keeps the draft", async () => {
+    const { composer, calls, shell } = setup();
+    shell.keys = [];
+    composer.edit("t1", "!ls");
+    await composer.press("t1", composer.draft("t1"), "send", "idle", BANG);
+    assert.deepEqual(calls, []);
+    assert.equal(composer.draft("t1"), "!ls");
+    assert.match(composer.card("t1", "idle").error ?? "", /only when the ! is typed in its own terminal/);
+    composer.edit("t1", "ls");
+    await composer.press("t1", composer.draft("t1"), "send", "idle", BANG);
+    assert.deepEqual(calls, [["send", "t1", "--", "ls"]]);
+  });
+
   it("ends shell mode once the ! is deleted, and keeps it off for a ! later in the draft", () => {
     const { composer } = setup();
     composer.edit("t1", "!ls");

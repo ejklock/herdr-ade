@@ -4,6 +4,7 @@
 // (`chat-programs.ts`), which the type checker asks an entry of here for each.
 import type { Exec, HelperRunners, ReadPrompt, RequestAdapter } from "@herdr-ade/agent-port";
 import {
+  ANTIGRAVITY_KEY,
   CLAUDE_CODE_KEY,
   CODEX_KEY,
   COPILOT_KEY,
@@ -14,6 +15,7 @@ import {
   type ChatProgramKey,
 } from "./chat-programs.ts";
 import type { HarnessAdapter, SessionWiring, TerminalWatcher, UsageWiring } from "./harness.ts";
+import { antigravity } from "./harnesses/antigravity.ts";
 import { claudeCode } from "./harnesses/claude-code.ts";
 import { codex } from "./harnesses/codex.ts";
 import { copilot } from "./harnesses/copilot.ts";
@@ -35,6 +37,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [GEMINI_KEY]: gemini,
   [COPILOT_KEY]: copilot,
   [GROK_KEY]: grok,
+  [ANTIGRAVITY_KEY]: antigravity,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
@@ -77,8 +80,8 @@ export function stopKeysFor(programKey: string): readonly string[] | undefined {
 
 /**
  * @param {string} programKey - The key of the program in Herdr's program table.
- * @returns {readonly string[] | undefined} The keys that have the program take the next line as a shell command; undefined
- *   for a program that takes one with its prefix before it.
+ * @returns {readonly string[] | undefined} The keys that have the program take the next line as a shell command; none for
+ *   a program that no key has take one, undefined for one that takes it with its prefix before it.
  */
 export function shellKeysFor(programKey: string): readonly string[] | undefined {
   return harnessFor(programKey)?.chat?.shellKeys;

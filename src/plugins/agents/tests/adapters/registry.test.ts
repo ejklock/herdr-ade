@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ANTIGRAVITY_KEY,
   CHAT_PROGRAM_KEYS,
   CODEX_KEY,
   COPILOT_KEY,
@@ -51,7 +52,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot and Grok by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok and Antigravity by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -64,6 +65,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("gemini"), undefined);
     assert.notEqual(choose("copilot"), undefined);
     assert.notEqual(choose("grok"), undefined);
+    assert.notEqual(choose("antigravity"), undefined);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 
@@ -406,12 +408,13 @@ describe("the keys that stop a program's turn", () => {
 });
 
 describe("the keys that have a program take a shell command", () => {
-  it("are those of an exclamation mark for Grok, and none for every program that takes one pasted", () => {
+  it("are those of an exclamation mark for Grok, an empty list for Antigravity, and nothing for every program that takes one pasted", () => {
     assert.deepEqual(
       CHAT_PROGRAM_KEYS.filter((key) => shellKeysFor(key) !== undefined),
-      [GROK_KEY],
+      [GROK_KEY, ANTIGRAVITY_KEY],
     );
     assert.deepEqual(shellKeysFor(GROK_KEY), ["shift+1"]);
+    assert.deepEqual(shellKeysFor(ANTIGRAVITY_KEY), []);
     assert.equal(shellKeysFor("shell"), undefined);
   });
 });

@@ -37,8 +37,8 @@ export type ChatSupport = {
    */
   stopKeys?: readonly string[];
   /**
-   * The keys that have the harness take the next line as a shell command, as `hc keys` names them; absent for one that takes
-   * a line pasted with its prefix before it.
+   * The keys that have the harness take the next line as a shell command, as `hc keys` names them; empty for one that no key
+   * has take it, so that the chat refuses the command; absent for one that takes a line pasted with its prefix before it.
    */
   shellKeys?: readonly string[];
   /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */

@@ -24,6 +24,9 @@ export const COPILOT_KEY = "copilot";
 /** The key of Grok in Herdr's program table. */
 export const GROK_KEY = "grok";
 
+/** The key of Antigravity CLI in Herdr's program table. */
+export const ANTIGRAVITY_KEY = "antigravity";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
@@ -35,6 +38,7 @@ export const CHAT_PROGRAM_KEYS = [
   GEMINI_KEY,
   COPILOT_KEY,
   GROK_KEY,
+  ANTIGRAVITY_KEY,
 ] as const;
 
 /** The key of a program the chat has an adapter for. */

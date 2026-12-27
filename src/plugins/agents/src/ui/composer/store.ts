@@ -57,7 +57,7 @@ export type ComposerDeps = {
   promptReader(terminal: string): ReadPrompt | undefined;
   /** The keys that stop the turn of the program in the terminal; none, or absent, for one that Herdr's own stop key stops. */
   stopKeys?(terminal: string): readonly string[] | undefined;
-  /** The keys that have the program in the terminal take the next line as a shell command; none, or absent, for one that takes it with its prefix before it. */
+  /** The keys that have the program in the terminal take the next line as a shell command; empty for one that takes none from here, undefined, or absent, for one that takes it with its prefix before it. */
   shellKeys?(terminal: string): readonly string[] | undefined;
 };
 
@@ -278,6 +278,8 @@ function holdsOnlyImageTokensAfter(base: string, text: string): boolean {
   return (text.startsWith(base) && IMAGE_TOKENS.test(text.slice(base.length))) || IMAGE_TOKENS.test(text);
 }
 const PASTE_AGAIN = "A message is being sent; paste again once it went out";
+const NO_SHELL_HERE =
+  "This agent takes a shell command only when the ! is typed in its own terminal. Run it there, or delete the ! to send a message.";
 const CANNOT_APPEND =
   "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
 const ON_SUB_AGENT =
@@ -1593,10 +1595,14 @@ export class Composer {
     return policy === "send-over" ? this.sendOverDraft(terminal, message) : this.sendLine(terminal, message);
   }
 
-  /** Sends a shell command: after the keys that have the program take one, or with its prefix where a line with it is one. */
+  /**
+   * Sends a shell command: after the keys that have the program take one, or with its prefix where a line with it is one.
+   * Nothing is sent where no key does, as the line would go to the model.
+   */
   private async sendCommand(terminal: string, command: string, prefix: string): Promise<string | undefined> {
     const keys = this.deps.shellKeys?.(terminal);
     if (keys === undefined) return this.sendLine(terminal, `${prefix}${command}`);
+    if (keys.length === 0) return NO_SHELL_HERE;
     const failure = await this.run(["keys", terminal, ...keys]);
     return failure ?? this.sendLine(terminal, command);
   }

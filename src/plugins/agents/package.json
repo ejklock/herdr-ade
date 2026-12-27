@@ -33,6 +33,7 @@
     "test:heavy": "node ../../../bin/run-tests.mjs heavy --test-timeout=10000"
   },
   "dependencies": {
+    "@herdr-ade/agent-antigravity": "*",
     "@herdr-ade/agent-claude-code": "*",
     "@herdr-ade/agent-codex": "*",
     "@herdr-ade/agent-copilot": "*",
