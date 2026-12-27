@@ -8,7 +8,8 @@ import {
   type ShownTerminal,
 } from "../../src/chat-view/session.ts";
 import type { ImageSource } from "../../src/chat-view/images.ts";
-import { CLAUDE_CODE_BIND, TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
+import { CLAUDE_CODE_BIND } from "../../src/bind/claude-code.ts";
+import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import type { SubAgentSource } from "../../src/chat-view/subagents.ts";

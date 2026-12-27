@@ -1,0 +1,101 @@
+// What the plugin has of one agent harness, and the parts the harnesses' own files (`harnesses/`) are put together from.
+import type {
+  ConversationSource,
+  Exec,
+  HelperRunners,
+  HelperTarget,
+  ReadPrompt,
+  RequestAdapter,
+  UsageSnapshot,
+} from "@herdr-ade/agent-port";
+import { TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
+import type { ChoiceMemory } from "#bind/choice.ts";
+import type { SessionAdapter } from "#chat-view/session.ts";
+import type { Clock, TranscriptFollower } from "#follow/follow.ts";
+import type { UsageTarget, UsageWatch } from "#reader/read.ts";
+import type { UsageHost } from "#usage/claude-usage.ts";
+import { RecordedUsageWatch, type UsageTally } from "#usage/recorded-watch.ts";
+
+/**
+ * What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the conversations
+ * people chose for their terminals.
+ */
+export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; choices: ChoiceMemory };
+
+/** What the chat has of a harness it can show. */
+export type ChatSupport = {
+  /** How the harness's prompt is read off its screen; undefined for a harness whose screen the chat cannot read yet. */
+  prompt: ReadPrompt | undefined;
+  /**
+   * How the harness's questions, plans and permissions are read off its screen and answered with keys; undefined for a
+   * harness whose requests the chat cannot read yet.
+   */
+  requests: RequestAdapter | undefined;
+  /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
+  session(wiring: SessionWiring): SessionAdapter;
+};
+
+/** One agent harness: its conversation, what the chat has of it and its usage. */
+export type HarnessAdapter = {
+  newConversation(): ConversationSource;
+  /** Absent for a harness whose conversation is read but which the chat cannot show yet. */
+  chat: ChatSupport | undefined;
+  /** Absent for a harness whose usage the plugin does not compute yet. */
+  usage: UsageSupport | undefined;
+};
+
+/** What a harness's usage watch is built from: the helper runners, the clock, Herdr's `hc` and `exec`, and the app home. */
+export type UsageWiring = { runners: HelperRunners; clock: Clock; hc: HcRun; exec: Exec; host: UsageHost };
+
+/** The watch of one terminal of a harness: it publishes the terminal's usage snapshot each time it changes. */
+export type TerminalWatcher = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch;
+
+/** What the plugin has of a harness's usage. */
+export type UsageSupport = {
+  /** The watcher for a wiring; what the watches of its terminals share (the binder, the token totals, the limits read) is made once. */
+  watcher(wiring: UsageWiring): TerminalWatcher;
+};
+
+/** The part of a session adapter that binds its terminals, through one binder of the harness's own. */
+export function boundBy(
+  harness: BindHarness,
+  { runners, clock }: SessionWiring,
+): Pick<SessionAdapter, "bind" | "forget"> {
+  const binder = new TerminalBinder(harness, runners, clock.now);
+  return { bind: (terminal) => binder.bindTerminal(terminal), forget: (terminal) => binder.forget(terminal) };
+}
+
+/** A harness that records its usage in the transcript a terminal is bound to. */
+export type RecordedUsageHarness = {
+  bind: BindHarness;
+  /** The agent's name in the snapshot. */
+  agent: string;
+  newTally(): UsageTally;
+  follow(wiring: UsageWiring, target: HelperTarget, transcript: string): TranscriptFollower;
+};
+
+/**
+ * The usage of a harness that records it in its transcript.
+ *
+ * @param {RecordedUsageHarness} harness - How its terminals are bound, its transcripts followed and their usage summed.
+ * @returns {UsageSupport} The watch of its terminals, which share one binder.
+ */
+export const recordedUsage = ({ bind, agent, newTally, follow }: RecordedUsageHarness): UsageSupport => ({
+  watcher: (wiring) => {
+    const { runners, clock, hc } = wiring;
+    const binder = new TerminalBinder(bind, runners, clock.now);
+    return (target, publish) =>
+      new RecordedUsageWatch(
+        {
+          agent,
+          hc,
+          bind: (terminal) => binder.bindTerminal(terminal),
+          follow: (followed, transcript) => follow(wiring, followed, transcript),
+          newTally,
+          clock,
+        },
+        target,
+        publish,
+      );
+  },
+});

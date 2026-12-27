@@ -5,18 +5,19 @@
 import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "#bind/bind.ts";
 import type { Candidates } from "#bind/choice.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
-import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
+import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import { UNSUPPORTED_MESSAGE } from "#helper/runner.ts";
 import {
-  subAgentsOf,
   type CommandsAnswer,
   type ConversationSource,
   type Exec,
   type FilesAnswer,
   type FollowLine,
+  type Foreground,
   type HelperTarget,
   type SubAgent,
   type Turn,
+  subAgentsOf,
 } from "@herdr-ade/agent-port";
 import { ChoiceList, type Choosing } from "./choosing.ts";
 import type { ImageSource } from "./images.ts";

@@ -59,4 +59,5 @@ export {
   type TokenTally,
   type UsageSnapshot,
 } from "./snapshot.ts";
+export type { Foreground } from "./terminal.ts";
 export { projectsRootOf } from "./transcript-path.ts";

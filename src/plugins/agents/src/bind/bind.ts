@@ -1,9 +1,13 @@
 // Binds a Herdr terminal to the session and transcript of the agent in it, asking the reader helper on the terminal's own
-// machine, which answers only from exact evidence: Claude Code's own session file, whose start time has to be the
-// process's; what Pi told herdr-core of its session, kept under the process that told it.
-import { isClaudeCode, type Foreground } from "@herdr-ade/agent-claude-code";
-import { piSessionIdOf } from "@herdr-ade/agent-pi";
-import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
+// machine, which answers only from exact evidence. What a harness's evidence is stands in a file of its own beside this one.
+import type {
+  Foreground,
+  HelperRun,
+  HelperRunner,
+  HelperRunners,
+  HelperTarget,
+  MachineSystem,
+} from "@herdr-ade/agent-port";
 import { isWindowsAbsolutePath } from "#helper/runner.ts";
 
 /**
@@ -13,31 +17,17 @@ import { isWindowsAbsolutePath } from "#helper/runner.ts";
 export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number; title?: string };
 
 /**
- * What the terminal's agent is in: its session and the file its conversation is written to; or why that is not known.
+ * What the terminal's agent is in: its session and the file its conversation is written to, or the database it is one of
+ * many in; or why that is not known. A bound session's `askedAt` is the time, by its binder's clock, the reading it comes
+ * from was asked for, which an answer given again from memory keeps; one that is `chosen` was told by a person and not by
+ * evidence.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
  * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from.
- * A bound session's `askedAt` is the time, by its binder's clock, the reading it comes from was asked for, which an
- * answer given again from memory keeps.
  */
 export type Binding =
-  | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string; askedAt?: number }
-  | OtherHarnessBinding
+  | { kind: "bound"; agent: string; sessionId: string; transcript: string; askedAt?: number; chosen?: true }
   | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string };
-
-/**
- * The session of a harness other than Claude Code, which its own adapter binds; Claude Code's member stays its own.
- * OpenCode keeps every session in one database, whose path is the `transcript` of each. One that is `chosen` was told by
- * a person and not by evidence.
- */
-export type OtherHarnessBinding = {
-  kind: "bound";
-  agent: "pi" | "opencode";
-  sessionId: string;
-  transcript: string;
-  askedAt?: number;
-  chosen?: true;
-};
 
 /** How long one ask may take once the helper is installed on a slow or distant machine. */
 const ASK_TIMEOUT_MS = 5000;
@@ -66,10 +56,10 @@ export type BindHarness = {
 };
 
 /** A harness that keeps each session in a file of its own, which the helper names below the session. */
-type FileHarness = {
-  agent: Extract<Binding, { kind: "bound" }>["agent"];
+export type FileHarness = {
+  agent: string;
   /** The helper's command that tells the session of a process of the harness. */
-  command: "bind" | "pi-session";
+  command: string;
   /** Whether a file's name, without its folder, is the one of the session's transcript. */
   names(sessionId: string, file: string): boolean;
   /** What a person reads when the helper cannot tell the session. */
@@ -78,38 +68,19 @@ type FileHarness = {
   tellsNoneBeforeAMessage: boolean;
 };
 
-const boundByFile = (harness: FileHarness, refuses: BindHarness["refuses"]): BindHarness => ({
+/**
+ * How the terminals of a harness that keeps a file per session are bound.
+ *
+ * @param {FileHarness} harness - The helper's command, the names of the files and the words for a person.
+ * @param {BindHarness["refuses"]} [refuses] - Why a terminal is not asked about; by default none is refused, as Herdr
+ *   named the program.
+ * @returns {BindHarness} What a `TerminalBinder` binds them by.
+ */
+export const boundByFile = (harness: FileHarness, refuses: BindHarness["refuses"] = () => undefined): BindHarness => ({
   refuses,
   asks: (_terminal, pid) => [harness.command, String(pid)],
   answer: (stdout, system) => answerOf(stdout, { harness, system }),
 });
-
-const CLAUDE_CODE_FILES: FileHarness = {
-  agent: "claude-code",
-  command: "bind",
-  names: (sessionId, file) => file === `${sessionId}.jsonl`,
-  cantTell: "the helper could not tell which session the terminal is in",
-  tellsNoneBeforeAMessage: false,
-};
-
-/** Claude Code's terminals, told from its own session files. */
-export const CLAUDE_CODE_BIND: BindHarness = boundByFile(CLAUDE_CODE_FILES, ({ foreground }) =>
-  isClaudeCode(foreground) ? undefined : "the terminal's foreground program is not Claude Code",
-);
-
-const PI_FILES: FileHarness = {
-  agent: "pi",
-  command: "pi-session",
-  names: (sessionId, file) => piSessionIdOf(file) === sessionId,
-  cantTell: "Pi 1.7 or newer tells Herdr its conversation once the first message is sent, and none was told yet",
-  tellsNoneBeforeAMessage: true,
-};
-
-/**
- * Pi's terminals, told from what Pi reports to herdr-core. Pi reports a conversation once its first message is written,
- * from version 1.7 on. The foreground is not checked: Herdr named the program Pi, and the record is the process's own.
- */
-export const PI_BIND: BindHarness = boundByFile(PI_FILES, () => undefined);
 
 const isWholePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid <= WINDOWS_PID_MAX;
 

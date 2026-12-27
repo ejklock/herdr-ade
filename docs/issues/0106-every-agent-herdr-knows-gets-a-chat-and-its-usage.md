@@ -21,7 +21,7 @@ The Herdr app names 23 agents in its program table. Claude Code, Pi and OpenCode
 
 - 2026-12-27 (owner: "Vamos trazer suporte a todos") all of them, on the agent kit of [issue 0105](0105-every-agent-adapter-is-built-from-one-kit-of-shared-parts.md).
 - 2026-12-27 (owner) Codex is the first, before what the chat on OpenCode still lacks.
-- 2026-12-27 (session, for the order of the slices below) after Codex, the agents that share a format or a store go together, those that keep a documented one before those that keep a closed one.
+- 2026-12-27 (owner: "Foque nos mais comerciais e famosos") the best-known commercial agents come first: Codex, Gemini, Copilot, Cursor, Antigravity, Grok. Not taken: the order by format, which put the agents of Pi's format second.
 
 ### Acceptance
 
@@ -31,10 +31,12 @@ The Herdr app names 23 agents in its program table. Claude Code, Pi and OpenCode
 
 ### Plan
 
-One slice per agent or per family, each its own pull request, written in full when it starts.
+One slice per agent or per family, each its own pull request, written in full when it starts. An agent whose format is closed starts with a session the real agent wrote.
 
-- H1: Codex, its usage and its plan limits | files: src/agents/codex/, src/plugins/agents/ | after: issue 0105
-- H2: the family of Pi's format: PiG, oh-my-pi and Prime, then Command Code | files: src/agents/pi/, src/plugins/agents/ | after: H1
-- H3: the databases: goose, Crush and Hermes, beside Antigravity (issue 0064) | files: src/agents/, src/plugins/agents/helper/ | after: H1
-- H4: Kimi and Gemini | files: src/agents/ | after: H1
-- H5: the closed ones, each after a session written by the real agent was read: Copilot, Cursor, Grok, Qoder, Kiro, Amp, Mastra Code, Muse, DeepSeek Harness | files: src/agents/ | after: H1
+- H1: Codex, its usage and its plan limits | files: src/agents/codex/, src/plugins/agents/ | after: issue 0105 K1, K3
+- H2: Gemini | files: src/agents/gemini/, src/plugins/agents/ | after: H1
+- H3: Copilot, after a session it wrote was read | files: src/agents/ | after: H1
+- H4: Cursor, after a session it wrote was read | files: src/agents/, src/plugins/agents/helper/ | after: H1
+- H5: Antigravity, as issue 0064 has it | files: src/agents/antigravity/ | after: H1
+- H6: Grok, after a session it wrote was read | files: src/agents/ | after: H1
+- H7: the others: PiG, oh-my-pi, Prime and Command Code (Pi's format); goose, Crush and Hermes (databases); Kimi; Amp, Kiro, Qoder, Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1
