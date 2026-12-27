@@ -10,7 +10,7 @@
 //! - `codex-sessions ROOT FOLDER COUNT`: the Codex sessions of a folder, newest first (see `codex_sessions`);
 //! - `gemini-session PID`: the conversation and file of a Gemini process, or "can't tell" (see `gemini_session`);
 //! - `gemini-sessions ROOT FOLDER COUNT`: the Gemini conversations of a folder, newest first (see `gemini_sessions`);
-//! - `copilot-session PID`: the session id and file of a Copilot process, or "can't tell" (see `copilot_session`);
+//! - `copilot-session PID [TITLE]`: the session id and file of a Copilot process, or "can't tell" (see `copilot_session`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
@@ -166,10 +166,12 @@ fn gemini_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), 
 }
 
 fn copilot_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    let [pid] = rest else {
-        return Err(Failure::refused("usage: copilot-session PID"));
+    let (pid, title) = match rest {
+        [pid] => (pid, ""),
+        [pid, title] => (pid, title.as_str()),
+        _ => return Err(Failure::refused("usage: copilot-session PID [TITLE]")),
     };
-    copilot_session::run(pid, out)
+    copilot_session::run(pid, title, out)
 }
 
 fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {

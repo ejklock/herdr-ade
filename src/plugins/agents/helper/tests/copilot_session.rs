@@ -6,15 +6,16 @@
 //! | told to the core        | a record that resumes one of three sessions held, flags after    | that one and its file          |
 //! | told, no message        | a record of a session with no `events.jsonl`                     | "no transcript yet" and the id |
 //! | told something else     | another program, another flag first, an id that is no UUID       | "can't tell"                   |
-//! | a new screen            | nothing told; one written session held, two empty ones           | the empty one locked last      |
+//! | a new screen            | nothing told, the bare title; one written session held, two empty | the empty one locked last     |
+//! | a name in the title     | nothing told; three sessions held, two of them of one name       | the one of it; else "can't tell" |
 //! | one session held        | nothing told; the session written, or not                        | its file; "no transcript yet"  |
-//! | several, all written    | nothing told                                                     | "can't tell"                   |
+//! | several, all written    | nothing told, no title                                           | "can't tell"                   |
 //! | not this process's      | a lock of another pid; one older than the process                | "can't tell"                   |
 //! | started by npm's `node` | the record, then the lock, of a process the one asked started    | its session                    |
 //! | a home of its own       | `COPILOT_HOME`, and one that is empty                            | read there; `~/.copilot`       |
 //! | not a file              | a symlink or a folder named `events.jsonl`                       | "can't tell"                   |
 //! | read back               | the file answered, given to `follow`                             | its line                       |
-//! | refused                 | 0, a word, none, two                                             | exit 2, nothing printed        |
+//! | refused                 | 0, a word, none, three                                           | exit 2, nothing printed        |
 #![cfg(unix)]
 
 use std::fs;
@@ -85,8 +86,18 @@ impl Scratch {
         Copilot { own: said.trim().parse().expect("it told a number"), child }
     }
 
+    /// Names a session as Copilot does, in the form YAML gives the name.
+    fn named(&self, id: &str, name: &str) {
+        let about = format!("id: {id}\nclient_name: github/cli\nname: {name}\nuser_named: false\n");
+        write(&self.sessions().join(id).join("workspace.yaml"), &about);
+    }
+
     fn asked(&self, copilot: &Copilot) -> String {
-        let (code, out) = run(&["copilot-session", &copilot.child.id().to_string()], &[("HOME", &self.0.to_string_lossy())]);
+        self.titled(copilot, "")
+    }
+
+    fn titled(&self, copilot: &Copilot, title: &str) -> String {
+        let (code, out) = run(&["copilot-session", &copilot.child.id().to_string(), title], &[("HOME", &self.0.to_string_lossy())]);
         assert_eq!(code, 0);
         out
     }
@@ -179,7 +190,23 @@ fn a_new_screen_is_the_empty_session_locked_last() {
     scratch.locked(SECOND, copilot.own, Duration::from_millis(500));
     scratch.locked(THIRD, copilot.own, Duration::from_millis(900));
     scratch.locked(FIRST, copilot.own, NOW);
-    assert_eq!(scratch.asked(&copilot), no_transcript_yet(SECOND));
+    assert_eq!(scratch.titled(&copilot, "GitHub Copilot"), no_transcript_yet(SECOND));
+}
+
+#[test]
+fn a_name_in_the_title_is_the_session_held_that_has_it() {
+    let scratch = Scratch::new();
+    let copilot = scratch.copilot(COPILOT, &[]);
+    let file = scratch.written(FIRST);
+    scratch.written(SECOND);
+    for (id, name) in [(FIRST, "|-\n  Fix it\n  now - please"), (SECOND, "Search it"), (THIRD, "'Search it'")] {
+        scratch.locked(id, copilot.own, NOW);
+        scratch.named(id, name);
+    }
+    assert_eq!(scratch.titled(&copilot, "Fix it now - please - GitHub Copilot"), answer(FIRST, &file));
+    for title in ["Search it - GitHub Copilot", "Fix it - GitHub Copilot", "Fix it now - please", ""] {
+        assert_eq!(scratch.titled(&copilot, title), CANT_TELL, "{title}");
+    }
 }
 
 #[test]
@@ -261,7 +288,7 @@ fn follow_reads_the_file_the_answer_names() {
 
 #[test]
 fn what_is_not_a_pid_is_refused() {
-    for args in [&["copilot-session"][..], &["copilot-session", "0"], &["copilot-session", "me"], &["copilot-session", "4242", "/root"]] {
+    for args in [&["copilot-session"][..], &["copilot-session", "0"], &["copilot-session", "me"], &["copilot-session", "4242", "a", "b"]] {
         assert_eq!(run(args, &[]), (2, String::new()), "{args:?}");
     }
 }

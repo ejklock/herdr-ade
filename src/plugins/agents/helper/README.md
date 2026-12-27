@@ -21,7 +21,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `codex-sessions ROOT FOLDER COUNT` | The Codex sessions of a folder, the one changed last first, for a person to choose from. |
 | `gemini-session PID` | The id and file of the conversation a Gemini CLI process is in, from what Gemini writes in the folder's own, or `can't tell` with what there is to choose from. |
 | `gemini-sessions ROOT FOLDER COUNT` | The Gemini conversations of a folder, the one changed last first, for a person to choose from. |
-| `copilot-session PID` | The session id and file of a Copilot CLI process, from what it told herdr-core or the sessions it holds, or `no transcript yet <session id>`, or `can't tell`. |
+| `copilot-session PID [TITLE]` | The session id and file of a Copilot CLI process, from what it told herdr-core, or the sessions it holds and the title of its terminal, or `no transcript yet <session id>`, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -185,8 +185,10 @@ case), from the first of two facts that tells it:
 
 1. What Copilot told herdr-core, read as `pi-session` reads Pi's: `copilot --resume=<id> [flags]`. Copilot 1.0.129 tells it
    with the first message, on `/resume` and on a start with `--resume`, and takes it back on `/new` and `/clear`.
-2. The sessions the process holds, by `<home>/session-state/<id>/inuse.<pid>.lock`: the only one, else the one with no message
-   and the newest lock. A lock older than the process is of another one that had its number.
+   A program has no way to tell a core that runs as root.
+2. The sessions the process holds, by `<home>/session-state/<id>/inuse.<pid>.lock`: the only one, else the one the title
+   names. `<name> - GitHub Copilot` is the one session of that `name` in its `workspace.yaml`; the bare `GitHub Copilot` is
+   the one with no message and the newest lock. A lock older than the process is of another one that had its number.
 
 `<home>` is `COPILOT_HOME` of the process, else its `~/.copilot`; the file is `<home>/session-state/<id>/events.jsonl`, made
 with the first message. For a Copilot that npm installed, the process asked about is the `node` that started it, so the
