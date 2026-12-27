@@ -1558,9 +1558,10 @@ if [ "$SPINNING" -lt 5 ]; then
   exit 1
 fi
 echo "tab: a spinner turns while the agent works, shown as a chat ($SPINNING pixels of the tabs changed)"
-timeout 90 python3 /agents/atspi.py press "Stop" 60
+PRESSED=0
+timeout 90 python3 /agents/atspi.py press "Stop" 60 || PRESSED=$?
 if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Request interrupted by user' "$SECOND"; then
-  echo "the transcript holds no interrupt after Stop was pressed" >&2
+  echo "the transcript holds no interrupt after Stop was pressed (the press ended with $PRESSED, the card is $(card_button "Stop" 1 && echo "still at Stop" || echo "past Stop"))" >&2
   exit 1
 fi
 echo "transcript: the interrupt is recorded"
