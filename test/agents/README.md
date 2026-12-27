@@ -23,11 +23,12 @@ sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal 
 sh test/agents/run.sh editor     # no agent: the editor mods installed with bin/install into a scratch app home; a typed change saved with cmd-s and with the Save button, a file on another machine read-only until Edit, the changes list and a commit from its box, the file tree with a new file, the search; editor/
 sh test/agents/run.sh chat-remote  # Claude Code's pane turned into its chat and back, idle and while a turn runs, on this computer and on a second core in a workspace of that core, and the mods reinstalled while a toggle runs: its Unplaced row, its agent card (by the sidebar's rule and drawn), the chat toggle's log and how long each toggle took; chat-remote/
 sh test/agents/run.sh pi-chat    # Pi 1.11.0 on a second core that runs as a user that is not root: its pane offers the chat, the chat opens on a Pi with no message yet, sends the first one, follows the file Pi writes and the next one after /new, shows Pi's usage and gives the pane back; pi-chat/
+sh test/agents/run.sh opencode-chat  # OpenCode 2.4.4: its pane offers the chat, the chat opens on the start screen, sends the first message, follows the session the terminal's title names and the next one after /new, follows neither of two sessions of one title, and gives the pane back; opencode-chat/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `opencode-chat/` for the `opencode-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -76,7 +77,8 @@ Checks: 12 passed, 1 failed, 3 skipped
   the editor's Search view runs, comes from the same apt snapshot, in a layer of its own at the end.
   A later layer adds Pi 1.11.0 with its own Node 22.24.0 under `/opt/pi` (`/opt/pi/bin/pi`), which tells its terminal
   the conversation it is in, and the user `tester` its core runs as in `pi-chat`: a core that runs as root gives a
-  program no way to tell.
+  program no way to tell. Another adds OpenCode 2.4.4 from its GitHub release, checked by sha256, under `/opt/opencode2`:
+  npm has OpenCode 1.x only, which keeps its sessions otherwise.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
   snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
   fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring

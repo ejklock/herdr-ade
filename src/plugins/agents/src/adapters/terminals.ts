@@ -35,7 +35,7 @@ export type TerminalHost = {
 
 /** The readings of the app's terminals, each of the lists as they are when it is called. */
 export type TerminalReads = {
-  /** Each terminal's address, finished turns, status word, program and labels, parked ones included. */
+  /** Each terminal's address, finished turns, status word, program, labels and title, parked ones included. */
   readonly rows: () => TerminalRow[];
   /** The lists a terminal's status is read from, each read from the app when it is first asked for: at most once a call. */
   readonly statusLists: () => StatusLists;
@@ -98,6 +98,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
       status: row["status"],
       program: row["program"],
       labels: row["labels"],
+      title: row["title"],
     }));
   // An agent's own report answers for its terminal, which leaves the panes and the terminals, the longer lists, unread.
   const statusLists = (): StatusLists => {

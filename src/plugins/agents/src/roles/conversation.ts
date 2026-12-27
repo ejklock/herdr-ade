@@ -32,6 +32,7 @@ import { BY_TERMINAL_KEY } from "@herdr-ade/agent-port";
 import { LogWriter, TERMINAL_PLACES_SHARED } from "@herdr-ade/kernel";
 import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-program";
 import { createHelperRunners, type FoundHere } from "#helper/runner.ts";
+import { isBoundByTitle } from "#adapters/chat-programs.ts";
 import { adapterChooser } from "#adapters/registry.ts";
 import { folderTeller } from "#adapters/chat-folders.ts";
 import { SystemClipboard } from "#adapters/clipboard.ts";
@@ -357,6 +358,7 @@ export default class ChatView extends View {
           rows: reads.rows,
           local: () => localHere,
           recheckDue: () => link.session.recheckDue(),
+          boundByTitle: isBoundByTitle,
         }),
         app: reads.appSeen,
         local: listedHere,

@@ -150,6 +150,13 @@ describe("what the terminal's reading asks the session to look at", () => {
     assert.deepEqual(commands, [[observe({ shown: shown({ turn: 4 }) })]]);
   });
 
+  it("asks once when the title a terminal is bound by changes", () => {
+    const first = run([{ type: "seen", seen: seen({ shown: shown({ title: "OC | One" }) }) }]).model;
+    const other = shown({ title: "OC | Two" });
+    const { commands } = run([{ type: "seen", seen: seen({ shown: other }) }], first);
+    assert.deepEqual(commands, [[observe({ shown: other })]]);
+  });
+
   it("asks once when a terminal closes", () => {
     const first = run([{ type: "seen", seen: seen({ open: ["t1", "t2"] }) }]).model;
     const { commands } = run([{ type: "seen", seen: seen({ open: ["t1"] }) }], first);

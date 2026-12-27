@@ -49,6 +49,15 @@ describe("the terminal the chat shows", () => {
     assert.equal(shownTerminalOf(input({ terminal: undefined })), undefined);
   });
 
+  it("carries the title only of a program whose session is told from it", () => {
+    const titled = { terminals: [row("t7", { title: "OC | Fix it" })] };
+    const byTitle = { ...titled, boundByTitle: (key: string) => key === CLAUDE.key };
+    assert.equal(shownTerminalOf(input(byTitle))?.title, "OC | Fix it");
+    assert.equal(shownTerminalOf(input({ ...byTitle, boundByTitle: () => false }))?.title, undefined);
+    assert.equal(shownTerminalOf(input(titled))?.title, undefined);
+    assert.equal(shownTerminalOf(input({ ...byTitle, terminals: [row("t7", { title: 3 })] }))?.title, undefined);
+  });
+
   it("counts no finished turn when the app's list carries none", () => {
     assert.equal(shownTerminalOf(input({ terminals: [{ address: "t7", program: CLAUDE }] }))?.turn, 0);
   });

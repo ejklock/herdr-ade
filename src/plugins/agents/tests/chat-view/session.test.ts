@@ -183,7 +183,7 @@ type Harness = {
   /** What the session told of where each terminal's agent works, in order. */
   worksIn: [terminal: string, folder: string][];
   /** What `hc get` answers for each terminal; a function is called on each ask. */
-  hcAnswer: { turn: number; fail: boolean; foreground: unknown };
+  hcAnswer: { turn: number; fail: boolean; foreground: unknown; title?: string };
   /** What the binder answers for each session; the next call's answer. */
   binding: { answer: Binding | (() => Promise<Binding>) };
   /** Followers the adapter makes are told to start with these answers. */
@@ -269,7 +269,7 @@ function harness(subAgents?: SubAgentSource): Harness {
       if (hcAnswer.fail) return { code: 1, stdout: "", stderr: "no such terminal" };
       return {
         code: 0,
-        stdout: JSON.stringify({ address: args[1], turn: hcAnswer.turn, foreground: hcAnswer.foreground }),
+        stdout: JSON.stringify({ address: args[1], ...hcAnswer }),
         stderr: "",
       };
     },
@@ -1817,5 +1817,85 @@ describe("the time a conversation state says the helper was asked for its sessio
     h.session.observe(observation());
     await settle();
     assert.deepEqual([helper.asks, askedAtOf(h.session)], [2, 31_000]);
+  });
+});
+
+describe("a terminal whose session is told from its title", () => {
+  const untold = (reason: string, mayBeEmpty?: true): Binding =>
+    mayBeEmpty === true ? { kind: "cant-tell", reason, mayBeEmpty } : { kind: "cant-tell", reason };
+
+  /** What the chat sees once the terminal's title is this one and the binder answers so. */
+  async function retitled(h: Harness, title: string, answer: Binding): Promise<void> {
+    h.hcAnswer.title = title;
+    h.binding.answer = answer;
+    h.session.observe(observation({ title }));
+    await settle();
+  }
+
+  it("is bound with the title hc says, and again as soon as the title changes", async () => {
+    const h = harness();
+    await retitled(h, "OC | One", bound(SESSION_A));
+    h.session.observe(observation({ title: "OC | One" }));
+    await settle();
+    await retitled(h, "OC | Two", bound(SESSION_B));
+    assert.deepEqual(
+      h.bindCalls.map(({ title }) => title),
+      ["OC | One", "OC | Two"],
+    );
+    assert.deepEqual(
+      h.followers.map(({ transcript, closed }) => [transcript, closed]),
+      [
+        [transcriptOf(SESSION_A), true],
+        [transcriptOf(SESSION_B), false],
+      ],
+    );
+  });
+
+  it("keeps its conversation when the session is given another name", async () => {
+    const h = harness();
+    await retitled(h, "OC | One", bound(SESSION_A));
+    await retitled(h, "OC | Renamed", bound(SESSION_A));
+    assert.deepEqual([h.followers.length, turnsOf(h.session)], [1, ["first"]]);
+  });
+
+  it("shows an empty conversation when the agent goes back to its start screen", async () => {
+    const h = harness();
+    await retitled(h, "OC | One", bound(SESSION_A));
+    await retitled(h, "OpenCode", untold("not named yet", true));
+    assert.deepEqual([kindOf(h.session), turnsOf(h.session), h.followers[0]?.closed], ["conversation", [], true]);
+    await retitled(h, "OC | Two", bound(SESSION_B));
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+  });
+
+  it("shows no conversation when the new title does not tell which one it is", async () => {
+    const h = harness();
+    await retitled(h, "OpenCode", untold("not named yet", true));
+    await retitled(h, "OC | Twice", untold("more than one has it"));
+    assert.equal(kindOf(h.session), "cant-tell");
+    await retitled(h, "OC | One", bound(SESSION_A));
+    await retitled(h, "OC | Twice", untold("more than one has it"));
+    assert.deepEqual([kindOf(h.session), h.followers[0]?.closed], ["cant-tell", true]);
+  });
+
+  it("keeps its conversation when another session comes to have the same title", async () => {
+    const h = harness();
+    await retitled(h, "OC | One", bound(SESSION_A));
+    h.binding.answer = untold("more than one has it");
+    await h.clock.advance(30_000);
+    h.session.observe(observation({ title: "OC | One" }));
+    await settle();
+    assert.deepEqual([h.bindCalls.length, turnsOf(h.session)], [2, ["first"]]);
+  });
+
+  it("leaves a conversation as it is when hc names another title for a program not told by it", async () => {
+    const h = harness();
+    h.hcAnswer.title = "one";
+    h.session.observe(observation());
+    await settle();
+    h.hcAnswer.title = "two";
+    h.binding.answer = untold("no answer");
+    h.session.observe(observation({ turn: 2 }));
+    await settle();
+    assert.deepEqual(turnsOf(h.session), ["first"]);
   });
 });

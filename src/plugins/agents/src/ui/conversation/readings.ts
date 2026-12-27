@@ -22,6 +22,8 @@ export type ReadingParts = {
   readonly local: () => ReadonlySet<string> | undefined;
   /** The key of the session's due period; undefined while no recheck is due. */
   readonly recheckDue: () => number | undefined;
+  /** Whether the session of the program of a key is told from its terminal's title. */
+  readonly boundByTitle?: (programKey: string) => boolean;
 };
 
 /** The readings a draw takes with the model it is about to show. */
@@ -66,7 +68,9 @@ export function drawReadings(parts: ReadingParts): DrawReadings {
     seen: ({ terminal, laidOut }) => {
       const terminals = parts.rows();
       return {
-        shown: laidOut ? shownTerminalOf({ terminal, terminals, local: parts.local() }) : undefined,
+        shown: laidOut
+          ? shownTerminalOf({ terminal, terminals, local: parts.local(), boundByTitle: parts.boundByTitle })
+          : undefined,
         open: terminals.map((row) => row.address),
         recheck: parts.recheckDue(),
       };

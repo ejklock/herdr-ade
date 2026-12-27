@@ -10,6 +10,8 @@ export type ShownInput = {
   terminals: readonly TerminalRow[];
   /** The machines that run on this computer; undefined until the list has been read. */
   local: ReadonlySet<string> | undefined;
+  /** Whether the session of the program of a key is told from its terminal's title; none is when absent. */
+  boundByTitle?: ((programKey: string) => boolean) | undefined;
 };
 
 /**
@@ -25,24 +27,27 @@ const machineOf = (address: string): string | null => {
 
 /**
  * The terminal the chat pane was opened for, whichever pane has the focus, with where its helper runs, the program
- * Herdr detects in it and the turns it finished.
+ * Herdr detects in it, the turns it finished and, for a program whose session is told from it, the title.
  *
- * @param {ShownInput} input - The terminal the props name, the app's terminals and the machines that run here.
+ * @param {ShownInput} input - The terminal the props name, the app's terminals, the machines that run here and which
+ *   programs are bound by their title.
  * @returns {ShownTerminal | undefined} The terminal; undefined when the props name none or the app no longer lists it,
  *   and, for a terminal on another machine, until the list of machines that run on this computer is known.
  */
-export function shownTerminalOf({ terminal, terminals, local }: ShownInput): ShownTerminal | undefined {
+export function shownTerminalOf({ terminal, terminals, local, boundByTitle }: ShownInput): ShownTerminal | undefined {
   if (terminal === undefined) return undefined;
   const row = terminals.find((candidate) => candidate.address === terminal);
   if (row === undefined) return undefined;
   const on = machineOf(terminal);
   if (on !== null && local === undefined) return undefined;
   const machine = machineToReach(on, local ?? new Set());
+  const programKey = programOf(row)?.key ?? "";
   return {
     terminal,
     machine,
     local: machine === null,
-    programKey: programOf(row)?.key ?? "",
+    programKey,
     turn: typeof row.turn === "number" ? row.turn : 0,
+    ...(typeof row.title === "string" && boundByTitle?.(programKey) === true ? { title: row.title } : {}),
   };
 }

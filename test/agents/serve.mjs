@@ -1,7 +1,7 @@
 // Starts mock-llm-server for one agent on the canned replies of a replies file, through the server's documented rule
 // API. Its JSON script can only match the last user message, and Claude Code ends each request with a system message,
 // so the rule here looks at the whole conversation instead.
-// usage: node serve.mjs <claude|pi|opencode> <port> <replies.json>
+// usage: node serve.mjs <claude|pi|opencode|opencode2> <port> <replies.json>
 import { readFileSync } from "node:fs";
 import { startMockLLM } from "mock-llm-server";
 
@@ -19,6 +19,16 @@ const asksForTheTool = (req) =>
 // final text.
 const mock = await startMockLLM({ port: Number(port), fallback: replies.final });
 mock.on(asksForTheTool, { toolCalls: [toolCall] });
+
+// An agent with titles names its sessions by a request that offers no tools: each gets the next title, and the last one
+// goes on for the rest.
+const titles = [...(replies.titles?.[agent] ?? [])];
+if (titles.length > 0) {
+  mock.on(
+    (req) => req.tools.length === 0,
+    () => (titles.length > 1 ? titles.shift() : titles[0]),
+  );
+}
 
 // A request whose last user message holds the held prompt gets a tool call that runs far longer than the harness waits, so
 // the turn stays open until the harness stops it (an agent stopped before it answered at all takes the message back

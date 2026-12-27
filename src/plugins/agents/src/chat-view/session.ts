@@ -28,7 +28,7 @@ export type SessionAdapter = {
   bind(terminal: BindableTerminal): Promise<Binding>;
   /** Drops what is kept of a terminal: one that closed, or one whose kept binding a send that did not land doubts. */
   forget(terminal: string): void;
-  follow(target: HelperTarget, transcript: string): TranscriptFollower;
+  follow(target: HelperTarget, transcript: string, sessionId: string): TranscriptFollower;
   /** The agent's commands, asked of the agent on its machine in its folder; never rejects. */
   commands(target: CommandsTarget): Promise<CommandsAnswer>;
   /** Where the agent keeps its sub-agents' transcripts and how to read them; absent for an agent the chat shows none of. */
@@ -50,13 +50,18 @@ export type SessionDeps = {
   changed(): void;
 };
 
-/** The terminal the chat shows: where its helper runs, the program Herdr detects in it and how many turns it has finished. */
+/**
+ * The terminal the chat shows: where its helper runs, the program Herdr detects in it and how many turns it has finished.
+ * `title` is there only for a program whose session is told from the title it gives its terminal, so that no other
+ * program's title, which can change many times a second, makes the session look again.
+ */
 export type ShownTerminal = {
   terminal: string;
   machine: string | null;
   local: boolean;
   programKey: string;
   turn: number;
+  title?: string;
 };
 
 /** What a frame sees: the terminal shown, if any, and the addresses of every terminal that exists. */
@@ -158,6 +163,19 @@ function placeOf(shown: ShownTerminal, described: { foreground: Foreground } | u
   return { kind: "at", on: shown.local ? null : shown.machine, folder, foreground: described.foreground };
 }
 
+/** What the binder is asked about: the shown terminal with what `hc get` last said about it. */
+const bindableOf = (
+  { terminal, machine, local }: ShownTerminal,
+  { foreground, turn, title }: Pick<BindableTerminal, "foreground" | "turn" | "title">,
+): BindableTerminal => ({
+  terminal,
+  machine,
+  local,
+  foreground,
+  turn,
+  ...(title === undefined ? {} : { title }),
+});
+
 /** What one call of the follower came to, in one shape: the lines (`reset` for the first read and a reset), idle, or a stop. */
 type Heard = NextAnswer;
 
@@ -167,7 +185,7 @@ const heardOpen = (answer: OpenAnswer): Heard =>
 /**
  * The conversation of one terminal at a time: `observe` it after a draw whenever what the chat sees changed, and draw `state()`.
  *
- * The session asks `hc get` for the terminal when it is first shown, when its turn changes, and at its next `observe` once 30 s have passed on one turn, however often
+ * The session asks `hc get` for the terminal when it is first shown, when its turn or its title changes, and at its next `observe` once 30 s have passed on one turn, however often
  * `observe` is called, binds it, opens one follower on the transcript the binding names and feeds the follower's
  * answers to the conversation. Everything it starts ends when the chat hides, another terminal is shown or the
  * terminal closes. `commands` and `files` tell the composer's menu what the agent offers, and `folder` tells the card
@@ -185,11 +203,14 @@ export class ChatSession {
   private shown: ShownTerminal | undefined;
   private adapter: SessionAdapter | undefined;
   private refreshedTurn: number | undefined;
+  private refreshedTitle: string | undefined;
   /** When the terminal was last asked about, by the session's clock. */
   private refreshedAt = 0;
   /** When the newest message the conversation does not show yet was sent; undefined while it shows every one. */
   private unseenSince: number | undefined;
-  private described: { foreground: Foreground; turn: number } | undefined;
+  private described: Omit<Extract<Described, { kind: "described" }>, "kind"> | undefined;
+  /** The title the terminal had when the binding that what is shown comes from was asked for. */
+  private toldTitle: string | undefined;
   private sessionId: string | undefined;
   /** The transcript the terminal's binding names, which tells the agent's config root. */
   private transcript: string | undefined;
@@ -219,7 +240,7 @@ export class ChatSession {
   /**
    * Tells the session which terminal the chat shows. Idempotent: the chat calls it after a draw, whenever what it sees changed.
    * A terminal that is not the one shown before, or whose program changed, replaces the earlier one and ends its
-   * follower; a Claude Code terminal whose turn differs from the last one asked about, that was last asked about 30 seconds ago or more, or that holds a message sent 3 seconds ago or more that the conversation does not show yet (once per send, past the kept binding), is asked about again at that call. It never
+   * follower; a terminal whose turn or title differs from the last one asked about, that was last asked about 30 seconds ago or more, or that holds a message sent 3 seconds ago or more that the conversation does not show yet (once per send, past the kept binding), is asked about again at that call. It never
    * calls `changed`, but it starts host calls, so it is never called while drawing.
    *
    * @param {Observation} observation - The terminal shown, if any, and the address of every terminal that exists.
@@ -242,13 +263,19 @@ export class ChatSession {
     }
     this.shown = next;
     const now = this.deps.clock.now();
-    if (this.adapter !== undefined && (this.refreshedTurn !== next.turn || this.due(now))) {
+    if (this.adapter !== undefined && (this.moved(next) || this.due(now))) {
       // The binder keeps a session for 20 s; a send that did not land asks the helper itself.
       if (this.unseenSendDue(now)) this.adapter.forget(next.terminal);
       this.refreshedTurn = next.turn;
+      this.refreshedTitle = next.title;
       this.refreshedAt = now;
       void this.refresh();
     }
+  }
+
+  /** Whether the shown terminal's turn or title is another one than when it was last asked about. */
+  private moved({ turn, title }: ShownTerminal): boolean {
+    return this.refreshedTurn !== turn || this.refreshedTitle !== title;
   }
 
   /**
@@ -365,7 +392,7 @@ export class ChatSession {
       const answer = await this.describe(shown);
       if (answer.kind === "failed")
         return { kind: "unknown", reason: `hc get ${shown.terminal} failed: ${answer.reason}` };
-      described = { foreground: answer.foreground, turn: answer.turn };
+      described = answer;
     }
     const place = placeOf(shown, described);
     if (place.kind === "nowhere") return { kind: "unknown", reason: place.reason };
@@ -444,12 +471,20 @@ export class ChatSession {
   /** Drops everything of the shown terminal: its follower is closed and every ask still running is told it is stale. */
   private detach(): void {
     this.generation += 1;
-    this.follower?.close();
-    this.closeWatch();
+    this.unfollow();
     this.shown = undefined;
     this.adapter = undefined;
     this.refreshedTurn = undefined;
+    this.refreshedTitle = undefined;
     this.described = undefined;
+    this.toldTitle = undefined;
+    this.finding = false;
+  }
+
+  /** Drops what is shown of the conversation and ends its following; the terminal stays the one shown. */
+  private unfollow(): void {
+    this.follower?.close();
+    this.closeWatch();
     this.sessionId = undefined;
     this.transcript = undefined;
     this.follower = undefined;
@@ -463,7 +498,6 @@ export class ChatSession {
     this.earlier = "none";
     this.earlierFailures = 0;
     this.earlierNotBefore = 0;
-    this.finding = false;
   }
 
   /** Asks Herdr about the terminal and binds it. */
@@ -480,7 +514,7 @@ export class ChatSession {
       void this.askAgainLater(generation, refresh, () => this.refresh());
       return;
     }
-    this.described = { foreground: answer.foreground, turn: answer.turn };
+    this.described = answer;
     const folder = this.folder();
     if (folder !== undefined) this.deps.worksIn(shown.terminal, folder);
     await this.bind(generation, refresh);
@@ -491,14 +525,9 @@ export class ChatSession {
     const { shown, adapter, described } = this;
     if (shown === undefined || adapter === undefined || described === undefined) return;
     this.asked.set(shown.terminal, adapter);
-    const binding = await this.binding(adapter, {
-      terminal: shown.terminal,
-      machine: shown.machine,
-      local: shown.local,
-      foreground: described.foreground,
-      turn: described.turn,
-    });
+    const binding = await this.binding(adapter, bindableOf(shown, described));
     if (generation !== this.generation || refresh !== this.refreshes) return;
+    this.retitle(shown, described, binding);
     if (binding.kind === "bound") {
       this.follow(adapter, shown, binding);
       return;
@@ -510,6 +539,16 @@ export class ChatSession {
       if (this.unseenSince !== undefined) adapter.forget(shown.terminal);
       return this.bind(generation, refresh);
     });
+  }
+
+  /**
+   * Holds the title a binding was told from, for a program bound by its title. Another title is another conversation, or none, so what the one before
+   * showed is dropped when the binding does not say which one it is.
+   */
+  private retitle(shown: ShownTerminal, described: { title?: string }, binding: Binding): void {
+    const title = shown.title === undefined ? undefined : described.title;
+    if (binding.kind !== "bound" && title !== this.toldTitle) this.unfollow();
+    this.toldTitle = title;
   }
 
   /**
@@ -578,7 +617,7 @@ export class ChatSession {
     this.follower?.close();
     this.closeWatch();
     const target = { terminal: shown.terminal, machine: shown.machine, local: shown.local };
-    const follower = adapter.follow(target, binding.transcript);
+    const follower = adapter.follow(target, binding.transcript, binding.sessionId);
     if (adapter.subAgents !== undefined) {
       this.watch = new SubAgentWatch({
         source: adapter.subAgents,
