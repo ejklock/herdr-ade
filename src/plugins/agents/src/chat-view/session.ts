@@ -84,6 +84,8 @@ export type SessionState =
       epoch: number;
       earlier: EarlierState;
       notice: string | undefined;
+      /** What to say under "no messages yet" while the agent told no conversation; absent when it is known to have none. */
+      emptyHint?: string;
       /** The permission mode to show on the status line; undefined while the agent has said none and in its ordinary mode. */
       permissionLabel: string | undefined;
       /** What the agent expects in front of a message to run it as a shell command. */
@@ -108,6 +110,9 @@ const FAILURE_SHOWN_AFTER_MS = 3_000;
 /** How long a terminal the binder could not place waits before it is asked again. */
 const REBIND_AFTER_MS = 10_000;
 
+/** The same wait while a message was sent that no conversation shows yet: the agent may name its conversation any moment. */
+const REBIND_AFTER_A_SEND_MS = 2_000;
+
 /**
  * How long the shown terminal goes without being asked about on one turn. Herdr counts a turn only when one ends, and
  * the agent can move to another session within a turn (`/resume`, a fork, `/clear` while a background command keeps
@@ -123,6 +128,8 @@ const UNSEEN_SEND_AFTER_MS = 3_000;
 
 const CANT_TELL_HEADLINE = "Can't tell which conversation this is";
 const NO_CONVERSATION_HEADLINE = "No conversation to show";
+
+type ConversationState = Extract<SessionState, { kind: "conversation" }>;
 
 /** The text as a sentence: its first letter capital and a full stop at its end. */
 const sentence = (text: string): string => {
@@ -192,6 +199,8 @@ export class ChatSession {
   /** The time the binder asked for the reading that started the following of the session. */
   private askedAt: number | undefined;
   private loaded = false;
+  /** What is shown for an agent that has no conversation yet: one with no turns, until its first one is read. */
+  private empty: ConversationState | undefined;
   private problem: Extract<SessionState, { text: string }> | undefined;
   private notice: string | undefined;
   private earlier: EarlierState = "none";
@@ -419,6 +428,7 @@ export class ChatSession {
         ...(this.askedAt === undefined ? {} : { askedAt: this.askedAt }),
       };
     }
+    if (this.empty !== undefined) return this.empty;
     if (this.problem !== undefined) return this.problem;
     return this.finding ? { kind: "finding" } : { kind: "no-conversation" };
   }
@@ -447,6 +457,7 @@ export class ChatSession {
     this.source = undefined;
     this.askedAt = undefined;
     this.loaded = false;
+    this.empty = undefined;
     this.problem = undefined;
     this.notice = undefined;
     this.earlier = "none";
@@ -492,9 +503,43 @@ export class ChatSession {
       this.follow(adapter, shown, binding);
       return;
     }
-    if (this.loaded) return;
-    this.cantTell(binding.reason);
-    void this.askAgainLater(generation, refresh, () => this.bind(generation, refresh));
+    if (this.loaded && this.unseenSince === undefined) return;
+    this.showUnbound(adapter, shown, binding);
+    void this.askAgainLater(generation, refresh, () => {
+      // The binder answers from its memory for longer than the wait that follows a send.
+      if (this.unseenSince !== undefined) adapter.forget(shown.terminal);
+      return this.bind(generation, refresh);
+    });
+  }
+
+  /**
+   * Shows an agent that has no conversation yet as an empty one, so its first message can be written, or says why it
+   * cannot tell. A conversation on screen, read or empty, stays.
+   */
+  private showUnbound(
+    adapter: SessionAdapter,
+    shown: ShownTerminal,
+    { reason, sessionId, mayBeEmpty }: Extract<Binding, { kind: "cant-tell" }>,
+  ): void {
+    if (this.loaded || this.empty !== undefined) return;
+    if (sessionId === undefined && mayBeEmpty !== true) {
+      this.cantTell(reason);
+      return;
+    }
+    const conversation = adapter.newConversation();
+    this.epochs += 1;
+    this.empty = {
+      kind: "conversation",
+      source: { target: { terminal: shown.terminal, machine: shown.machine, local: shown.local }, transcript: "" },
+      turns: conversation.turns(),
+      epoch: this.epochs,
+      earlier: "beginning",
+      notice: undefined,
+      ...(sessionId === undefined ? { emptyHint: sentence(reason) } : {}),
+      permissionLabel: conversation.permissionLabel(),
+      shellPrefix: conversation.shellPrefix,
+    };
+    this.deps.changed();
   }
 
   private cantTell(reason: string): void {
@@ -508,7 +553,7 @@ export class ChatSession {
 
   /** Runs `again` after the wait, unless the shown terminal was dropped or asked about anew meanwhile. */
   private async askAgainLater(generation: number, refresh: number, again: () => Promise<void>): Promise<void> {
-    await this.deps.clock.sleep(REBIND_AFTER_MS);
+    await this.deps.clock.sleep(this.unseenSince === undefined ? REBIND_AFTER_MS : REBIND_AFTER_A_SEND_MS);
     if (generation === this.generation && refresh === this.refreshes) await again();
   }
 
@@ -650,6 +695,7 @@ export class ChatSession {
       conversation.append(lines);
     }
     this.loaded = true;
+    this.empty = undefined;
     this.finding = false;
     this.problem = undefined;
     this.notice = undefined;
@@ -688,7 +734,11 @@ export class ChatSession {
         message === undefined
           ? sentence(UNSUPPORTED_MESSAGE)
           : `Can't reach the conversation: ${message}. Trying again.`;
-    } else if (message === undefined) {
+      this.deps.changed();
+      return;
+    }
+    this.empty = undefined;
+    if (message === undefined) {
       this.problem = { kind: "unsupported", text: NO_CONVERSATION_HEADLINE, hint: UNSUPPORTED_MESSAGE };
     } else {
       this.problem = { kind: "failed", text: "The conversation could not be read", hint: `${message}. Trying again.` };
@@ -702,6 +752,7 @@ export class ChatSession {
     if (this.loaded) {
       this.notice = `Can't follow the conversation any more: ${reason}.`;
     } else {
+      this.empty = undefined;
       this.problem = { kind: "stopped", text: "The conversation can't be followed", hint: sentence(reason) };
     }
     this.deps.changed();

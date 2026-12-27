@@ -481,7 +481,9 @@ describe("binding a terminal to its Pi session", () => {
     let clock = 0;
     const { runners, asked } = fakeRunners(ran("can't tell\n"));
     const binder = new TerminalBinder(PI_BIND, runners, () => clock);
-    assert.match(cantTellBecause(await binder.bindTerminal(pi())), /first message/);
+    const none = await binder.bindTerminal(pi());
+    assert.match(cantTellBecause(none), /first message/);
+    assert.equal(none.kind === "cant-tell" && none.mayBeEmpty, true);
     clock = 5_000;
     await binder.bindTerminal(pi());
     assert.equal(asked.length, 2);

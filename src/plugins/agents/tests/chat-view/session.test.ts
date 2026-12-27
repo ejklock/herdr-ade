@@ -992,6 +992,107 @@ describe("what the chat says when there is no conversation to show", () => {
     assert.equal(h.followers[0]?.closed, false);
   });
 
+  describe("while the agent has no conversation yet", () => {
+    const PI_SAID_NONE: Binding = { kind: "cant-tell", reason: "none was told yet", mayBeEmpty: true };
+    const NO_TRANSCRIPT: Binding = { kind: "cant-tell", reason: "no transcript yet", sessionId: SESSION_A };
+    const waiting = async (h: Harness, answer: Binding = PI_SAID_NONE): Promise<void> => {
+      h.binding.answer = answer;
+      h.session.observe(observation());
+      await settle();
+    };
+
+    it("is a conversation with no turns, so a first message can be written, and follows nothing", async () => {
+      const h = harness();
+      await waiting(h);
+      const state = h.session.state();
+      assert.ok(state.kind === "conversation");
+      assert.deepEqual([state.turns, state.earlier, state.shellPrefix], [[], "beginning", "!"]);
+      assert.deepEqual([state.notice, state.emptyHint], [undefined, "None was told yet."]);
+      assert.equal(h.followers.length, 0);
+    });
+
+    it("gives no hint when the agent's session is known and only its transcript is missing", async () => {
+      const h = harness();
+      await waiting(h, NO_TRANSCRIPT);
+      const state = h.session.state();
+      assert.ok(state.kind === "conversation");
+      assert.equal(state.emptyHint, undefined);
+    });
+
+    it("stays the same conversation while later asks find none or fail", async () => {
+      const h = harness();
+      await waiting(h);
+      const first = sourceOf(h.session);
+      await h.clock.advance(10_000);
+      h.binding.answer = { kind: "cant-tell", reason: "the reader helper could not be run" };
+      await h.clock.advance(10_000);
+      assert.equal(h.bindCalls.length, 3);
+      assert.ok(first !== undefined && sourceOf(h.session) === first);
+    });
+
+    it("stays until the first conversation is read, then gives its place to it", async () => {
+      const h = harness();
+      await waiting(h);
+      h.binding.answer = bound(SESSION_A);
+      h.openWith.answer = { kind: "failed", message: "not there yet" };
+      await h.clock.advance(10_000);
+      assert.deepEqual([kindOf(h.session), turnsOf(h.session), h.followers.length], ["conversation", [], 1]);
+      await h.clock.advance(500);
+      h.followers[0]?.answerNext({ kind: "lines", lines: [lineAt("first")], reset: true });
+      await settle();
+      assert.deepEqual(turnsOf(h.session), ["first"]);
+      assert.equal(sourceOf(h.session)?.transcript, transcriptOf(SESSION_A));
+    });
+
+    it("gives its place to what is wrong when the first conversation cannot be read", async () => {
+      const h = harness();
+      await waiting(h);
+      h.binding.answer = bound(SESSION_A);
+      h.openWith.answer = { kind: "refused", reason: "not a transcript" };
+      await h.clock.advance(10_000);
+      assert.equal(kindOf(h.session), "stopped");
+    });
+
+    it("asks every 2 s, past the binder's memory, while a sent message waits to be shown", async () => {
+      const h = harness();
+      await waiting(h);
+      h.session.awaitSent([h.clock.now()]);
+      await h.clock.advance(3_000);
+      h.session.observe(observation());
+      await settle();
+      assert.deepEqual([h.bindCalls.length, h.forgotten.length], [2, 1]);
+      await h.clock.advance(1_999);
+      assert.equal(h.bindCalls.length, 2);
+      h.binding.answer = bound(SESSION_A);
+      await h.clock.advance(1);
+      assert.deepEqual([h.bindCalls.length, h.forgotten.length], [3, 2]);
+      assert.deepEqual(turnsOf(h.session), ["first"]);
+    });
+
+    it("starts over when another terminal is shown", async () => {
+      const h = harness();
+      await waiting(h);
+      h.binding.answer = () => new Promise(() => undefined);
+      h.session.observe(observation({ terminal: "t8" }));
+      assert.equal(kindOf(h.session), "finding");
+    });
+  });
+
+  it("asks every 2 s for the next conversation while a message sent after it was left waits to be shown", async () => {
+    const h = harness();
+    await following(h, { turn: 1 });
+    h.binding.answer = { kind: "cant-tell", reason: "none was told yet", mayBeEmpty: true };
+    h.session.awaitSent([h.clock.now()]);
+    await h.clock.advance(3_000);
+    h.session.observe(observation({ turn: 1 }));
+    await settle();
+    const asked = h.bindCalls.length;
+    h.binding.answer = bound(SESSION_B);
+    await h.clock.advance(2_000);
+    assert.equal(h.bindCalls.length, asked + 1);
+    assert.equal(sourceOf(h.session)?.transcript, transcriptOf(SESSION_B));
+  });
+
   it("says it cannot tell when hc get fails, and asks again after ten seconds", async () => {
     const h = harness();
     h.hcAnswer.fail = true;

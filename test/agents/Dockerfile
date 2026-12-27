@@ -76,4 +76,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends ripgrep \
 RUN apt-get update && apt-get install -y --no-install-recommends rsync netcat-openbsd \
  && rm -rf /var/lib/apt/lists/* \
  && test -x /usr/bin/rsync && test -x /usr/bin/nc
+
+# A Pi that tells its terminal which conversation it is in (1.7 or newer), beside the older one above, whose screens the
+# other checks read. It needs a newer Node than theirs, so it has one of its own; /opt/pi/bin/pi starts it.
+ARG PI_NODE_VERSION=22.24.0
+ARG PI_NODE_SHA256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+ARG PI_VERSION=1.11.0
+RUN mkdir -p /opt/pi/node /opt/pi/bin \
+ && curl -fsSL "https://nodejs.org/dist/v${PI_NODE_VERSION}/node-v${PI_NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node.tar.xz \
+ && echo "${PI_NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
+ && tar -xJf /tmp/node.tar.xz -C /opt/pi/node --strip-components=1 --exclude='*.md' --exclude=LICENSE \
+ && rm /tmp/node.tar.xz \
+ && PATH=/opt/pi/node/bin:$PATH npm i --prefix /opt/pi --save-exact "@earendil-works/pi-coding-agent@${PI_VERSION}" \
+ && printf '#!/bin/sh\nPATH=/opt/pi/node/bin:$PATH exec /opt/pi/node_modules/.bin/pi "$@"\n' > /opt/pi/bin/pi \
+ && chmod 755 /opt/pi/bin/pi && chmod -R a+rX /opt/pi \
+ && test "$(/opt/pi/bin/pi --version 2>&1)" = "${PI_VERSION}"
+# herdr-core gives a program no way to tell its conversation when it runs as root, so that Pi runs as this user.
+RUN useradd --create-home --shell /bin/bash tester
 COPY serve.mjs /opt/fake-server/serve.mjs

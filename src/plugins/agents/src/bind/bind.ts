@@ -11,14 +11,15 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
 
 /**
  * What the terminal's agent is in: its session and the file its conversation is written to; or why that is not known.
- * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it.
+ * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
+ * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
  * A bound session's `askedAt` is the time, by its binder's clock, the reading it comes from was asked for, which an
  * answer given again from memory keeps.
  */
 export type Binding =
   | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string; askedAt?: number }
   | OtherHarnessBinding
-  | { kind: "cant-tell"; reason: string; sessionId?: string };
+  | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true };
 
 /** The session of a harness other than Claude Code, which its own adapter binds; Claude Code's member stays its own. */
 export type OtherHarnessBinding = {
@@ -56,6 +57,8 @@ export type BindHarness = {
   names(sessionId: string, file: string): boolean;
   /** What a person reads when the helper cannot tell the session. */
   cantTell: string;
+  /** Whether the helper's "can't tell" is also its answer for a process that had no message yet. */
+  tellsNoneBeforeAMessage: boolean;
 };
 
 /** Claude Code's terminals, told from its own session files. */
@@ -66,6 +69,7 @@ export const CLAUDE_CODE_BIND: BindHarness = {
     isClaudeCode(foreground) ? undefined : "the terminal's foreground program is not Claude Code",
   names: (sessionId, file) => file === `${sessionId}.jsonl`,
   cantTell: "the helper could not tell which session the terminal is in",
+  tellsNoneBeforeAMessage: false,
 };
 
 /**
@@ -78,6 +82,7 @@ export const PI_BIND: BindHarness = {
   refuses: () => undefined,
   names: (sessionId, file) => piSessionIdOf(file) === sessionId,
   cantTell: "Pi 1.7 or newer tells Herdr its conversation once the first message is sent, and none was told yet",
+  tellsNoneBeforeAMessage: true,
 };
 
 const isWholePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid <= WINDOWS_PID_MAX;
@@ -151,7 +156,11 @@ const isTranscriptOf = (sessionId: string, path: string, { harness, system }: As
 function answerOf(stdout: string, of: AskedOf): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
   if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
-    return { binding: cantTell(of.harness.cantTell), keptForMs: CANT_TELL_KEPT_MS };
+    const { cantTell: reason, tellsNoneBeforeAMessage } = of.harness;
+    const binding: Binding = tellsNoneBeforeAMessage
+      ? { kind: "cant-tell", reason, mayBeEmpty: true }
+      : cantTell(reason);
+    return { binding, keptForMs: CANT_TELL_KEPT_MS };
   }
   const [first] = lines;
   if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true)
