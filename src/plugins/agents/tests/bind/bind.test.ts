@@ -4,6 +4,7 @@ import { CLAUDE_CODE_BIND } from "../../src/bind/claude-code.ts";
 import { CODEX_BIND } from "../../src/bind/codex.ts";
 import { COPILOT_BIND } from "../../src/bind/copilot.ts";
 import { GEMINI_BIND } from "../../src/bind/gemini.ts";
+import { GROK_BIND } from "../../src/bind/grok.ts";
 import { PI_BIND } from "../../src/bind/pi.ts";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
@@ -632,6 +633,50 @@ describe("binding a terminal to its Copilot session", () => {
     const binder = new TerminalBinder(COPILOT_BIND, runners);
     for (const title of ["Fix it - GitHub Copilot", "Fix it - GitHub Copilot", "GitHub Copilot"])
       await binder.bindTerminal(copilot(title));
+    assert.equal(asked.length, 2);
+  });
+});
+
+describe("binding a terminal to its Grok session", () => {
+  const GROK_FILE = `/home/me/.grok/sessions/%2Fwork/${SESSION}/updates.jsonl`;
+  const grok = (title: string): BindableTerminal => ({
+    ...claude(1304),
+    foreground: { pid: 1304, name: "grok", argv: ["grok"], cwd: "/work" },
+    title,
+  });
+  const told = (stdout: string) => GROK_BIND.answer(stdout, undefined).binding;
+
+  it("asks the helper of the foreground pid, and answers the session, its file and the size of its context", async () => {
+    const { runners, asked } = fakeRunners(ran(`${SESSION}\n${GROK_FILE}\nwindow 128000\n`));
+    const binding = await new TerminalBinder(GROK_BIND, runners).bindTerminal(grok("Fix it - grok"));
+    assert.deepEqual(binding, {
+      kind: "bound",
+      agent: "grok",
+      sessionId: SESSION,
+      transcript: GROK_FILE,
+      windowSize: 128_000,
+      askedAt: NOW,
+    });
+    assert.deepEqual(asked[0]?.args, ["grok-session", "1304"]);
+  });
+
+  it("has no size until Grok told it, and is not told by an answer of another shape", () => {
+    assert.deepEqual(told(`${SESSION}\n${GROK_FILE}\n`), {
+      kind: "bound",
+      agent: "grok",
+      sessionId: SESSION,
+      transcript: GROK_FILE,
+    });
+    for (const below of ["window 0", "window -1", "window 1e9", "window", "size 5", "window 5\nwindow 5"])
+      assert.match(cantTellBecause(told(`${SESSION}\n${GROK_FILE}\n${below}\n`)), /was not a session id/, below);
+    const copilot = `${SESSION}\n/home/me/.copilot/session-state/${SESSION}/events.jsonl\nwindow 5\n`;
+    assert.match(cantTellBecause(COPILOT_BIND.answer(copilot, undefined).binding), /was not a session id/);
+  });
+
+  it("asks again at once when the title is another one, and not while it stays", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, GROK_FILE));
+    const binder = new TerminalBinder(GROK_BIND, runners);
+    for (const title of ["Fix it - grok", "Fix it - grok", "grok"]) await binder.bindTerminal(grok(title));
     assert.equal(asked.length, 2);
   });
 });

@@ -51,8 +51,8 @@ export type RecordedWatchDeps = {
   bind(terminal: BindableTerminal): Promise<Binding>;
   /** Follows the transcript on the terminal's machine. */
   follow(target: HelperTarget, transcript: string): TranscriptFollower;
-  /** A new, empty tally of the harness. */
-  newTally(): UsageTally;
+  /** A new, empty tally of the harness; `windowSize` answers the size of the model's context last told with the session. */
+  newTally(windowSize: () => number | undefined): UsageTally;
   clock: Clock;
 };
 
@@ -82,7 +82,7 @@ type FailureKind = "live" | "page";
 const kindOf = (call: Call): FailureKind => (call === "page" ? "page" : "live");
 
 /** The session a watch follows now, with the tally of its transcript. */
-type Session = { id: string; transcript: string; tally: UsageTally };
+type Session = { id: string; transcript: string; windowSize: number | undefined; tally: UsageTally };
 
 /** Watches one terminal and publishes the snapshot of the usage its agent recorded, each time it changes. */
 export class RecordedUsageWatch implements UsageWatch {
@@ -178,10 +178,12 @@ export class RecordedUsageWatch implements UsageWatch {
   /** Follows the bound session: a new one starts afresh with a new tally, the one followed already is given another follower only when its follower refused. */
   private follow(target: HelperTarget, binding: Extract<Binding, { kind: "bound" }>): void {
     if (this.session?.id === binding.sessionId) {
+      this.session.windowSize = binding.windowSize ?? this.session.windowSize;
       if (this.refused) this.startFollower(target, this.session);
       return;
     }
-    const session: Session = { id: binding.sessionId, transcript: binding.transcript, tally: this.deps.newTally() };
+    const { sessionId: id, transcript, windowSize } = binding;
+    const session: Session = { id, transcript, windowSize, tally: this.deps.newTally(() => session.windowSize) };
     this.session = session;
     this.emit();
     this.startFollower(target, session);

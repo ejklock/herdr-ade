@@ -7,6 +7,7 @@ import {
   CHAT_PROGRAM_KEYS,
   CODEX_KEY,
   COPILOT_KEY,
+  GROK_KEY,
   OPENCODE_KEY,
   hasChatAdapter,
   isBoundByTitle,
@@ -16,6 +17,7 @@ import {
   harnessFor,
   promptReaderFor,
   requestAdapterFor,
+  shellKeysFor,
   stopKeysFor,
 } from "../../src/adapters/registry.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
@@ -49,7 +51,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode, Codex, Gemini and Copilot by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot and Grok by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -61,6 +63,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("codex"), undefined);
     assert.notEqual(choose("gemini"), undefined);
     assert.notEqual(choose("copilot"), undefined);
+    assert.notEqual(choose("grok"), undefined);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 
@@ -394,11 +397,22 @@ describe("the session adapter the chat view chooses for Pi", () => {
 });
 
 describe("the keys that stop a program's turn", () => {
-  it("are two presses of Esc for OpenCode, Ctrl+C for Copilot, and Herdr's own stop for every other program", () => {
+  it("are two presses of Esc for OpenCode, Ctrl+C for Copilot and Grok, and Herdr's own stop for every other program", () => {
     const named = CHAT_PROGRAM_KEYS.filter((key) => stopKeysFor(key) !== undefined);
-    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY]);
-    assert.deepEqual(named.map(stopKeysFor), [["esc", "esc"], ["ctrl+c"]]);
+    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY, GROK_KEY]);
+    assert.deepEqual(named.map(stopKeysFor), [["esc", "esc"], ["ctrl+c"], ["ctrl+c"]]);
     for (const key of ["", "shell"]) assert.equal(stopKeysFor(key), undefined, key);
+  });
+});
+
+describe("the keys that have a program take a shell command", () => {
+  it("are those of an exclamation mark for Grok, and none for every program that takes one pasted", () => {
+    assert.deepEqual(
+      CHAT_PROGRAM_KEYS.filter((key) => shellKeysFor(key) !== undefined),
+      [GROK_KEY],
+    );
+    assert.deepEqual(shellKeysFor(GROK_KEY), ["shift+1"]);
+    assert.equal(shellKeysFor("shell"), undefined);
   });
 });
 
@@ -432,9 +446,9 @@ describe("the session adapter the chat view chooses for OpenCode", () => {
     assert.deepEqual(runs[1]?.target, target);
   });
 
-  it("is bound by its title, as Codex and Copilot are, with no prompt, request or command reading yet", async () => {
+  it("is bound by its title, as Codex, Copilot and Grok are, with no prompt, request or command reading yet", async () => {
     const adapter = adapterChooser(fakeRunners(answers).runners, clock, noExec)(OPENCODE_KEY);
-    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY, COPILOT_KEY]);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY, COPILOT_KEY, GROK_KEY]);
     assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
     assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
     assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);

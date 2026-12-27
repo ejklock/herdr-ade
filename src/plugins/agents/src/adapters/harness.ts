@@ -14,7 +14,7 @@ import type { SessionAdapter } from "#chat-view/session.ts";
 import type { Clock, TranscriptFollower } from "#follow/follow.ts";
 import type { UsageTarget, UsageWatch } from "#reader/read.ts";
 import type { UsageHost } from "#usage/claude-usage.ts";
-import { RecordedUsageWatch, type UsageTally } from "#usage/recorded-watch.ts";
+import { RecordedUsageWatch, type RecordedWatchDeps } from "#usage/recorded-watch.ts";
 
 /**
  * What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the conversations
@@ -36,6 +36,11 @@ export type ChatSupport = {
    * Ctrl+C for a harness that reports no status.
    */
   stopKeys?: readonly string[];
+  /**
+   * The keys that have the harness take the next line as a shell command, as `hc keys` names them; absent for one that takes
+   * a line pasted with its prefix before it.
+   */
+  shellKeys?: readonly string[];
   /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
   session(wiring: SessionWiring): SessionAdapter;
 };
@@ -93,7 +98,7 @@ export type RecordedUsageHarness = {
   bind: BindHarness;
   /** The agent's name in the snapshot. */
   agent: string;
-  newTally(): UsageTally;
+  newTally: RecordedWatchDeps["newTally"];
   follow(wiring: UsageWiring, target: HelperTarget, transcript: string): TranscriptFollower;
 };
 

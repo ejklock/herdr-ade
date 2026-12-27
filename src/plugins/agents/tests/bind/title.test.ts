@@ -14,6 +14,23 @@ describe("the part of a terminal's title that stays with its conversation", () =
     assert.deepEqual(["⠙", "[ ! ] Action Required", ""].map(steadyTitle), ["", "", ""]);
   });
 
+  it("leaves out what Grok says it is doing, which changes with each step, and its spinner", () => {
+    for (const title of [
+      "⠙ - Runs it… - Fix it - now - grok",
+      "⠹ - Thinking - Fix it - now - grok",
+      "⚠ Action required - ⠦ - Runs it… - Fix it - now - grok",
+      "⚠ Action required - Fix it - now - grok",
+      "Fix it - now - grok",
+    ])
+      assert.equal(steadyTitle(title), "Fix it - now - grok", title);
+    assert.deepEqual(["⠙ - Thinking - grok", "⠙ - grok", "grok"].map(steadyTitle), ["grok", "grok", "grok"]);
+  });
+
+  it("takes only the spinner from another agent's title that reads like one of Grok's", () => {
+    assert.equal(steadyTitle("⠙ - one - two | work"), "- one - two | work");
+    assert.equal(steadyTitle("⠙ Move to - grok"), "Move to - grok");
+  });
+
   it("leaves another title as it is", () => {
     for (const title of ["OC | Greeting", "⠙Fix it", "[ ! ] Action Required now", "Fix ⠙ it"])
       assert.equal(steadyTitle(title), title, title);

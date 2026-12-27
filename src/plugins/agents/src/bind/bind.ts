@@ -21,7 +21,8 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
  * What the terminal's agent is in: its session and the file its conversation is written to, or the database it is one of
  * many in; or why that is not known. A bound session's `askedAt` is the time, by its binder's clock, the reading it comes
  * from was asked for, which an answer given again from memory keeps; one with a `chosenFrom` was told by a person and not
- * by evidence, out of the conversations kept there.
+ * by evidence, out of the conversations kept there. Its `windowSize` is how many tokens the model's context holds, for an
+ * agent that tells it beside the transcript.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
  * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from; `among` names
@@ -29,7 +30,15 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
  * nothing names (`hasLeft`).
  */
 export type Binding =
-  | { kind: "bound"; agent: string; sessionId: string; transcript: string; askedAt?: number; chosenFrom?: string }
+  | {
+      kind: "bound";
+      agent: string;
+      sessionId: string;
+      transcript: string;
+      askedAt?: number;
+      chosenFrom?: string;
+      windowSize?: number;
+    }
   | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string; among?: string };
 
 /** What stands among the ids for a conversation the agent went on to and that nothing names; the time it did so follows it. */
@@ -59,6 +68,7 @@ const WINDOWS_PID_MAX = 4_294_967_295;
 
 const CANT_TELL_ANSWER = "can't tell";
 const NO_TRANSCRIPT_YET_PREFIX = "no transcript yet ";
+const WINDOW = /^window ([1-9]\d{0,11})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
@@ -74,6 +84,8 @@ export type BindHarness = {
   asks(terminal: BindableTerminal, pid: number): string[];
   /** The binding the helper's output states, on a machine of a system that may not be known. */
   answer(stdout: string, system: MachineSystem | undefined): Answer;
+  /** Whether another title is a sign of another session, so the helper is asked again at once though it is not told the title. */
+  movesWithTitle?: true;
 };
 
 /** A harness that keeps each session in a file of its own, which the helper names below the session. */
@@ -91,6 +103,9 @@ export type FileHarness = {
   tellsNoneBeforeAMessage: boolean;
   /** Whether the title of the terminal, where there is one, helps to tell the session. */
   readsTitle?: true;
+  /** Whether the helper may tell the size of the model's context below the file. */
+  tellsWindow?: true;
+  movesWithTitle?: BindHarness["movesWithTitle"];
 };
 
 /**
@@ -109,6 +124,7 @@ export const boundByFile = (harness: FileHarness, refuses: BindHarness["refuses"
     ...(harness.readsTitle === true && title !== "" ? [title] : []),
   ],
   answer: (stdout, system) => answerOf(stdout, { harness, system }),
+  ...(harness.movesWithTitle === true ? { movesWithTitle: true } : {}),
 });
 
 const isWholePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid <= WINDOWS_PID_MAX;
@@ -138,7 +154,8 @@ export const CANT_TELL_KEPT_MS = 5_000;
 export type Answer = { binding: Binding; keptForMs: number };
 
 /**
- * The terminal's remembered answer and what it was asked for: the helper's arguments, as one text, and the turn.
+ * The terminal's remembered answer and what it was asked for: the helper's arguments, with the title where another one is a
+ * sign of another session, as one text, and the turn.
  * `retryAt` is undefined while the ask runs, then the time from which the ask is made again.
  */
 type Remembered = { asked: string; turn: number; binding: Promise<Binding>; retryAt: number | undefined };
@@ -218,17 +235,19 @@ function untoldOf([store, ...open]: string[], { harness, system }: AskedOf): Ans
 }
 
 /**
- * The binding a helper's two-line answer states.
+ * The binding a helper's answer states.
  *
- * @param {string[]} lines - The answer's lines: the session id, then the transcript's path.
+ * @param {string[]} lines - The answer's lines: the session id, then the transcript's path, and for a harness that tells it
+ *   `window <tokens>`, the size of the model's context.
  * @param {AskedOf} of - The harness asked about and the machine's system.
- * @returns {Answer} Bound, kept 20 s, when there are exactly those two lines and they agree; otherwise a temporary
+ * @returns {Answer} Bound, kept 20 s, when there are exactly those lines and they agree; otherwise a temporary
  *   can't tell that says the answer was malformed.
  */
 function boundOf(lines: string[], of: AskedOf): Answer {
+  const window = of.harness.tellsWindow === true ? WINDOW.exec(lines[2] ?? "")?.[1] : undefined;
   const [sessionId, transcript] = lines;
   if (
-    lines.length !== 2 ||
+    lines.length !== (window === undefined ? 2 : 3) ||
     sessionId === undefined ||
     transcript === undefined ||
     !(of.harness.isSession ?? isUuid)(sessionId) ||
@@ -236,7 +255,11 @@ function boundOf(lines: string[], of: AskedOf): Answer {
   ) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
   }
-  return { binding: { kind: "bound", agent: of.harness.agent, sessionId, transcript }, keptForMs: SESSION_KEPT_MS };
+  const size = window === undefined ? {} : { windowSize: Number(window) };
+  return {
+    binding: { kind: "bound", agent: of.harness.agent, sessionId, transcript, ...size },
+    keptForMs: SESSION_KEPT_MS,
+  };
 }
 
 /**
@@ -379,16 +402,21 @@ export class TerminalBinder {
     return this.runners.runnerFor({ terminal: terminal.terminal, machine: terminal.machine, local: terminal.local });
   }
 
+  private questionOf({ title = "" }: BindableTerminal, args: readonly string[]): string {
+    return [...args, ...(this.harness.movesWithTitle === true ? [title] : [])].join("\0");
+  }
+
   /** The answer kept for this terminal, question and turn that still holds; undefined when the helper is to be asked. */
   private kept(terminal: BindableTerminal, args: string[]): Promise<Binding> | undefined {
     const earlier = this.remembered.get(terminal.terminal);
-    if (earlier === undefined || earlier.asked !== args.join("\0") || earlier.turn !== terminal.turn) return undefined;
+    if (earlier === undefined || earlier.asked !== this.questionOf(terminal, args) || earlier.turn !== terminal.turn)
+      return undefined;
     return earlier.retryAt === undefined || this.now() < earlier.retryAt ? earlier.binding : undefined;
   }
 
   private askAndKeep(terminal: BindableTerminal, args: string[]): Promise<Binding> {
     const entry: Remembered = {
-      asked: args.join("\0"),
+      asked: this.questionOf(terminal, args),
       turn: terminal.turn,
       binding: Promise.resolve(cantTell("not asked")),
       retryAt: undefined,
