@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   CHAT_PROGRAM_KEYS,
   CODEX_KEY,
+  COPILOT_KEY,
   OPENCODE_KEY,
   hasChatAdapter,
   isBoundByTitle,
@@ -48,7 +49,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode, Codex and Gemini by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex, Gemini and Copilot by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -59,6 +60,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose(OPENCODE_KEY), undefined);
     assert.notEqual(choose("codex"), undefined);
     assert.notEqual(choose("gemini"), undefined);
+    assert.notEqual(choose("copilot"), undefined);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 
@@ -430,9 +432,9 @@ describe("the session adapter the chat view chooses for OpenCode", () => {
     assert.deepEqual(runs[1]?.target, target);
   });
 
-  it("is the one program bound by its title, with no prompt, request or command reading yet", async () => {
+  it("is bound by its title, as Codex and Copilot are, with no prompt, request or command reading yet", async () => {
     const adapter = adapterChooser(fakeRunners(answers).runners, clock, noExec)(OPENCODE_KEY);
-    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY]);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY, COPILOT_KEY]);
     assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
     assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
     assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);

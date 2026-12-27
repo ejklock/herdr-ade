@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { CLAUDE_CODE_BIND } from "../../src/bind/claude-code.ts";
 import { CODEX_BIND } from "../../src/bind/codex.ts";
+import { COPILOT_BIND } from "../../src/bind/copilot.ts";
 import { GEMINI_BIND } from "../../src/bind/gemini.ts";
 import { PI_BIND } from "../../src/bind/pi.ts";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
@@ -589,6 +590,49 @@ describe("binding a terminal to its Gemini conversation", () => {
         [undefined, "/home/me/.gemini/tmp"],
       ],
     );
+  });
+});
+
+describe("binding a terminal to its Copilot session", () => {
+  const COPILOT_FILE = `/home/me/.copilot/session-state/${SESSION}/events.jsonl`;
+  const copilot = (title: string): BindableTerminal => ({
+    ...claude(1304),
+    foreground: { pid: 1304, name: "node", argv: ["node", "/usr/bin/copilot"], cwd: "/work" },
+    title,
+  });
+
+  it("asks the helper of the foreground pid and the title, and answers the session and its file", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, COPILOT_FILE));
+    assert.deepEqual(await new TerminalBinder(COPILOT_BIND, runners).bindTerminal(copilot("Fix it - GitHub Copilot")), {
+      kind: "bound",
+      agent: "copilot",
+      sessionId: SESSION,
+      transcript: COPILOT_FILE,
+      askedAt: NOW,
+    });
+    assert.deepEqual(asked[0]?.args, ["copilot-session", "1304", "Fix it - GitHub Copilot"]);
+  });
+
+  it("takes only the file in the folder of the session, on a Windows machine too", async () => {
+    const elsewhere = [COPILOT_FILE.replace(SESSION, NEXT_SESSION), `/home/me/${SESSION}/notes.jsonl`, "/events.jsonl"];
+    for (const file of elsewhere) {
+      const binder = new TerminalBinder(COPILOT_BIND, fakeRunners(bindAnswer(SESSION, file)).runners);
+      assert.match(cantTellBecause(await binder.bindTerminal(copilot(""))), /was not a session id/, file);
+    }
+    const names = {
+      sessionId: SESSION,
+      transcript: `C:\\Users\\me\\.copilot\\session-state\\${SESSION}\\events.jsonl`,
+    };
+    const { binding } = COPILOT_BIND.answer(`${names.sessionId}\n${names.transcript}\n`, "windows");
+    assert.deepEqual(binding, { kind: "bound", agent: "copilot", ...names });
+  });
+
+  it("asks again at once when the title is another one, and not while it stays", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, COPILOT_FILE));
+    const binder = new TerminalBinder(COPILOT_BIND, runners);
+    for (const title of ["Fix it - GitHub Copilot", "Fix it - GitHub Copilot", "GitHub Copilot"])
+      await binder.bindTerminal(copilot(title));
+    assert.equal(asked.length, 2);
   });
 });
 

@@ -81,8 +81,8 @@ export type FileHarness = {
   agent: string;
   /** The helper's command that tells the session of a process of the harness. */
   command: string;
-  /** Whether a file's name, without its folder, is the one of the session's transcript. */
-  names(sessionId: string, file: string): boolean;
+  /** Whether the name of a file and of the folder it is in are the ones of the session's transcript. */
+  names(sessionId: string, file: string, folder: string): boolean;
   /** Whether a text is the id of one of the harness's sessions; a UUID when absent. */
   isSession?(id: string): boolean;
   /** What a person reads when the helper cannot tell the session. */
@@ -174,9 +174,11 @@ export const isAbsoluteOn = (path: string, system: MachineSystem | undefined): b
   !CONTROL_CHARACTER.test(path) && (system === "windows" ? isWindowsAbsolutePath(path) : path.startsWith("/"));
 
 /** Whether a path is one of the machine's and names the session's own transcript. */
-const isTranscriptOf = (sessionId: string, path: string, { harness, system }: AskedOf): boolean =>
-  isAbsoluteOn(path, system) &&
-  harness.names(sessionId, path.slice(path.lastIndexOf(system === "windows" ? "\\" : "/") + 1));
+function isTranscriptOf(sessionId: string, path: string, { harness, system }: AskedOf): boolean {
+  if (!isAbsoluteOn(path, system)) return false;
+  const [folder = "", file = ""] = path.split(system === "windows" ? "\\" : "/").slice(-2);
+  return harness.names(sessionId, file, folder);
+}
 
 /**
  * The binding a helper's `bind` answer states.
