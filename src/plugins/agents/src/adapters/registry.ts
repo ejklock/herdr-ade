@@ -144,45 +144,36 @@ const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
       },
     }),
   },
-};
-
-/**
- * Pi's chat: wired, but its button waits in `chat-programs.ts` until the chat is proved on a real Pi.
- */
-const PI_CHAT: ChatSupport = {
-  prompt: undefined,
-  requests: undefined,
-  session: (wiring) => ({
-    ...boundBy(PI_BIND, wiring),
-    newConversation: newPiConversation,
-    follow: (target, transcript) =>
-      createFollowerBelow(wiring.runners, target, piSessionRootOf(transcript), transcript, { clock: wiring.clock }),
-    commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
-  }),
+  [PI_KEY]: {
+    prompt: undefined,
+    requests: undefined,
+    session: (wiring) => ({
+      ...boundBy(PI_BIND, wiring),
+      newConversation: newPiConversation,
+      follow: (target, transcript) =>
+        createFollowerBelow(wiring.runners, target, piSessionRootOf(transcript), transcript, { clock: wiring.clock }),
+      commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
+    }),
+  },
 };
 
 /**
  * @param {string} programKey - The key of the harness's program in Herdr's program table.
  * @param {() => ConversationSource} newConversation - Makes the harness's conversation source.
- * @param {{ usage?: UsageSupport; chat?: ChatSupport }} parts - What the plugin has of the harness's usage, absent when it
- *   computes none; and its chat when its button waits, absent for a program whose chat the toggle offers.
+ * @param {UsageSupport} [usage] - What the plugin has of the harness's usage; absent when it computes none.
  * @returns {HarnessAdapter} The harness's adapter, with a chat part when the program is one the chat has an adapter for.
  */
-function harness(
-  programKey: string,
-  newConversation: () => ConversationSource,
-  parts: { usage?: UsageSupport; chat?: ChatSupport } = {},
-): HarnessAdapter {
+function harness(programKey: string, newConversation: () => ConversationSource, usage?: UsageSupport): HarnessAdapter {
   return {
     programKey,
     newConversation,
-    chat: parts.chat ?? (hasChatAdapter(programKey) ? CHAT_SUPPORT[programKey] : undefined),
-    usage: parts.usage,
+    chat: hasChatAdapter(programKey) ? CHAT_SUPPORT[programKey] : undefined,
+    usage,
   };
 }
 
-const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, { usage: CLAUDE_USAGE });
-const pi = harness(PI_KEY, newPiConversation, { usage: PI_USAGE, chat: PI_CHAT });
+const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, CLAUDE_USAGE);
+const pi = harness(PI_KEY, newPiConversation, PI_USAGE);
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
 const HARNESSES: ReadonlyMap<string, HarnessAdapter> = new Map(

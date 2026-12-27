@@ -47,15 +47,15 @@ describe("the adapter the chat view chooses", () => {
     for (const key of ["", "shell", "opencode", "program"]) assert.equal(choose(key), undefined, key);
   });
 
-  it("is chosen for exactly the programs the pane headers offer the chat button on, and for Pi, whose button waits", () => {
+  it("is chosen for exactly the programs the pane headers offer the chat button on", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
       noExec,
     );
-    for (const key of ["claude", "", "shell", "opencode", "program", "agent", "nvim"])
+    for (const key of ["claude", "pi", "", "shell", "opencode", "program", "agent", "nvim"])
       assert.equal(hasChatAdapter(key), choose(key) !== undefined, key);
-    assert.deepEqual([hasChatAdapter("pi"), choose("pi") !== undefined], [false, true]);
+    assert.deepEqual([hasChatAdapter("claude"), hasChatAdapter("pi")], [true, true]);
   });
 
   it("binds a Claude Code terminal through the helper of its machine", async () => {
@@ -213,13 +213,13 @@ describe("the registry's adapter object per harness", () => {
     assert.notEqual(adapterChooser(runners, clock, noExec)("claude"), undefined);
   });
 
-  it("holds Pi's adapter, which has a chat session but no button, prompt or request reading yet (Proves: the five lookups for Pi)", () => {
+  it("holds Pi's adapter, with a chat to offer but no prompt or request reading yet (Proves: the five lookups for Pi)", () => {
     const adapter = harnessFor("pi");
     assert.notEqual(adapter, undefined);
     assert.equal(adapter?.programKey, "pi");
     assert.deepEqual(adapter?.newConversation().turns(), []);
     assert.notEqual(adapter?.chat, undefined);
-    assert.equal(hasChatAdapter("pi"), false);
+    assert.equal(hasChatAdapter("pi"), true);
     assert.equal(promptReaderFor("pi"), undefined);
     assert.equal(requestAdapterFor("pi"), undefined);
     assert.notEqual(adapterChooser(runners, clock, noExec)("pi"), undefined);

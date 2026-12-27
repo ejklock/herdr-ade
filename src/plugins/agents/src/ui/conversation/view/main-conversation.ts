@@ -3,6 +3,7 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
+import type { Palette } from "@herdr-ade/look";
 import { shownOf } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
@@ -29,6 +30,10 @@ export const EMPTY_CONVERSATION = "No messages yet";
 
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
 
+/** What a conversation with no turns shows in their place, one row a line. */
+const emptyLines = (palette: Palette, hint: string | undefined): Element[] =>
+  [EMPTY_CONVERSATION, ...(hint === undefined ? [] : [hint])].map((line) => quietLine(palette, line));
+
 /**
  * Forgets the terminal's messages that the conversation drawn holds, and those of a session this copy saw left after
  * they were sent. Only the draw of the main conversation does it: the messages are shared by every copy of the chat on
@@ -50,7 +55,7 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
   model.scroll.pending.forEach((message) => turns.push(drawPending(env, message)));
   handles.frame.area = "main";
   settlePending(draw, view);
-  const content: Element[] = turns.length === 0 ? [quietLine(palette, EMPTY_CONVERSATION)] : turns;
+  const content: Element[] = turns.length === 0 ? emptyLines(palette, view.emptyHint) : turns;
   handles.areas.placeMain(model.scroll, content.length, handles.blocks.whole);
   // The margin under the last row is part of the marker, not a padding of the area: showing the marker is then the end.
   const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
