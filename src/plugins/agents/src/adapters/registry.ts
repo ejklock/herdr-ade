@@ -3,9 +3,10 @@
 // `harnesses/`; nothing else in the plugin names an agent, but the list of the programs the chat button shows on
 // (`chat-programs.ts`), which the type checker asks an entry of here for each.
 import type { Exec, HelperRunners, ReadPrompt, RequestAdapter } from "@herdr-ade/agent-port";
-import { CLAUDE_CODE_KEY, OPENCODE_KEY, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
+import { CLAUDE_CODE_KEY, CODEX_KEY, OPENCODE_KEY, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
 import type { HarnessAdapter, SessionWiring, TerminalWatcher, UsageWiring } from "./harness.ts";
 import { claudeCode } from "./harnesses/claude-code.ts";
+import { codex } from "./harnesses/codex.ts";
 import { openCode } from "./harnesses/opencode.ts";
 import { pi } from "./harnesses/pi.ts";
 import type { ChoiceMemory } from "#bind/choice.ts";
@@ -18,6 +19,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [CLAUDE_CODE_KEY]: claudeCode,
   [PI_KEY]: pi,
   [OPENCODE_KEY]: openCode,
+  [CODEX_KEY]: codex,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */

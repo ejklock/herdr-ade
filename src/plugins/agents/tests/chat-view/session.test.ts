@@ -1919,7 +1919,7 @@ describe("choosing the conversation of a terminal", () => {
     agent: "opencode",
     sessionId: id,
     transcript: STORE,
-    chosen: true,
+    chosenFrom: STORE,
   });
 
   /** A harness whose binder answers so until a conversation is chosen, and then with the one chosen. */
@@ -1931,7 +1931,7 @@ describe("choosing the conversation of a terminal", () => {
         calls.lists.push([terminal, store, folder]);
         return answer.list;
       },
-      choose: ({ title }, store, id) => {
+      choose: ({ title }, store, { sessionId: id }) => {
         calls.chosen.push([title, store, id]);
         h.binding.answer = chosen(id);
       },

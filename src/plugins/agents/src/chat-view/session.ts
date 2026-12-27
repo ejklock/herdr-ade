@@ -3,7 +3,7 @@
 // the adapter for the terminal's program supplies the binder, the follower and the conversation. It imports nothing
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
 import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "#bind/bind.ts";
-import type { Candidates } from "#bind/choice.ts";
+import type { Candidate, Candidates } from "#bind/choice.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import { UNSUPPORTED_MESSAGE } from "#helper/runner.ts";
@@ -29,7 +29,7 @@ export type ConversationChoice = {
   /** The conversations of a folder in the store a can't-tell binding names; never rejects. */
   list(target: HelperTarget, store: string, folder: string): Promise<Candidates>;
   /** Keeps the one chosen for the terminal as it was described, which `bind` then answers. */
-  choose(terminal: BindableTerminal, store: string, sessionId: string): void;
+  choose(terminal: BindableTerminal, store: string, chosen: Candidate): void;
 };
 
 /** What the session needs from the agent in a terminal: its binder, its follower and its conversation. */
@@ -488,9 +488,10 @@ export class ChatSession {
   choose(sessionId: string): void {
     const { shown, described, adapter, store } = this;
     if (shown === undefined || described === undefined || adapter?.choice === undefined || store === undefined) return;
-    if (!this.choices.holds(sessionId)) return;
+    const chosen = this.choices.held(sessionId);
+    if (chosen === undefined) return;
     this.choices.close();
-    adapter.choice.choose(bindableOf(shown, described), store, sessionId);
+    adapter.choice.choose(bindableOf(shown, described), store, chosen);
     if (sessionId !== this.sessionId) {
       this.unfollow();
       this.finding = true;
@@ -634,10 +635,10 @@ export class ChatSession {
 
   /** Takes whether a person chose the conversation bound: one the agent tells ends the choice, and its list. */
   private markChosen(binding: Extract<Binding, { kind: "bound" }>): void {
-    const chosen = "chosen" in binding && binding.chosen === true;
+    const chosen = binding.chosenFrom !== undefined;
     const changed = chosen !== this.chosen;
     this.chosen = chosen;
-    this.store = chosen ? binding.transcript : undefined;
+    this.store = binding.chosenFrom;
     if (!chosen) this.choices.close();
     if (changed) this.deps.changed();
   }

@@ -12,10 +12,13 @@ export const PI_KEY = "pi";
 /** The key of OpenCode in Herdr's program table. */
 export const OPENCODE_KEY = "opencode";
 
+/** The key of Codex in Herdr's program table. */
+export const CODEX_KEY = "codex";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
-export const CHAT_PROGRAM_KEYS = [CLAUDE_CODE_KEY, PI_KEY, OPENCODE_KEY] as const;
+export const CHAT_PROGRAM_KEYS = [CLAUDE_CODE_KEY, PI_KEY, OPENCODE_KEY, CODEX_KEY] as const;
 
 /** The key of a program the chat has an adapter for. */
 export type ChatProgramKey = (typeof CHAT_PROGRAM_KEYS)[number];

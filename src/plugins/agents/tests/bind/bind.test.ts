@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { CLAUDE_CODE_BIND } from "../../src/bind/claude-code.ts";
+import { CODEX_BIND } from "../../src/bind/codex.ts";
 import { PI_BIND } from "../../src/bind/pi.ts";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
@@ -496,6 +497,44 @@ describe("binding a terminal to its Pi session", () => {
     const binding = await new TerminalBinder(PI_BIND, runners).bindTerminal({ ...pi(), foreground: null });
     assert.match(cantTellBecause(binding), /which process/);
     assert.deepEqual(asked, []);
+  });
+});
+
+describe("binding a terminal to its Codex session", () => {
+  const DAY = "/home/me/.codex/sessions/2026/12/27";
+  const CODEX_FILE = `${DAY}/rollout-2026-12-27T15-27-41-${SESSION}.jsonl`;
+  const codex = (): BindableTerminal => ({
+    ...claude(1304),
+    foreground: { pid: 1304, name: "node", argv: ["node", "/usr/bin/codex", "--no-daemon"], cwd: "/work" },
+  });
+  const answering = (run: HelperRun) => new TerminalBinder(CODEX_BIND, fakeRunners(run).runners).bindTerminal(codex());
+
+  it("asks the helper of the foreground pid, whatever its program, and answers the session and its file", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, CODEX_FILE));
+    assert.deepEqual(await new TerminalBinder(CODEX_BIND, runners).bindTerminal(codex()), {
+      kind: "bound",
+      agent: "codex",
+      sessionId: SESSION,
+      transcript: CODEX_FILE,
+      askedAt: NOW,
+    });
+    assert.deepEqual(asked[0]?.args, ["codex-session", "1304"]);
+  });
+
+  it("takes no file of another session", async () => {
+    for (const path of [CODEX_FILE.replace(SESSION, NEXT_SESSION), `${DAY}/${SESSION}.jsonl`, CODEX_FILE.slice(1)])
+      assert.match(cantTellBecause(await answering(bindAnswer(SESSION, path))), /was not a session id/, path);
+  });
+
+  it("knows the session before its first message is written", async () => {
+    const binding = await answering(ran(`no transcript yet ${SESSION}\n`));
+    assert.equal(binding.kind === "cant-tell" && binding.sessionId, SESSION);
+  });
+
+  it("says why when Codex has two conversations open, which is no empty chat", async () => {
+    const binding = await answering(ran("can't tell\n"));
+    assert.match(cantTellBecause(binding), /more than one conversation/);
+    assert.equal(binding.kind === "cant-tell" && binding.mayBeEmpty, undefined);
   });
 });
 

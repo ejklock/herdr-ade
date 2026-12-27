@@ -71,10 +71,10 @@ export class ChoiceList {
 
   /**
    * @param {string} sessionId - A conversation's session.
-   * @returns {boolean} Whether the open list holds it.
+   * @returns {Candidate | undefined} The conversation as the open list holds it; undefined for one it does not.
    */
-  holds(sessionId: string): boolean {
-    return this.opened?.candidates.some((candidate) => candidate.sessionId === sessionId) ?? false;
+  held(sessionId: string): Candidate | undefined {
+    return this.opened?.candidates.find((candidate) => candidate.sessionId === sessionId);
   }
 
   /** @returns {string | undefined} Why the open list holds nothing; undefined while it holds something or was not read. */

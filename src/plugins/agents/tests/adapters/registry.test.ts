@@ -36,7 +36,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi and OpenCode by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode and Codex by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -45,7 +45,8 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("claude"), undefined);
     assert.notEqual(choose("pi"), undefined);
     assert.notEqual(choose(OPENCODE_KEY), undefined);
-    for (const key of ["", "shell", "codex", "program"]) assert.equal(choose(key), undefined, key);
+    assert.notEqual(choose("codex"), undefined);
+    for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 
   it("is chosen for exactly the programs the pane headers offer the chat button on", () => {
@@ -54,7 +55,7 @@ describe("the adapter the chat view chooses", () => {
       clock,
       noExec,
     );
-    for (const key of ["claude", "pi", "", "shell", "opencode", "program", "agent", "nvim"])
+    for (const key of ["claude", "pi", "codex", "", "shell", "opencode", "program", "agent", "nvim"])
       assert.equal(hasChatAdapter(key), choose(key) !== undefined, key);
     assert.deepEqual([hasChatAdapter("claude"), hasChatAdapter("pi")], [true, true]);
   });
@@ -225,7 +226,7 @@ describe("the registry's adapter object per harness", () => {
   });
 
   it("answers every lookup with nothing for a harness it does not hold, whatever the key (Proves: the five lookups for an unknown harness)", () => {
-    for (const key of ["", "shell", "codex", "program", "Claude", "__proto__", "toString", "constructor"]) {
+    for (const key of ["", "shell", "Codex", "program", "Claude", "__proto__", "toString", "constructor"]) {
       assert.equal(harnessFor(key), undefined, key);
       assert.equal(hasChatAdapter(key), false, key);
       assert.equal(promptReaderFor(key), undefined, key);
