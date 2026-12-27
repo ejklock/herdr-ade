@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI and Grok, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok and Antigravity CLI, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -125,5 +125,19 @@ ARG GROK_VERSION=1.0.116
 RUN npm i --prefix /opt/grok --save-exact "@xai-official/grok@${GROK_VERSION}" \
  && /opt/grok/node_modules/.bin/grok --version | grep -qF "${GROK_VERSION}" \
  && rm -rf /root/.grok
+
+# Antigravity CLI from the address its installer reads in the release manifest
+# (antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json), with the sum the manifest gives.
+ARG ANTIGRAVITY_VERSION=1.6.4
+ARG ANTIGRAVITY_BUILD=4620199824064512
+ARG ANTIGRAVITY_SHA512=ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272
+RUN mkdir -p /opt/antigravity \
+ && curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/${ANTIGRAVITY_VERSION}-${ANTIGRAVITY_BUILD}/linux-x64/cli_linux_x64.tar.gz" -o /tmp/antigravity.tar.gz \
+ && echo "${ANTIGRAVITY_SHA512}  /tmp/antigravity.tar.gz" | sha512sum -c - \
+ && tar -xzf /tmp/antigravity.tar.gz -C /opt/antigravity antigravity \
+ && mv /opt/antigravity/antigravity /opt/antigravity/agy \
+ && rm /tmp/antigravity.tar.gz \
+ && /opt/antigravity/agy --version | grep -qF "${ANTIGRAVITY_VERSION}" \
+ && rm -rf /root/.gemini
 
 COPY serve.mjs /opt/fake-server/serve.mjs
