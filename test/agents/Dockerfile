@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI and Copilot CLI, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI and Grok, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -119,5 +119,11 @@ ARG COPILOT_VERSION=1.0.129
 RUN npm i --prefix /opt/copilot --save-exact "@github/copilot@${COPILOT_VERSION}" \
  && COPILOT_AUTO_UPDATE=false /opt/copilot/node_modules/.bin/copilot --version | grep -qF "${COPILOT_VERSION}" \
  && rm -rf /root/.copilot
+
+# Grok as npm installs it: the package's script puts the program for this machine in the place of the `node` that starts it.
+ARG GROK_VERSION=1.0.116
+RUN npm i --prefix /opt/grok --save-exact "@xai-official/grok@${GROK_VERSION}" \
+ && /opt/grok/node_modules/.bin/grok --version | grep -qF "${GROK_VERSION}" \
+ && rm -rf /root/.grok
 
 COPY serve.mjs /opt/fake-server/serve.mjs
