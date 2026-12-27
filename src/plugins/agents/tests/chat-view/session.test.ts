@@ -1861,6 +1861,39 @@ describe("a terminal whose session is told from its title", () => {
     assert.deepEqual([h.followers.length, turnsOf(h.session)], [1, ["first"]]);
   });
 
+  const NEW_SESSION: Binding = { kind: "cant-tell", reason: "no message yet", sessionId: SESSION_B };
+
+  it("asks once more, 2 seconds after a title that came before the agent told its new session", async () => {
+    const h = harness();
+    await retitled(h, "One - grok", bound(SESSION_A));
+    await retitled(h, "grok", bound(SESSION_A));
+    h.binding.answer = NEW_SESSION;
+    await h.clock.advance(2_000 - 1);
+    assert.deepEqual([h.bindCalls.length, turnsOf(h.session)], [2, ["first"]]);
+    await h.clock.advance(1);
+    await settle();
+    assert.deepEqual([h.bindCalls.length, turnsOf(h.session), h.followers[0]?.closed], [3, [], true]);
+  });
+
+  it("asks no third time when the session is only named anew", async () => {
+    const h = harness();
+    await retitled(h, "One - grok", bound(SESSION_A));
+    await retitled(h, "Renamed - grok", bound(SESSION_A));
+    await h.clock.advance(20_000);
+    await settle();
+    assert.deepEqual([h.bindCalls.length, h.followers.length, turnsOf(h.session)], [3, 1, ["first"]]);
+  });
+
+  it("leaves its conversation when the agent tells another one with no message yet, under the same title", async () => {
+    const h = harness();
+    await retitled(h, "grok", bound(SESSION_A));
+    h.binding.answer = NEW_SESSION;
+    await h.clock.advance(30_000);
+    h.session.observe(observation({ title: "grok" }));
+    await settle();
+    assert.deepEqual([kindOf(h.session), turnsOf(h.session), h.followers[0]?.closed], ["conversation", [], true]);
+  });
+
   it("shows an empty conversation when the agent goes back to its start screen", async () => {
     const h = harness();
     await retitled(h, "OC | One", bound(SESSION_A));

@@ -98,10 +98,11 @@ usage_shown() {
 }
 unit "the usage of a Grok terminal is what Grok recorded" --needs "the first message goes to Grok, and none while it asks for an approval" usage_shown
 
-# The chat moves with the title, at once; the usage, whose follower counts here too, asks every 30 seconds.
+# The chat moves with the title, or 2 seconds after it when Grok had not told the new session yet; the usage, whose follower
+# counts here too, asks every 30 seconds, and once more when it asked in that moment.
 after_new() {
   say "/new"
-  wait_for "the chat to be empty and the usage to leave the session" 45 follows_only "" || { hc read "$TERM_ID" >&2; shot 06-still-followed.png; check_fails "after /new $(followed) is still followed"; }
+  wait_for "the chat to be empty and the usage to leave the session" 65 follows_only "" || { hc read "$TERM_ID" >&2; shot 06-still-followed.png; check_fails "after /new $(followed) is still followed"; }
   wait_for "the card of the empty chat" 20 card_idle || check_fails "the empty chat shows no card after /new"
   shot 06-after-new.png
   fact "after /new the chat is an empty one"
