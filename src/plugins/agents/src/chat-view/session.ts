@@ -145,6 +145,12 @@ const REBIND_AFTER_MS = 10_000;
 const REBIND_AFTER_A_SEND_MS = 2_000;
 
 /**
+ * How long after a new title that named the same session the binder is asked once more. Grok 1.0.116 clears the title at
+ * `/new` and writes the new session to its log up to a second later, as it writes the log once a second.
+ */
+const SETTLED_AFTER_MS = 2_000;
+
+/**
  * How long the shown terminal goes without being asked about on one turn. Herdr counts a turn only when one ends, and
  * the agent can move to another session within a turn (`/resume`, a fork, `/clear` while a background command keeps
  * it working); asking again this often finds the new session's transcript.
@@ -594,9 +600,8 @@ export class ChatSession {
     const refresh = (this.refreshes += 1);
     const shown = this.shown;
     if (shown === undefined) return;
-    const stale = (): boolean => generation !== this.generation || refresh !== this.refreshes;
     const answer = await this.describe(shown);
-    if (stale()) return;
+    if (this.isStale(generation, refresh)) return;
     if (answer.kind === "failed") {
       this.cantTell(`hc get ${shown.terminal} failed: ${answer.reason}`);
       void this.askAgainLater(generation, refresh, () => this.refresh());
@@ -608,14 +613,20 @@ export class ChatSession {
     await this.bind(generation, refresh);
   }
 
+  /** Whether the shown terminal was dropped or asked about anew since an ask began. */
+  private isStale(generation: number, refresh: number): boolean {
+    return generation !== this.generation || refresh !== this.refreshes;
+  }
+
   /** Binds the terminal with what Herdr last said about it. */
   private async bind(generation: number, refresh: number): Promise<void> {
     const { shown, adapter, described } = this;
     if (shown === undefined || adapter === undefined || described === undefined) return;
     this.asked.set(shown.terminal, adapter);
     const binding = await this.binding(adapter, bindableOf(shown, described));
-    if (generation !== this.generation || refresh !== this.refreshes) return;
-    this.retitle(shown, described, binding);
+    if (this.isStale(generation, refresh)) return;
+    const early = this.retitle(shown, described, binding);
+    if (early) void this.askWhenSettled(generation, refresh);
     if (binding.kind === "bound") {
       this.markChosen(binding);
       this.follow(adapter, shown, binding);
@@ -632,13 +643,29 @@ export class ChatSession {
 
   /**
    * Holds the title a binding was told from, for a program bound by its title. Another title is another conversation, or none, so what the one before
-   * showed is dropped when the binding does not say which one it is. So is one the agent is known to have left.
+   * showed is dropped when the binding does not say which one it is. So is one the agent is known to have left, as when it
+   * is told to be in another one, with no message yet.
+   *
+   * @returns {boolean} Whether the title is another one and the session the same: the agent may not have told its new one yet.
    */
-  private retitle(shown: ShownTerminal, described: { title?: string }, binding: Binding): void {
+  private retitle(shown: ShownTerminal, described: { title?: string }, binding: Binding): boolean {
     const title = shown.title === undefined ? undefined : described.title;
-    const left = this.sessionId !== undefined && hasLeft(binding, this.sessionId);
-    if (left || (binding.kind !== "bound" && title !== this.toldTitle)) this.unfollow();
+    const { sessionId } = this;
+    const moved = title !== this.toldTitle;
     this.toldTitle = title;
+    if (sessionId !== undefined && binding.sessionId === sessionId) return moved;
+    const elsewhere = shown.title !== undefined && binding.sessionId !== undefined;
+    const left = sessionId !== undefined && (elsewhere || hasLeft(binding, sessionId));
+    if (binding.kind !== "bound" && (left || moved)) this.unfollow();
+    return false;
+  }
+
+  /** Asks the binder itself once more, past what it keeps, unless the terminal was dropped or asked about anew meanwhile. */
+  private async askWhenSettled(generation: number, refresh: number): Promise<void> {
+    await this.deps.clock.sleep(SETTLED_AFTER_MS);
+    if (this.isStale(generation, refresh)) return;
+    if (this.shown !== undefined) this.adapter?.forget(this.shown.terminal);
+    await this.bind(generation, refresh);
   }
 
   /** Takes whether a person chose the conversation bound: one the agent tells ends the choice, and its list. */
@@ -705,7 +732,7 @@ export class ChatSession {
   /** Runs `again` after the wait, unless the shown terminal was dropped or asked about anew meanwhile. */
   private async askAgainLater(generation: number, refresh: number, again: () => Promise<void>): Promise<void> {
     await this.deps.clock.sleep(this.unseenSince === undefined ? REBIND_AFTER_MS : REBIND_AFTER_A_SEND_MS);
-    if (generation === this.generation && refresh === this.refreshes) await again();
+    if (!this.isStale(generation, refresh)) await again();
   }
 
   private describe(shown: ShownTerminal): Promise<Described> {

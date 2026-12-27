@@ -122,6 +122,8 @@ class Rig {
   readonly binds: BindableTerminal[] = [];
   readonly follows: { target: HelperTarget; transcript: string }[] = [];
   readonly tallies: CountingTally[] = [];
+  /** What tells each tally the size of the model's context. */
+  readonly windowSizes: (() => number | undefined)[] = [];
   hc: HcRun = () =>
     Promise.resolve({
       code: 0,
@@ -157,7 +159,8 @@ class Rig {
         if (follower === undefined) throw new Error("no follower scripted");
         return follower;
       },
-      newTally: () => {
+      newTally: (windowSize) => {
+        this.windowSizes.push(windowSize);
         const tally = this.tally();
         this.tallies.push(tally);
         return tally;
@@ -183,6 +186,20 @@ describe("the usage watch of an agent that records its usage in its transcript",
     assert.equal(rig.follower?.earliers, 3);
     assert.deepEqual(rig.last?.tokens, { input: 3, output: 0, cacheRead: 0, cacheWrite: 0 });
     assert.equal(rig.last?.costUsd, 1.5);
+    rig.watch?.close();
+  });
+
+  it("tells the tally the size of the context last told with its own session", async () => {
+    const rig = new Rig();
+    const sized = (windowSize: number): Binding => ({ ...bound, windowSize });
+    rig.bindings = [bound, sized(1000), bound, sized(2000)];
+    rig.start();
+    const sizes: (number | undefined)[] = [];
+    for (let asks = 0; asks < 4; asks += 1) {
+      await rig.clock.advance(asks === 0 ? 0 : 30_000);
+      sizes.push(rig.windowSizes[0]?.());
+    }
+    assert.deepEqual([sizes, rig.windowSizes.length], [[undefined, 1000, 1000, 2000], 1]);
     rig.watch?.close();
   });
 

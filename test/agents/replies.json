@@ -36,6 +36,14 @@
           "command": "sleep 600",
           "description": "Wait"
         }
+      },
+      "grok": {
+        "name": "run_terminal_command",
+        "arguments": {
+          "command": "sleep 600",
+          "description": "Wait",
+          "block_until_ms": 600000
+        }
       }
     }
   },
@@ -104,6 +112,13 @@
     },
     "copilot": {
       "name": "bash",
+      "arguments": {
+        "command": "echo fake-tool-ok | tee said.txt",
+        "description": "Print fake-tool-ok"
+      }
+    },
+    "grok": {
+      "name": "run_terminal_command",
       "arguments": {
         "command": "echo fake-tool-ok | tee said.txt",
         "description": "Print fake-tool-ok"

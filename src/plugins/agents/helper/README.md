@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -22,6 +22,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `gemini-session PID` | The id and file of the conversation a Gemini CLI process is in, from what Gemini writes in the folder's own, or `can't tell` with what there is to choose from. |
 | `gemini-sessions ROOT FOLDER COUNT` | The Gemini conversations of a folder, the one changed last first, for a person to choose from. |
 | `copilot-session PID [TITLE]` | The session id and file of a Copilot CLI process, from what it told herdr-core, or the sessions it holds and the title of its terminal, or `no transcript yet <session id>`, or `can't tell`. |
+| `grok-session PID` | The session id and file of a Grok process, from the sessions Grok lists as open in it and its log, and the size of the model's context, or `no transcript yet <session id>`, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -193,6 +194,26 @@ case), from the first of two facts that tells it:
 `<home>` is `COPILOT_HOME` of the process, else its `~/.copilot`; the file is `<home>/session-state/<id>/events.jsonl`, made
 with the first message. For a Copilot that npm installed, the process asked about is the `node` that started it, so the
 processes it started are asked about too.
+
+### grok-session
+
+Prints the session id and its file's path on two lines, and `window <tokens>` below them once Grok told the size of the
+model's context, or `no transcript yet <session id>`, or `can't tell` (exit 0 in each case). Grok 1.0.116 tells herdr-core no
+session; what it writes for itself tells it:
+
+1. `<home>/active_sessions.json`, the sessions each process has open, with its pid and its start, from the moment they are.
+   A process with one is in that one.
+2. Of several, the one the log `<home>/logs/unified.jsonl` tells last of the process, in a line of `grok-pager`:
+   `session.create.done` (a start, `/new`), `session.load.done` (`--resume`, `-c`), `session.resume.ended` that `succeeded` or
+   `focused_existing` (`/resume`), or a message typed, which is `prompt.enqueue` and then at once `prompt.drain`. At most the
+   last 4 MiB of the log are read, the last 64 KiB first.
+
+Going to another open session by `Ctrl+[`, `Ctrl+]` or the dashboard is written nowhere, so the answer is the one before it
+until the next message.
+
+`<home>` is `GROK_HOME` of the process, else its `~/.grok`; the file is `<home>/sessions/<folder>/<id>/updates.jsonl`, made with
+the first message, where the folder is named after the path the session works in. The size is `contextWindowTokens` of the
+`signals.json` beside it, written at the end of a turn. The processes the one asked about started are asked about too.
 
 ### pi-session
 

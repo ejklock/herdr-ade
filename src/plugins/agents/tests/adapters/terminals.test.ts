@@ -1,7 +1,7 @@
 // The readings of the app's terminals, over lists that are fakes and count how often each is read.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { terminalReads, type TerminalHost } from "#adapters/terminals.ts";
+import { terminalReads, type TerminalHost, type TerminalReads } from "#adapters/terminals.ts";
 import { statusOfTerminal } from "#chat-view/state.ts";
 
 const program = { key: "claude", name: "Claude Code", agent: true };
@@ -26,18 +26,24 @@ function listed() {
   return { reads: terminalReads(host), read };
 }
 
-describe("the keys that stop the turn of a terminal", () => {
-  const stopKeys = (key: string): readonly string[] | undefined =>
+describe("the keys pressed in a terminal", () => {
+  const readsOf = (key: string): TerminalReads =>
     terminalReads({
       agents: () => [],
       panes: () => [],
       terminals: () => [{ address: "t1", status: "working", program: { key, name: key, agent: true } }],
-    } as unknown as TerminalHost).stopKeys("t1");
+    } as unknown as TerminalHost);
 
-  it("are those of the program it runs, none for a program that Herdr's own stop key stops", () => {
-    assert.deepEqual(stopKeys("opencode"), ["esc", "esc"]);
-    assert.equal(stopKeys("claude"), undefined);
+  it("are, to stop its turn, those of the program it runs, none for one that Herdr's own stop key stops", () => {
+    assert.deepEqual(readsOf("opencode").stopKeys("t1"), ["esc", "esc"]);
+    assert.equal(readsOf("claude").stopKeys("t1"), undefined);
     assert.equal(listed().reads.stopKeys("gone"), undefined);
+  });
+
+  it("are, before a shell command, those of the program it runs, none for one that takes it pasted", () => {
+    assert.deepEqual(readsOf("grok").shellKeys("t1"), ["shift+1"]);
+    assert.equal(readsOf("claude").shellKeys("t1"), undefined);
+    assert.equal(listed().reads.shellKeys("gone"), undefined);
   });
 });
 

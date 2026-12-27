@@ -21,10 +21,21 @@ export const GEMINI_KEY = "gemini";
 /** The key of GitHub Copilot CLI in Herdr's program table. */
 export const COPILOT_KEY = "copilot";
 
+/** The key of Grok in Herdr's program table. */
+export const GROK_KEY = "grok";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
-export const CHAT_PROGRAM_KEYS = [CLAUDE_CODE_KEY, PI_KEY, OPENCODE_KEY, CODEX_KEY, GEMINI_KEY, COPILOT_KEY] as const;
+export const CHAT_PROGRAM_KEYS = [
+  CLAUDE_CODE_KEY,
+  PI_KEY,
+  OPENCODE_KEY,
+  CODEX_KEY,
+  GEMINI_KEY,
+  COPILOT_KEY,
+  GROK_KEY,
+] as const;
 
 /** The key of a program the chat has an adapter for. */
 export type ChatProgramKey = (typeof CHAT_PROGRAM_KEYS)[number];
@@ -39,7 +50,7 @@ export function hasChatAdapter(programKey: string): programKey is ChatProgramKey
 
 /**
  * @param {string} programKey - The key of the program in Herdr's program table.
- * @returns {boolean} True when the session the program is in is told from the title it gives its terminal.
+ * @returns {boolean} True when the title the program gives its terminal tells its session, or that it went to another one.
  */
 export const isBoundByTitle = (programKey: string): boolean =>
-  programKey === OPENCODE_KEY || programKey === CODEX_KEY || programKey === COPILOT_KEY;
+  programKey === OPENCODE_KEY || programKey === CODEX_KEY || programKey === COPILOT_KEY || programKey === GROK_KEY;

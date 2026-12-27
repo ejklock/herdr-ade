@@ -8,6 +8,7 @@ import {
   CODEX_KEY,
   COPILOT_KEY,
   GEMINI_KEY,
+  GROK_KEY,
   OPENCODE_KEY,
   PI_KEY,
   type ChatProgramKey,
@@ -17,6 +18,7 @@ import { claudeCode } from "./harnesses/claude-code.ts";
 import { codex } from "./harnesses/codex.ts";
 import { copilot } from "./harnesses/copilot.ts";
 import { gemini } from "./harnesses/gemini.ts";
+import { grok } from "./harnesses/grok.ts";
 import { openCode } from "./harnesses/opencode.ts";
 import { pi } from "./harnesses/pi.ts";
 import type { ChoiceMemory } from "#bind/choice.ts";
@@ -32,6 +34,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [CODEX_KEY]: codex,
   [GEMINI_KEY]: gemini,
   [COPILOT_KEY]: copilot,
+  [GROK_KEY]: grok,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
@@ -70,6 +73,15 @@ export function requestAdapterFor(programKey: string): RequestAdapter | undefine
  */
 export function stopKeysFor(programKey: string): readonly string[] | undefined {
   return harnessFor(programKey)?.chat?.stopKeys;
+}
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {readonly string[] | undefined} The keys that have the program take the next line as a shell command; undefined
+ *   for a program that takes one with its prefix before it.
+ */
+export function shellKeysFor(programKey: string): readonly string[] | undefined {
+  return harnessFor(programKey)?.chat?.shellKeys;
 }
 
 /**

@@ -11,7 +11,7 @@ use std::path::Path;
 const MOST_SESSIONS: u64 = 100;
 /// How much of what a person last asked is given, in characters: enough for a line of a list.
 const ASKED_CHARACTERS: usize = 200;
-/// How much of a file's end is searched for what was last said: a little first, as most have it there.
+/// How much of a file's end is searched for what was written last: a little first, as most have it there.
 const ENDS: [u64; 2] = [64 << 10, 4 << 20];
 
 /// One session as it is printed.
@@ -42,16 +42,21 @@ pub(crate) fn start_of(asked: &str) -> String {
     asked.chars().take(ASKED_CHARACTERS).collect()
 }
 
-/// What `said` finds in the last line, from the end of a session's file, that it finds anything in.
-pub(crate) fn last_said(file: &Path, said: impl Fn(&str) -> Option<String>) -> Option<String> {
+/// What `find` finds in the end of a file, whose first line may be cut.
+pub(crate) fn in_its_end<Found>(file: &Path, find: impl Fn(&str) -> Option<Found>) -> Option<Found> {
     let mut file = open_without_following(file).ok()?;
     let length = file.metadata().ok()?.len();
     ENDS.iter().find_map(|end| {
         file.seek(SeekFrom::Start(length.saturating_sub(*end))).ok()?;
         let mut bytes = Vec::new();
         (&mut file).take(*end).read_to_end(&mut bytes).ok()?;
-        String::from_utf8_lossy(&bytes).lines().rev().find_map(&said)
+        find(&String::from_utf8_lossy(&bytes))
     })
+}
+
+/// What `said` finds in the last line, from the end of a session's file, that it finds anything in.
+pub(crate) fn last_said(file: &Path, said: impl Fn(&str) -> Option<String>) -> Option<String> {
+    in_its_end(file, |end| end.lines().rev().find_map(&said))
 }
 
 /// The folder whose sessions are asked for, as given and where it really is: a terminal may have reached it through a link.

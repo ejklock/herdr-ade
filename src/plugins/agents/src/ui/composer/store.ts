@@ -57,6 +57,8 @@ export type ComposerDeps = {
   promptReader(terminal: string): ReadPrompt | undefined;
   /** The keys that stop the turn of the program in the terminal; none, or absent, for one that Herdr's own stop key stops. */
   stopKeys?(terminal: string): readonly string[] | undefined;
+  /** The keys that have the program in the terminal take the next line as a shell command; none, or absent, for one that takes it with its prefix before it. */
+  shellKeys?(terminal: string): readonly string[] | undefined;
 };
 
 /**
@@ -1587,8 +1589,16 @@ export class Composer {
     const landed = await this.landed(terminal, files);
     if ("failure" in landed) return landed.failure;
     const message = messageOf(sent, landed.paths);
-    if (shellPrefix === undefined && policy === "send-over") return this.sendOverDraft(terminal, message);
-    return this.sendLine(terminal, `${shellPrefix ?? ""}${message}`);
+    if (shellPrefix !== undefined) return this.sendCommand(terminal, message, shellPrefix);
+    return policy === "send-over" ? this.sendOverDraft(terminal, message) : this.sendLine(terminal, message);
+  }
+
+  /** Sends a shell command: after the keys that have the program take one, or with its prefix where a line with it is one. */
+  private async sendCommand(terminal: string, command: string, prefix: string): Promise<string | undefined> {
+    const keys = this.deps.shellKeys?.(terminal);
+    if (keys === undefined) return this.sendLine(terminal, `${prefix}${command}`);
+    const failure = await this.run(["keys", terminal, ...keys]);
+    return failure ?? this.sendLine(terminal, command);
   }
 
   /**

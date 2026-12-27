@@ -46,6 +46,8 @@ type Setup = {
   prompt: { reader: ReadPrompt | undefined };
   /** The keys that stop the terminals' program; undefined for one that Herdr's own stop key stops. */
   stop: { keys: readonly string[] | undefined };
+  /** The keys that have the terminals' program take a shell command; undefined for one that takes it with its prefix. */
+  shell: { keys: readonly string[] | undefined };
   /** What the person chose Enter to do while the agent works. */
   chosen: { mode: SendMode };
 };
@@ -62,11 +64,13 @@ function setup(runTimers = false): Setup {
   const clock: Setup["clock"] = { now: 1000 };
   const prompt: Setup["prompt"] = { reader: undefined };
   const stop: Setup["stop"] = { keys: undefined };
+  const shell: Setup["shell"] = { keys: undefined };
   const chosen: Setup["chosen"] = { mode: "steer" };
   const composer = new Composer({
     sendMode: () => chosen.mode,
     promptReader: () => prompt.reader,
     stopKeys: () => stop.keys,
+    shellKeys: () => shell.keys,
     now: () => clock.now,
     pickFiles: async () => {
       if (picker.next instanceof Error) throw picker.next;
@@ -86,7 +90,21 @@ function setup(runTimers = false): Setup {
     },
     changed: () => void (changed += 1),
   });
-  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock, prompt, stop, chosen };
+  return {
+    composer,
+    calls,
+    changes: () => changed,
+    answer,
+    sizes,
+    place,
+    timers,
+    picker,
+    clock,
+    prompt,
+    stop,
+    shell,
+    chosen,
+  };
 }
 
 /** An `hc` that copies each file to `/landed/<name>` and accepts any send, as it does for a terminal of another machine. */
@@ -288,6 +306,26 @@ describe("what a press runs", () => {
       ["send", "t1", "--", "$ pwd"],
       ["send", "t1", "--", "ls"],
     ]);
+  });
+
+  it("sends a shell command alone after the keys that have the program take one, and not when they were not pressed", async () => {
+    const { composer, calls, shell, answer } = setup();
+    shell.keys = ["shift+1"];
+    const press = () => composer.press("t1", composer.draft("t1"), "send", "idle", BANG);
+    composer.edit("t1", "!ls");
+    await press();
+    composer.edit("t1", "ls");
+    await press();
+    assert.deepEqual(calls.splice(0), [
+      ["keys", "t1", "shift+1"],
+      ["send", "t1", "--", "ls"],
+      ["send", "t1", "--", "ls"],
+    ]);
+    answer.next = { code: 1, stdout: "", stderr: "no such terminal" };
+    composer.edit("t1", "!ls");
+    await press();
+    assert.deepEqual(calls, [["keys", "t1", "shift+1"]]);
+    assert.equal(composer.draft("t1"), "!ls");
   });
 
   it("ends shell mode once the ! is deleted, and keeps it off for a ! later in the draft", () => {
