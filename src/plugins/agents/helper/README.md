@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -17,6 +17,8 @@ Every argument is checked before anything is read. No value read from a file is 
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
+| `codex-session PID` | The session id and file of a Codex process, from what it told herdr-core or from the files it has open, or `no transcript yet <session id>`, or `can't tell` with what there is to choose from. |
+| `codex-sessions ROOT FOLDER COUNT` | The Codex sessions of a folder, the one changed last first, for a person to choose from. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -145,6 +147,19 @@ Prints a line of JSON for each session OpenCode started in `FOLDER` (as it is na
 at most `COUNT` (1 to 100): `{"id","title","updated","asked"}`, `title` being `null` for a session with no name yet, `updated`
 the time of its last change in milliseconds and `asked` the first 200 characters of what the person last wrote there, `null`
 for none. A sub-agent's session is left out. Exit 3 as for `opencode-rows`.
+
+### codex-session
+
+Two facts tell the session, the first that is there:
+
+1. What Codex told herdr-core, read as `pi-session` reads Pi's: `<codex> resume <id>`, from version 0.176.1 on, once the first message is written. Codex tells nothing while it may write to its own program (full access), on Windows, and when npm installed it. The file is looked for below `~/.codex/sessions` in the day the id says it was made on and the days beside it.
+2. The files the process has open (`/proc/<pid>/fd` on Linux, `libproc` on macOS, nothing on Windows): `thread-writer-locks/<id>.lock` from the start of a session and its file from the first message on. A sub-agent's session, whose first line names the one that started it, does not count.
+
+A process with no session open stands for the one it started that has, as npm's `node` does. One with two sessions open, as after `/new`, is `can't tell`; below it come the folder `sessions` and the id of each session open, a line each.
+
+### codex-sessions
+
+One JSON object a line: `id`, `title` (null without a name in `session_index.jsonl`), `updated` in milliseconds, `asked` (the start of what the person last wrote, null for none) and `file`. The first line of a session's file holds its folder, so at most the 1,000 files changed last are read; 3,000 sessions of other folders take 50 ms.
 
 ### pi-session
 
