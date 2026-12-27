@@ -11,7 +11,7 @@ export const PI_KEY = "pi";
 
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type. Pi's chat is
- * wired in the registry, but its key joins this list only once a Pi can be bound however it was started.
+ * wired in the registry, but its key joins this list only once the chat is proved on a real Pi.
  */
 export const CHAT_PROGRAM_KEYS = [CLAUDE_CODE_KEY] as const;
 

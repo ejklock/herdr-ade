@@ -54,9 +54,7 @@ const window = (...texts: string[]) => ({ kind: "lines" as const, lines: texts.m
 const more = (...texts: string[]): NextAnswer => ({ kind: "lines", lines: texts.map(line), reset: false });
 const replaced = (...texts: string[]): NextAnswer => ({ kind: "lines", lines: texts.map(line), reset: true });
 
-// `hc get --json` of a Pi herdr-core started: Pi rewrites its title, so only the top-level argv keeps its flags.
 const FOREGROUND = { pid: 1304, name: "pi", argv: ["pi"], cwd: "/work" };
-const LAUNCH = { pid: 1304, argv: ["pi", "--offline", "--session", TRANSCRIPT] };
 const bound: Binding = { kind: "bound", agent: "pi", sessionId: SESSION, transcript: TRANSCRIPT };
 const boundToOther: Binding = { kind: "bound", agent: "pi", sessionId: OTHER_SESSION, transcript: OTHER_TRANSCRIPT };
 
@@ -127,7 +125,7 @@ class Rig {
   hc: HcRun = () =>
     Promise.resolve({
       code: 0,
-      stdout: JSON.stringify({ ...LAUNCH, foreground: FOREGROUND, status: null, turn: 0 }),
+      stdout: JSON.stringify({ foreground: FOREGROUND, status: null, turn: 0 }),
       stderr: "",
     });
   /** What the next binds answer, each used once; the last one is used again. */
@@ -204,7 +202,7 @@ describe("the usage watch of an agent that records its usage in its transcript",
     rig.watch?.close();
   });
 
-  it("binds through the terminal's description on its machine, with the process Herdr started, and follows the bound file there", async () => {
+  it("binds through the terminal's description on its machine, and follows the bound file there", async () => {
     const rig = new Rig();
     rig.start("box");
     await rig.clock.advance(0);
@@ -214,7 +212,6 @@ describe("the usage watch of an agent that records its usage in its transcript",
       local: false,
       foreground: FOREGROUND,
       turn: 0,
-      launch: LAUNCH,
     });
     assert.deepEqual(rig.follows, [
       { target: { terminal: "box/t4", machine: "box", local: false }, transcript: TRANSCRIPT },

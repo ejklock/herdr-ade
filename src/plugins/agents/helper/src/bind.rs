@@ -53,7 +53,7 @@ const LARGEST_JOB_ID: usize = 64;
 /// The most of a command line that is read: an `attach` command line is far shorter, and a longer one is no such command.
 #[cfg(target_os = "linux")]
 const LARGEST_COMMAND_LINE: u64 = 1 << 16;
-const CANT_TELL: &str = "can't tell";
+pub(crate) const CANT_TELL: &str = "can't tell";
 const NO_TRANSCRIPT_YET: &str = "no transcript yet";
 
 /// Where the facts about a process are read from, and the user the helper runs as.
@@ -92,6 +92,18 @@ impl Proc {
     #[cfg(target_os = "macos")]
     pub fn system() -> Option<Self> {
         Some(Self { own_uid: bind_macos::own_uid() })
+    }
+
+    /// Whether process `pid` belongs to the helper's own user and started at `start`, in clock ticks since the machine did.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn runs_since(&self, pid: u64, start: u64) -> bool {
+        started_as_worker(self, pid, Path::new("/"), &start.to_string())
+    }
+
+    /// Where herdr-core's own form of a start time is not known, nothing contradicts it.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn runs_since(&self, _pid: u64, _start: u64) -> bool {
+        true
     }
 
     /// A folder laid out like `/proc`, for a user: how the tests stand in for another machine's processes.
@@ -498,12 +510,18 @@ pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Answer> {
     })
 }
 
-/// Prints the session id and transcript path of `pid`, or `no transcript yet <session id>`, or "can't tell".
-pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Failure> {
-    let pid = number(pid, "pid")?;
+/// A process id a system can give.
+pub(crate) fn process_id(text: &str) -> Result<u64, Failure> {
+    let pid = number(text, "pid")?;
     if pid == 0 || pid > LARGEST_PID {
         return Err(Failure::refused(format!("pid refused: {pid}")));
     }
+    Ok(pid)
+}
+
+/// Prints the session id and transcript path of `pid`, or `no transcript yet <session id>`, or "can't tell".
+pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Failure> {
+    let pid = process_id(pid)?;
     if let Some(root) = root {
         plain_text(root, "root")?;
         if !Path::new(root).is_absolute() {

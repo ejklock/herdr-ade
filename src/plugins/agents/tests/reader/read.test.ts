@@ -302,7 +302,8 @@ describe("the watches the registry starts", () => {
       runnerFor: (target) => ({
         run: async (args) => {
           runs.push({ target, args });
-          const first = runs.length === 1;
+          if (args[0] === "pi-session") return ran(`${session}\n${file}\n`);
+          const first = runs.length === 2;
           return ran(
             (first ? `L\t0\t0\t${reply.length + 1}\t${reply}\n` : "") +
               `F\t0\t${reply.length + 1}\t${reply.length + 1}\t0\t${first ? 0 : ""}\t801:1a2b3c\n`,
@@ -310,10 +311,7 @@ describe("the watches the registry starts", () => {
         },
       }),
     };
-    // `hc get --json` of a Pi herdr-core started: Pi rewrites its title, so only the top-level argv keeps its flags.
     const described = {
-      pid: 1304,
-      argv: ["pi", "--offline", "--no-context-files", "--session", file],
       foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1304 },
       status: null,
       turn: 0,
@@ -334,7 +332,8 @@ describe("the watches the registry starts", () => {
     for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
     watch?.close();
     assert.deepEqual(runs[0]?.target, { terminal: "box/t4", machine: "box", local: false });
-    assert.deepEqual([runs[0]?.args[0], runs[0]?.args[1]], ["follow", "/home/me/.pi/agent/sessions"]);
+    assert.deepEqual(runs[0]?.args, ["pi-session", "1304"]);
+    assert.deepEqual([runs[1]?.args[0], runs[1]?.args[1]], ["follow", "/home/me/.pi/agent/sessions"]);
     const last = published.at(-1);
     assert.deepEqual(
       { agent: last?.agent, model: last?.model, tokens: last?.tokens, costUsd: last?.costUsd, context: last?.context },
@@ -348,20 +347,17 @@ describe("the watches the registry starts", () => {
     );
   });
 
-  it("starts a watch of a Pi typed into a shell that runs no helper and publishes nothing, as hc never saw its flags", async () => {
+  it("starts a watch of a Pi that told Herdr no conversation yet, which follows nothing and publishes nothing", async () => {
     const runs: string[][] = [];
     const piRunners: HelperRunners = {
       runnerFor: () => ({
         run: async (args) => {
           runs.push(args);
-          return ran("");
+          return ran("can't tell\n");
         },
       }),
     };
-    // `hc get --json` of a Pi typed into an hc shell: the started process is the shell, the foreground's argv only `pi`.
     const described = {
-      pid: 1069,
-      argv: ["bash"],
       foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1097 },
       status: null,
       turn: 0,
@@ -381,6 +377,6 @@ describe("the watches the registry starts", () => {
     );
     for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
     watch?.close();
-    assert.deepEqual([runs, published], [[], []]);
+    assert.deepEqual([runs, published], [[["pi-session", "1097"]], []]);
   });
 });

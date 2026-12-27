@@ -126,11 +126,27 @@ fn is_folder_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
 }
 
+/// The folder of Pi's session files, named after a project's path or chosen by the person: any one name but a separator
+/// of either system, `.` and `..`.
+fn is_session_folder_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':'])
+}
+
+/// The session id in the name of a Pi session file, its `.jsonl` left out: `<time>_<uuid>`, or a UUID alone.
+pub(crate) fn session_id_of(stem: &str) -> Option<&str> {
+    let id = match stem.rsplit_once('_') {
+        Some((time, id)) if !time.is_empty() && time.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') => id,
+        Some(_) => return None,
+        None => stem,
+    };
+    is_uuid(id).then_some(id)
+}
+
 fn is_agent_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_AGENT_ID && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
-/// Checks that a path under the root, written with `separator` between its parts, is one of the two transcript
+/// Checks that a path under the root, written with `separator` between its parts, is one of the three transcript
 /// layouts. The parts are told apart first, so that `..`, an extra part or a part holding the other system's
 /// separator never passes as a name.
 ///
@@ -139,14 +155,18 @@ fn is_agent_id(id: &str) -> bool {
 /// * `separator` - What separates its parts: the system's own.
 ///
 /// # Errors
-/// Exit 2 when the parts are not `<folder>/<uuid>.jsonl` or `<folder>/<uuid>/subagents/agent-<id>.jsonl`.
+/// Exit 2 when the parts are not `<folder>/<uuid>.jsonl`, `<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
+/// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
     match parts.as_slice() {
-        [folder, file] if is_folder_name(folder) => {
+        [folder, file] if is_session_folder_name(folder) => {
             let stem = file.strip_suffix(".jsonl").ok_or_else(refused)?;
-            if is_uuid(stem) { Ok(()) } else { Err(Failure::refused(format!("session id is not a UUID: {stem}"))) }
+            if session_id_of(stem).is_none() {
+                return Err(Failure::refused(format!("session id is not a UUID: {stem}")));
+            }
+            if is_folder_name(folder) || !is_uuid(stem) { Ok(()) } else { Err(refused()) }
         }
         [folder, session, "subagents", file] if is_folder_name(folder) => {
             if !is_uuid(session) {
@@ -170,7 +190,7 @@ impl Transcript {
     }
 }
 
-/// A transcript path under the root, in one of the two layouts, which opens as a regular file still under the root
+/// A transcript path under the root, in one of the layouts, which opens as a regular file still under the root
 /// once symlinks are resolved.
 pub fn transcript(root: &Root, text: &str) -> Result<Transcript, Failure> {
     plain_text(text, "path")?;
@@ -221,7 +241,7 @@ pub(crate) fn open_without_following(path: &Path) -> io::Result<File> {
 }
 
 impl Root {
-    /// Opens the transcript after resolving it again: the resolved path must lie under the root in one of the two
+    /// Opens the transcript after resolving it again: the resolved path must lie under the root in one of the
     /// transcript layouts and the opened file must be a regular file. Opening refuses a symlink (on Windows, a reparse
     /// point) as the last name and never waits on a named pipe.
     ///

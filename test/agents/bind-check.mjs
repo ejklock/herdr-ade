@@ -23,7 +23,7 @@ const run = promisify(execFile);
 const repo = process.env.REPO_ROOT ?? new URL("../..", import.meta.url).pathname;
 const { createHelperRunners } = await import(`${repo}/src/plugins/agents/src/helper/runner.ts`);
 const { HELPER_VERSION } = await import(`${repo}/src/plugins/agents/src/helper/version.ts`);
-const { TerminalBinder } = await import(`${repo}/src/plugins/agents/src/bind/bind.ts`);
+const { CLAUDE_CODE_BIND, TerminalBinder } = await import(`${repo}/src/plugins/agents/src/bind/bind.ts`);
 
 /** Prints one line of what the check found. */
 const say = (text) => process.stdout.write(`${text}\n`);
@@ -121,7 +121,7 @@ const host = {
   readTextFile: (path) => readFile(path, "utf8").catch(() => null),
 };
 try {
-  const binder = new TerminalBinder(createHelperRunners(host));
+  const binder = new TerminalBinder(CLAUDE_CODE_BIND, createHelperRunners(host));
   const binding = await binder.bindTerminal({ terminal: terminalId, machine: null, local: true, foreground, turn });
   if (binding.kind !== "bound") fail(`the plugin could not tell: ${binding.reason}`);
   say(`bound: session ${binding.sessionId}`);

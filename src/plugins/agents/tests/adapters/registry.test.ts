@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHAT_PROGRAM_KEYS, hasChatAdapter } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
-import { describeTerminal, type BindableTerminal, type HcRun } from "../../src/bind/bind.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
 import type { Exec, HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
@@ -271,64 +270,51 @@ describe("the registry's adapter object per harness", () => {
 describe("the session adapter the chat view chooses for Pi", () => {
   const PI_SESSION = "01a28c06-bb9a-77ca-a9f1-abfbdb4cb532";
   const PI_ROOT = "/home/me/.pi/agent/sessions";
-  const PI_FILE = `${PI_ROOT}/--work--/${PI_SESSION}.jsonl`;
-  /** `hc get --json` of a Pi herdr-core started with these flags: Pi rewrites its title, so only `argv` keeps them. */
-  const startedPi = (flags: readonly string[]) => ({
-    pid: 1304,
-    argv: ["pi", "--offline", "--no-context-files", ...flags],
-    foreground: { argv: ["pi"], cwd: "/work", name: "pi", pid: 1304 },
-    status: null,
-    turn: 0,
-  });
-  /** `hc get --json` of a Pi typed into an hc shell: the process hc started is the shell. */
-  const typedPi = {
-    pid: 1069,
-    argv: ["bash"],
-    foreground: { argv: ["pi", "--session", PI_FILE], cwd: "/work", name: "pi", pid: 1097 },
-    status: null,
-    turn: 0,
-  };
-  const hcAnswering =
-    (answer: unknown): HcRun =>
-    () =>
-      Promise.resolve({ code: 0, stdout: JSON.stringify(answer), stderr: "" });
+  const PI_FILE = `${PI_ROOT}/--work--/2026-12-27T03-06-20-778Z_${PI_SESSION}.jsonl`;
+  const piTold = (args: string[]): HelperRun =>
+    args[0] === "pi-session"
+      ? { kind: "ran", code: 0, stdout: `${PI_SESSION}\n${PI_FILE}\n`, stderr: "" }
+      : { kind: "ran", code: 3, stdout: "", stderr: "missing" };
+  const FOREGROUND = { argv: ["pi"], cwd: "/work", name: "pi", pid: 1304 };
+  const terminal = { terminal: "box/t4", machine: "box", local: false, foreground: FOREGROUND, turn: 0 };
 
-  /** The terminal Herdr describes, as the chat session and the usage watch hand it to the adapter. */
-  async function describedPi(answer: unknown): Promise<BindableTerminal> {
-    const described = await describeTerminal(hcAnswering(answer), "box/t4", 0);
-    assert.equal(described.kind, "described");
-    if (described.kind !== "described") throw new Error("not described");
-    const { kind: _described, ...told } = described;
-    return { terminal: "box/t4", machine: "box", local: false, ...told };
-  }
-
-  it("binds a Pi that Herdr started with a session file from the argv Herdr started it with, and runs no helper for it", async () => {
-    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
+  it("binds a Pi, however it was started, from what the helper of its machine tells of its process", async () => {
+    const { runners, runs } = fakeRunners(piTold);
     const adapter = adapterChooser(runners, clock, noExec)("pi");
-    const binding = await adapter?.bind(await describedPi(startedPi(["--session", PI_FILE])));
-    assert.deepEqual(binding, { kind: "bound", agent: "pi", sessionId: PI_SESSION, transcript: PI_FILE });
-    assert.deepEqual(runs, []);
+    const binding = await adapter?.bind(terminal);
+    assert.equal(binding?.kind, "bound");
+    assert.deepEqual(binding?.kind === "bound" ? [binding.agent, binding.sessionId, binding.transcript] : [], [
+      "pi",
+      PI_SESSION,
+      PI_FILE,
+    ]);
+    assert.deepEqual(
+      runs.map((run) => [run.target.terminal, ...run.args]),
+      [["box/t4", "pi-session", "1304"]],
+    );
   });
 
-  it("cannot tell a Pi started with no session file, and says what it lacks", async () => {
-    const { runners } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
-    const binding = await adapterChooser(runners, clock, noExec)("pi")?.bind(await describedPi(startedPi([])));
-    assert.equal(binding?.kind, "cant-tell");
-    assert.match(binding?.kind === "cant-tell" ? binding.reason : "", /--session/);
-  });
-
-  it("cannot tell a Pi typed into a shell, even with flags in its foreground's argv", async () => {
-    const { runners } = fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" }));
-    const binding = await adapterChooser(runners, clock, noExec)("pi")?.bind(await describedPi(typedPi));
-    assert.match(binding?.kind === "cant-tell" ? binding.reason : "", /did not start/);
+  it("asks again about a terminal it was told to forget", async () => {
+    const { runners, runs } = fakeRunners(piTold);
+    const adapter = adapterChooser(runners, clock, noExec)("pi");
+    await adapter?.bind(terminal);
+    await adapter?.bind(terminal);
+    assert.equal(runs.length, 1);
+    adapter?.forget("box/t4");
+    await adapter?.bind(terminal);
+    assert.equal(runs.length, 2);
   });
 
   it("is followed by the chat session from what hc says of the terminal, through the helper of its machine", async () => {
     const asleep = { now: () => 0, sleep: () => new Promise<void>(() => undefined) };
-    const { runners, runs } = fakeRunners(() => ({ kind: "ran", code: 3, stdout: "", stderr: "missing" }));
+    const { runners, runs } = fakeRunners(piTold);
     const real = adapterChooser(runners, asleep, noExec)("pi");
     const session = new ChatSession({
-      hc: hcAnswering(startedPi(["--session", PI_FILE])),
+      hc: async () => ({
+        code: 0,
+        stdout: JSON.stringify({ foreground: FOREGROUND, status: null, turn: 0 }),
+        stderr: "",
+      }),
       adapterFor: (key) => (key === "pi" ? real : undefined),
       exec: noExec,
       clock: asleep,
@@ -339,7 +325,8 @@ describe("the session adapter the chat view chooses for Pi", () => {
     session.observe({ shown, open: new Set(["box/t4"]) });
     for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
     session.observe({ shown: undefined, open: new Set(["box/t4"]) });
-    assert.deepEqual([runs[0]?.args[0], runs[0]?.args[1], runs[0]?.args[4]], ["follow", PI_ROOT, PI_FILE]);
+    const follow = runs.find((run) => run.args[0] === "follow");
+    assert.deepEqual([follow?.args[1], follow?.args[4]], [PI_ROOT, PI_FILE]);
   });
 
   it("follows the session file below the folder above its own, through the helper of the terminal's machine", async () => {
@@ -364,10 +351,7 @@ describe("the session adapter the chat view chooses for Pi", () => {
       runners,
       clock,
       noExec,
-    )("pi")?.follow(
-      { terminal: "t4", machine: null, local: true },
-      `${PI_ROOT}/--work--/2026-12-19T01-59-41-211Z_${PI_SESSION}.jsonl`,
-    );
+    )("pi")?.follow({ terminal: "t4", machine: null, local: true }, `${PI_ROOT}/--work--/notes.jsonl`);
     const opened = await follower?.open();
     follower?.close();
     assert.equal(opened?.kind, "refused");

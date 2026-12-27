@@ -15,7 +15,7 @@ import {
   readClaudeCodeRequest,
   subAgentTranscript,
 } from "@herdr-ade/agent-claude-code";
-import { bindPiTerminal, PiConversation, piSessionRootOf, PiUsageTally } from "@herdr-ade/agent-pi";
+import { PiConversation, piSessionRootOf, PiUsageTally } from "@herdr-ade/agent-pi";
 import type {
   ConversationSource,
   Exec,
@@ -25,7 +25,7 @@ import type {
   UsageSnapshot,
 } from "@herdr-ade/agent-port";
 import { CLAUDE_CODE_KEY, hasChatAdapter, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
-import { TerminalBinder, type BindableTerminal, type Binding, type HcRun } from "#bind/bind.ts";
+import { CLAUDE_CODE_BIND, PI_BIND, TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import { createFollowerBelow, createTranscriptFollower, type Clock } from "#follow/follow.ts";
 import type { StartWatch, UsageTarget, UsageWatch } from "#reader/read.ts";
@@ -34,8 +34,8 @@ import { ClaudeWatch } from "#usage/claude-watch.ts";
 import { RecordedUsageWatch } from "#usage/recorded-watch.ts";
 import { SharedLimits } from "#usage/shared-limits.ts";
 
-/** What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the binder. */
-export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; binder: TerminalBinder };
+/** What a harness's session adapter is built from: the mod's helper runners, the clock and Herdr's `exec`. */
+export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec };
 
 /** What the chat has of a harness it can show. */
 export type ChatSupport = {
@@ -76,15 +76,15 @@ const newClaudeCodeConversation = (): ConversationSource => new ClaudeCodeConver
 
 const newPiConversation = (): ConversationSource => new PiConversation();
 
-/** The binding of a terminal's Pi, from the argv herdr-core started Pi with; nothing runs for it. */
-const piBinding = (terminal: BindableTerminal): Binding => {
-  const told = bindPiTerminal({ foreground: terminal.foreground, launch: terminal.launch ?? null });
-  return told.kind === "bound" ? { ...told, agent: "pi" } : told;
-};
+/** The part of a session adapter that binds its terminals, through one binder of the harness's own. */
+function boundBy(harness: BindHarness, { runners, clock }: SessionWiring): Pick<SessionAdapter, "bind" | "forget"> {
+  const binder = new TerminalBinder(harness, runners, clock.now);
+  return { bind: (terminal) => binder.bindTerminal(terminal), forget: (terminal) => binder.forget(terminal) };
+}
 
 const CLAUDE_USAGE: UsageSupport = {
   watcher: ({ runners, clock, hc, exec, host }) => {
-    const binder = new TerminalBinder(runners, clock.now);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, clock.now);
     const usage = new ClaudeUsage(runners, host);
     const limits = new SharedLimits((target) => readClaudeCodeLimits(exec, target), clock.now);
     return (target, publish) =>
@@ -107,12 +107,13 @@ const CLAUDE_USAGE: UsageSupport = {
 /** Pi's usage: the tokens and the cost its session file records, summed over the whole file. */
 const PI_USAGE: UsageSupport = {
   watcher: ({ runners, clock, hc }) => {
+    const binder = new TerminalBinder(PI_BIND, runners, clock.now);
     return (target, publish) =>
       new RecordedUsageWatch(
         {
           agent: "pi",
           hc,
-          bind: async (terminal) => piBinding(terminal),
+          bind: (terminal) => binder.bindTerminal(terminal),
           follow: (followed, transcript) =>
             createFollowerBelow(runners, followed, piSessionRootOf(transcript), transcript, { clock }),
           newTally: () => new PiUsageTally(),
@@ -129,16 +130,16 @@ const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
   [CLAUDE_CODE_KEY]: {
     prompt: readClaudeCodePrompt,
     requests: { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys },
-    session: ({ runners, clock, exec, binder }) => ({
+    session: (wiring) => ({
+      ...boundBy(CLAUDE_CODE_BIND, wiring),
       newConversation: newClaudeCodeConversation,
-      bind: (terminal) => binder.bindTerminal(terminal),
-      forget: (terminal) => binder.forget(terminal),
-      follow: (target, transcript) => createTranscriptFollower(runners, target, transcript, { clock }),
-      commands: (target) => readClaudeCodeCommands(exec, target),
+      follow: (target, transcript) =>
+        createTranscriptFollower(wiring.runners, target, transcript, { clock: wiring.clock }),
+      commands: (target) => readClaudeCodeCommands(wiring.exec, target),
       subAgents: {
-        list: (target, transcript) => listSubAgentIds(runners, target, transcript),
+        list: (target, transcript) => listSubAgentIds(wiring.runners, target, transcript),
         path: subAgentTranscript,
-        follow: (target, path) => createTranscriptFollower(runners, target, path, { clock }),
+        follow: (target, path) => createTranscriptFollower(wiring.runners, target, path, { clock: wiring.clock }),
         newConversation: () => new ClaudeCodeConversation({ subAgent: true }),
       },
     }),
@@ -146,18 +147,16 @@ const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
 };
 
 /**
- * Pi's chat: wired, but its button waits in `chat-programs.ts` until a Pi can be bound however it was started (a Pi
- * typed into a shell, or one that moved to another conversation, cannot be told yet).
+ * Pi's chat: wired, but its button waits in `chat-programs.ts` until the chat is proved on a real Pi.
  */
 const PI_CHAT: ChatSupport = {
   prompt: undefined,
   requests: undefined,
-  session: ({ runners, clock }) => ({
+  session: (wiring) => ({
+    ...boundBy(PI_BIND, wiring),
     newConversation: newPiConversation,
-    bind: async (terminal) => piBinding(terminal),
-    forget: () => undefined,
     follow: (target, transcript) =>
-      createFollowerBelow(runners, target, piSessionRootOf(transcript), transcript, { clock }),
+      createFollowerBelow(wiring.runners, target, piSessionRootOf(transcript), transcript, { clock: wiring.clock }),
     commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
   }),
 };
@@ -228,7 +227,7 @@ export function adapterChooser(
   clock: Clock,
   exec: Exec,
 ): (programKey: string) => SessionAdapter | undefined {
-  const wiring: SessionWiring = { runners, clock, exec, binder: new TerminalBinder(runners, clock.now) };
+  const wiring: SessionWiring = { runners, clock, exec };
   const sessions = new Map<string, SessionAdapter>();
   for (const [key, adapter] of HARNESSES) {
     if (adapter.chat !== undefined) sessions.set(key, adapter.chat.session(wiring));

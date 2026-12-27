@@ -136,7 +136,6 @@ export class RecordedUsageWatch implements UsageWatch {
       ...target,
       foreground: described.foreground,
       turn: described.turn,
-      ...(described.launch === undefined ? {} : { launch: described.launch }),
     });
     return !this.closed && binding.kind === "bound" ? binding : undefined;
   }
