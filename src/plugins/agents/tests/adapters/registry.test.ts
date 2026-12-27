@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHAT_PROGRAM_KEYS, hasChatAdapter } from "../../src/adapters/chat-programs.ts";
+import { CHAT_PROGRAM_KEYS, OPENCODE_KEY, hasChatAdapter, isBoundByTitle } from "../../src/adapters/chat-programs.ts";
 import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
@@ -36,7 +36,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code and Pi by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi and OpenCode by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -44,7 +44,8 @@ describe("the adapter the chat view chooses", () => {
     );
     assert.notEqual(choose("claude"), undefined);
     assert.notEqual(choose("pi"), undefined);
-    for (const key of ["", "shell", "opencode", "program"]) assert.equal(choose(key), undefined, key);
+    assert.notEqual(choose(OPENCODE_KEY), undefined);
+    for (const key of ["", "shell", "codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 
   it("is chosen for exactly the programs the pane headers offer the chat button on", () => {
@@ -109,7 +110,7 @@ describe("the adapter the chat view chooses", () => {
       stderr: "",
     }));
     const adapter = adapterChooser(runners, clock, noExec)("claude");
-    const follower = adapter?.follow({ terminal: "t3", machine: null, local: true }, TRANSCRIPT);
+    const follower = adapter?.follow({ terminal: "t3", machine: null, local: true }, TRANSCRIPT, SESSION);
     const opened = await follower?.open();
     follower?.close();
     assert.equal(opened?.kind, "lines");
@@ -226,7 +227,7 @@ describe("the registry's adapter object per harness", () => {
   });
 
   it("answers every lookup with nothing for a harness it does not hold, whatever the key (Proves: the five lookups for an unknown harness)", () => {
-    for (const key of ["", "shell", "opencode", "program", "Claude", "__proto__", "toString", "constructor"]) {
+    for (const key of ["", "shell", "codex", "program", "Claude", "__proto__", "toString", "constructor"]) {
       assert.equal(harnessFor(key), undefined, key);
       assert.equal(hasChatAdapter(key), false, key);
       assert.equal(promptReaderFor(key), undefined, key);
@@ -337,7 +338,7 @@ describe("the session adapter the chat view chooses for Pi", () => {
       stderr: "",
     }));
     const target = { terminal: "box/t4", machine: "box", local: false };
-    const follower = adapterChooser(runners, clock, noExec)("pi")?.follow(target, PI_FILE);
+    const follower = adapterChooser(runners, clock, noExec)("pi")?.follow(target, PI_FILE, PI_SESSION);
     const opened = await follower?.open();
     follower?.close();
     assert.equal(opened?.kind, "lines");
@@ -351,7 +352,7 @@ describe("the session adapter the chat view chooses for Pi", () => {
       runners,
       clock,
       noExec,
-    )("pi")?.follow({ terminal: "t4", machine: null, local: true }, `${PI_ROOT}/--work--/notes.jsonl`);
+    )("pi")?.follow({ terminal: "t4", machine: null, local: true }, `${PI_ROOT}/--work--/notes.jsonl`, PI_SESSION);
     const opened = await follower?.open();
     follower?.close();
     assert.equal(opened?.kind, "refused");
@@ -375,5 +376,44 @@ describe("the session adapter the chat view chooses for Pi", () => {
     )("pi");
     assert.notEqual(adapter, undefined);
     assert.equal(adapter?.subAgents, undefined);
+  });
+});
+
+describe("the session adapter the chat view chooses for OpenCode", () => {
+  const DATABASE = "/home/me/.local/share/opencode/opencode.db";
+  const OPENCODE_SESSION = "ses_2b67c1a15001OnlVcIPRFjzcqi";
+  const FOREGROUND = { argv: ["opencode"], cwd: "/work", name: "opencode", pid: 1304 };
+  const target = { terminal: "box/t4", machine: "box", local: false };
+  const answers = (args: string[]): HelperRun => ({
+    kind: "ran",
+    code: 0,
+    stdout: args[0] === "opencode-session" ? `session ${OPENCODE_SESSION}\n${DATABASE}\n` : "C\t1\t2\t3\t-\t-\t0\n",
+    stderr: "",
+  });
+
+  it("binds a terminal from its title and follows that session's messages in the database", async () => {
+    const { runners, runs } = fakeRunners(answers);
+    const adapter = adapterChooser(runners, clock, noExec)(OPENCODE_KEY);
+    const binding = await adapter?.bind({ ...target, foreground: FOREGROUND, turn: 0, title: "OC | Fix it" });
+    assert.ok(binding?.kind === "bound");
+    const follower = adapter?.follow(target, binding.transcript, binding.sessionId);
+    assert.deepEqual(await follower?.open(), { kind: "lines", lines: [] });
+    follower?.close();
+    assert.deepEqual(
+      runs.map((run) => run.args.slice(0, 3)),
+      [
+        ["opencode-session", "1304", "OC | Fix it"],
+        ["opencode-rows", DATABASE, OPENCODE_SESSION],
+      ],
+    );
+    assert.deepEqual(runs[1]?.target, target);
+  });
+
+  it("is the one program bound by its title, with no prompt, request or command reading yet", async () => {
+    const adapter = adapterChooser(fakeRunners(answers).runners, clock, noExec)(OPENCODE_KEY);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY]);
+    assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
+    assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
+    assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);
   });
 });

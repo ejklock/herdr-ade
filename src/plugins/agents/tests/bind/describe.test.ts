@@ -26,6 +26,13 @@ describe("describing a terminal through hc", () => {
     assert.deepEqual(asked, [["get", "box/t3", "--json"]]);
   });
 
+  it("gives the title the terminal's program set, and none for one that is no text", async () => {
+    const titled = await describeTerminal(ok({ foreground: null, turn: 1, title: "OC | Fix it" }), "t1", 0);
+    assert.deepEqual(titled, { kind: "described", foreground: null, turn: 1, title: "OC | Fix it" });
+    const none = await describeTerminal(ok({ foreground: null, turn: 1, title: 3 }), "t1", 0);
+    assert.deepEqual(none, { kind: "described", foreground: null, turn: 1 });
+  });
+
   it("uses the turn it was given when the answer has none or one that is not a whole number", async () => {
     for (const turn of [undefined, "3", 1.5, null]) {
       const described = await describeTerminal(ok({ foreground: CLAUDE, turn }), "t1", 7);

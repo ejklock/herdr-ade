@@ -82,7 +82,8 @@ const sameShown = (a: ShownTerminal | undefined, b: ShownTerminal | undefined): 
       a.machine === b.machine &&
       a.local === b.local &&
       a.programKey === b.programKey &&
-      a.turn === b.turn;
+      a.turn === b.turn &&
+      a.title === b.title;
 
 const sameOpen = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((address, index) => address === b[index]);

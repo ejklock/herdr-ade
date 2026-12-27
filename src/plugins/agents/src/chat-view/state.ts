@@ -33,6 +33,7 @@ export type TerminalRow = {
   status?: unknown;
   program?: unknown;
   labels?: unknown;
+  title?: unknown;
 };
 
 /** The program of a terminal row, as the program table names it. */

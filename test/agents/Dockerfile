@@ -93,4 +93,15 @@ RUN mkdir -p /opt/pi/node /opt/pi/bin \
  && test "$(/opt/pi/bin/pi --version 2>&1)" = "${PI_VERSION}"
 # herdr-core gives a program no way to tell its conversation when it runs as root, so that Pi runs as this user.
 RUN useradd --create-home --shell /bin/bash tester
+
+# The OpenCode the chat reads (2.x keeps its sessions in a database, and npm has 1.x only), beside the older one above.
+ARG OPENCODE_VERSION=2.4.4
+ARG OPENCODE_SHA256=c70a43cb2fbbf9724aaba2c7fa47124f5af434f382083fab01508e08ed51c93c
+RUN mkdir -p /opt/opencode2/bin \
+ && curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz" -o /tmp/opencode.tar.gz \
+ && echo "${OPENCODE_SHA256}  /tmp/opencode.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/opencode.tar.gz -C /opt/opencode2/bin opencode \
+ && rm /tmp/opencode.tar.gz \
+ && test "$(/opt/opencode2/bin/opencode --version)" = "opencode v${OPENCODE_VERSION}"
+
 COPY serve.mjs /opt/fake-server/serve.mjs

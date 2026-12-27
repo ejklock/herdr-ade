@@ -15,6 +15,7 @@ import {
   readClaudeCodeRequest,
   subAgentTranscript,
 } from "@herdr-ade/agent-claude-code";
+import { OpenCodeConversation } from "@herdr-ade/agent-opencode";
 import { PiConversation, piSessionRootOf, PiUsageTally } from "@herdr-ade/agent-pi";
 import type {
   ConversationSource,
@@ -24,10 +25,12 @@ import type {
   RequestAdapter,
   UsageSnapshot,
 } from "@herdr-ade/agent-port";
-import { CLAUDE_CODE_KEY, hasChatAdapter, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
+import { CLAUDE_CODE_KEY, hasChatAdapter, OPENCODE_KEY, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
 import { CLAUDE_CODE_BIND, PI_BIND, TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
+import { OPENCODE_BIND } from "#bind/opencode.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import { createFollowerBelow, createTranscriptFollower, type Clock } from "#follow/follow.ts";
+import { createRowsFollower } from "#follow/rows.ts";
 import type { StartWatch, UsageTarget, UsageWatch } from "#reader/read.ts";
 import { ClaudeUsage, type UsageHost } from "#usage/claude-usage.ts";
 import { ClaudeWatch } from "#usage/claude-watch.ts";
@@ -75,6 +78,8 @@ export type UsageSupport = {
 const newClaudeCodeConversation = (): ConversationSource => new ClaudeCodeConversation();
 
 const newPiConversation = (): ConversationSource => new PiConversation();
+
+const newOpenCodeConversation = (): ConversationSource => new OpenCodeConversation();
 
 /** The part of a session adapter that binds its terminals, through one binder of the harness's own. */
 function boundBy(harness: BindHarness, { runners, clock }: SessionWiring): Pick<SessionAdapter, "bind" | "forget"> {
@@ -155,6 +160,17 @@ const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
       commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
     }),
   },
+  [OPENCODE_KEY]: {
+    prompt: undefined,
+    requests: undefined,
+    session: (wiring) => ({
+      ...boundBy(OPENCODE_BIND, wiring),
+      newConversation: newOpenCodeConversation,
+      follow: (target, database, session) =>
+        createRowsFollower(wiring.runners, target, { database, session }, { clock: wiring.clock }),
+      commands: async () => ({ kind: "unknown", reason: "OpenCode's commands are not listed to the chat" }),
+    }),
+  },
 };
 
 /**
@@ -174,10 +190,11 @@ function harness(programKey: string, newConversation: () => ConversationSource, 
 
 const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, CLAUDE_USAGE);
 const pi = harness(PI_KEY, newPiConversation, PI_USAGE);
+const openCode = harness(OPENCODE_KEY, newOpenCodeConversation);
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
 const HARNESSES: ReadonlyMap<string, HarnessAdapter> = new Map(
-  [claudeCode, pi].map((adapter) => [adapter.programKey, adapter]),
+  [claudeCode, pi, openCode].map((adapter) => [adapter.programKey, adapter]),
 );
 
 /**

@@ -55,7 +55,16 @@
         "command": "echo fake-tool-ok",
         "description": "Print fake-tool-ok"
       }
+    },
+    "opencode2": {
+      "name": "shell",
+      "arguments": {
+        "command": "echo fake-tool-ok"
+      }
     }
+  },
+  "titles": {
+    "opencode2": ["One session", "Another session"]
   },
   "final": "Done: fake-tool-ok\n\nThe shell tool ran and printed what was asked:\n\n- command: `echo fake-tool-ok`\n- output: `fake-tool-ok`\n\n```sh\n$ echo fake-tool-ok\nfake-tool-ok\n```",
   "subagents": {
