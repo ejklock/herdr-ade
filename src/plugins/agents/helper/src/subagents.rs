@@ -1,10 +1,11 @@
 //! `subagents`: the sub-agents a session has started, read from the meta files Claude Code writes beside their
 //! transcripts (`<folder>/<session>/subagents/agent-<id>.meta.json`). Each prints as one JSON line: the agent id (from
-//! the file's name), the id of the parent's tool call that started it (`toolUseId`) and whether it has finished.
+//! the file's name), the id of the parent's tool call that started it (`toolUseId`), whether it has finished and
+//! how many bytes its transcript holds (`size`), left out when no regular file is there.
 //!
 //! A meta file is left out when its name holds no plain agent id, it is not a regular file (a symlink at its name
 //! included), it is over `MOST_META_BYTES`, it is not JSON, or its `toolUseId` is missing or not a plain id. Only the
-//! checked id and the call id are printed; nothing else read from a file reaches the output.
+//! checked id, the call id and the size are printed; nothing else read from a file reaches the output.
 
 use crate::args::{Root, Transcript, open_without_following, sub_agents_folder};
 use crate::failure::Failure;
@@ -27,6 +28,8 @@ struct Listed {
     agent_id: String,
     tool_use_id: String,
     finished: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
 }
 
 /// Letters, digits, `_` and `-`, at most 128 bytes: an agent id or a tool call id.
@@ -39,9 +42,15 @@ fn agent_id(name: &str) -> Option<&str> {
     name.strip_prefix("agent-").and_then(|rest| rest.strip_suffix(".meta.json")).filter(|id| is_plain_id(id))
 }
 
-/// What one meta file says; none when it is not one this command reads.
-fn read_meta(path: &Path, id: &str) -> Option<Listed> {
-    let file = open_without_following(path).ok()?;
+/// The bytes a sub-agent's transcript holds; none when no regular file is there (a symlink is not one).
+fn transcript_size(folder: &Path, id: &str) -> Option<u64> {
+    let metadata = fs::symlink_metadata(folder.join(format!("agent-{id}.jsonl"))).ok()?;
+    metadata.is_file().then_some(metadata.len())
+}
+
+/// What the meta file `name` of the agent `id` says; none when it is not one this command reads.
+fn read_meta(folder: &Path, name: &str, id: &str) -> Option<Listed> {
+    let file = open_without_following(&folder.join(name)).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > MOST_META_BYTES {
         return None;
@@ -50,7 +59,12 @@ fn read_meta(path: &Path, id: &str) -> Option<Listed> {
     file.take(MOST_META_BYTES + 1).read_to_string(&mut text).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     let call = value.get("toolUseId")?.as_str().filter(|call| is_plain_id(call))?;
-    Some(Listed { agent_id: id.to_string(), tool_use_id: call.to_string(), finished: value.get("finished") == Some(&Value::Bool(true)) })
+    Some(Listed {
+        agent_id: id.to_string(),
+        tool_use_id: call.to_string(),
+        finished: value.get("finished") == Some(&Value::Bool(true)),
+        size: transcript_size(folder, id),
+    })
 }
 
 /// Prints the session's sub-agents, one JSON line each, newest meta file first (the name breaks a tie), at most
@@ -71,7 +85,7 @@ pub fn run(root: &Root, transcript: &Transcript, out: &mut impl Write) -> Result
     names.sort_by(|(a_time, a_name), (b_time, b_name)| b_time.cmp(a_time).then_with(|| a_name.cmp(b_name)));
     for (_, name) in names.iter().take(MOST_AGENTS) {
         let Some(id) = agent_id(name) else { continue };
-        if let Some(listed) = read_meta(&folder.join(name), id) {
+        if let Some(listed) = read_meta(&folder, name, id) {
             let line = serde_json::to_string(&listed).map_err(|error| Failure::Io(error.to_string()))?;
             writeln!(out, "{line}")?;
         }

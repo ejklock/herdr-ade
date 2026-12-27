@@ -1,20 +1,22 @@
 // A Claude Code session's token totals, counted by the reader helper on the agent's machine. A long session is not
 // scanned again from its start on every read: what the scans came to is kept as a text file in the app home, and the
-// next read runs each file of the session from where its last scan ended. It knows no gpui, and reaches the app home
+// next read runs the files that grew since from where their last scan ended. It knows no gpui, and reaches the app home
 // only through the host it is given.
 import { projectsRootOf, type HelperRunner, type HelperRunners, type HelperTarget } from "@herdr-ade/agent-port";
 import {
   addUsageTotals,
   EMPTY_USAGE_TOTALS,
-  listSubAgentIds,
+  listSubAgents,
   parseUsageCheckpoint,
   parseUsageScan,
   serializeUsageCheckpoint,
+  subAgentTranscript,
   USAGE_CHECKPOINT_VERSION,
   usageKeysFor,
   usageRescanOrder,
   usageScanOrder,
   type FileUsage,
+  type ListedSubAgent,
   type UsageCheckpoint,
   type UsageIdentity,
   type UsageScan,
@@ -103,14 +105,17 @@ export class ClaudeUsage {
   async read(target: HelperTarget, transcript: string): Promise<ClaudeUsageRead> {
     const root = projectsRootOf(transcript);
     if (root === undefined) return failedRead(`the path is not a session's transcript: ${transcript}`);
-    const sources = await listSubAgentIds(this.runners, target, transcript);
-    if (sources.kind !== "ids") return failedRead(sources.message);
-    const files = usageScanOrder(transcript, sources.ids.values());
+    const listing = await listSubAgents(this.runners, target, transcript);
+    if (listing.kind === "failed") return failedRead(listing.message);
+    const listed = sizesOf(transcript, listing.subAgents);
+    const files = usageScanOrder(
+      transcript,
+      listing.subAgents.map(({ agentId }) => agentId),
+    );
     const identity: UsageIdentity = { machine: target.machine, transcript };
     const path = `${this.host.appHome()}/${CHECKPOINT_FOLDER}/${nameOf(JSON.stringify([identity.machine, transcript]))}.json`;
     const kept = await this.host.readTextFile(path).catch(() => null);
     const saved = kept === null ? undefined : parseUsageCheckpoint(kept, identity);
-    const listed = new Set(files);
     const first = await this.scan(target, root, files, listed, identity, saved);
     const scanned =
       first.kind === "rewind"
@@ -123,7 +128,8 @@ export class ClaudeUsage {
   }
 
   /**
-   * Runs the helper over each file in turn, and adds what it counts to the checkpoint's totals. A file the saved
+   * Runs the helper over each file in turn, and adds what it counts to the checkpoint's totals. A sub-agent's file
+   * whose listed size is where its last scan ended holds nothing new, and costs no run. A file the saved
    * checkpoint holds resumes from where it left off, given the keys it left (the ones kept when there are more than 64)
    * after those the other saved files ended with and those the file before it ended with; any other file is scanned
    * from its start, given the keys the other saved files and the file before it ended with. A file that is not listed
@@ -133,7 +139,7 @@ export class ClaudeUsage {
     target: HelperTarget,
     root: string,
     files: readonly string[],
-    listed: ReadonlySet<string>,
+    listed: ReadonlyMap<string, number | undefined>,
     identity: UsageIdentity,
     saved: UsageCheckpoint | undefined,
   ): Promise<Scanned> {
@@ -144,7 +150,7 @@ export class ClaudeUsage {
     // counted must not count again.
     const known = [...kept.values()].flatMap((file) => file.recent);
     let before: string[] = [];
-    for (const file of files) {
+    for (const file of files.filter((file) => !holdsNothingNew(file, listed, saved))) {
       // One file after another: the keys a scan ends with are the next file's input.
       const own = saved?.files.get(file);
       const keys = usageKeysFor([...known, ...before], own?.recent);
@@ -160,6 +166,26 @@ export class ClaudeUsage {
     }
     return { kind: "scanned", checkpoint: { version: USAGE_CHECKPOINT_VERSION, ...identity, files: kept, totals } };
   }
+}
+
+/** Whether a file's listed size is where the saved checkpoint's scan of it ended. */
+function holdsNothingNew(
+  file: string,
+  listed: ReadonlyMap<string, number | undefined>,
+  saved: UsageCheckpoint | undefined,
+): boolean {
+  const size = listed.get(file);
+  return size !== undefined && size === saved?.files.get(file)?.offset;
+}
+
+/** The files the helper listed, each sub-agent's with the size it said; the session's own has none, so it is always read. */
+function sizesOf(transcript: string, subAgents: readonly ListedSubAgent[]): Map<string, number | undefined> {
+  const sizes = new Map<string, number | undefined>([[transcript, undefined]]);
+  for (const { agentId, size } of subAgents) {
+    const path = subAgentTranscript(transcript, agentId);
+    if (path !== undefined) sizes.set(path, size);
+  }
+  return sizes;
 }
 
 /**

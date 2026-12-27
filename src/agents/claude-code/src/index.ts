@@ -6,7 +6,7 @@ export { costOfModelTokens, costOfSession, type ModelTokens, type PricedTokens }
 export { readClaudeCodePrompt } from "./prompt.ts";
 export { isClaudeCode, type Foreground } from "./recognize.ts";
 export { claudeCodeRequestKeys, readClaudeCodeRequest } from "./request.ts";
-export { listSubAgentIds, subAgentTranscript } from "./subagents.ts";
+export { listSubAgentIds, listSubAgents, subAgentTranscript, type ListedSubAgent } from "./subagents.ts";
 export { ClaudeCodeConversation } from "./transcript.ts";
 export {
   addUsageTotals,
