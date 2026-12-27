@@ -330,6 +330,25 @@ describe("the usage watch of an agent that records its usage in its transcript",
     rig.watch?.close();
   });
 
+  it("lets go of a session the terminal is known to have left, and keeps one while nothing is known", async () => {
+    const said = (more: object): Binding => ({ kind: "cant-tell", reason: "none", ...more });
+    for (const [answer, leaves] of [
+      [said({ sessionId: OTHER_SESSION }), true],
+      [said({ store: "/home/me/.codex/sessions" }), true],
+      [said({ sessionId: SESSION }), false],
+      [said({}), false],
+    ] as const) {
+      const rig = new Rig();
+      rig.bindings = [bound, answer];
+      rig.start();
+      await rig.clock.advance(0);
+      assert.notEqual(rig.last?.tokens, null);
+      await rig.clock.advance(30_000);
+      assert.deepEqual([rig.last?.tokens === null, rig.follower?.closed], [leaves, leaves], JSON.stringify(answer));
+      rig.watch?.close();
+    }
+  });
+
   it("keeps the same session's follower when the terminal is asked about again", async () => {
     const rig = new Rig();
     rig.start();

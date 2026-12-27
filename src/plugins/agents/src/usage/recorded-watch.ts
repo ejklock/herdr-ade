@@ -56,6 +56,8 @@ export type RecordedWatchDeps = {
   clock: Clock;
 };
 
+/** What is shown of a terminal whose conversation has no message yet. */
+const NO_USAGE: RecordedUsage = { model: null, tokens: null, costUsd: null };
 /** How long the watch waits before it asks again which session the terminal is in, whether or not it found one. */
 const ASK_AGAIN_MS = 30_000;
 
@@ -137,15 +139,16 @@ export class RecordedUsageWatch implements UsageWatch {
     while (!this.closed) {
       const binding = await this.findBinding(target);
       if (this.closed) return;
-      if (binding !== undefined) this.follow(target, binding);
+      if (binding?.kind === "bound") this.follow(target, binding);
+      else if (binding !== undefined && this.hasLeft(binding)) this.letGo();
       // A window's reset passes with no line written.
       this.emit();
       await this.deps.clock.sleep(ASK_AGAIN_MS);
     }
   }
 
-  /** The binding of the session the terminal is in; undefined when it cannot be described or told, or the watch closed meanwhile. */
-  private async findBinding(target: HelperTarget): Promise<Extract<Binding, { kind: "bound" }> | undefined> {
+  /** What is told of the session the terminal is in; undefined when it cannot be described, or the watch closed meanwhile. */
+  private async findBinding(target: HelperTarget): Promise<Binding | undefined> {
     const described = await describeTerminal(this.deps.hc, target.terminal, 0);
     if (this.closed || described.kind !== "described") return undefined;
     const binding = await this.deps.bind({
@@ -154,7 +157,22 @@ export class RecordedUsageWatch implements UsageWatch {
       turn: described.turn,
       ...(described.title === undefined ? {} : { title: described.title }),
     });
-    return !this.closed && binding.kind === "bound" ? binding : undefined;
+    return this.closed ? undefined : binding;
+  }
+
+  /**
+   * Whether an answer that names no transcript still says the terminal is no longer in the session followed: it names
+   * another session, or the helper looked and found none that is it. A failure to ask says neither.
+   */
+  private hasLeft({ sessionId, store }: Extract<Binding, { kind: "cant-tell" }>): boolean {
+    return sessionId === undefined ? store !== undefined : sessionId !== this.session?.id;
+  }
+
+  /** Ends the following and shows no usage, as for a conversation with no message yet. */
+  private letGo(): void {
+    this.follower?.close();
+    this.follower = undefined;
+    this.session = undefined;
   }
 
   /** Follows the bound session: a new one starts afresh with a new tally, the one followed already is given another follower only when its follower refused. */
@@ -272,9 +290,9 @@ export class RecordedUsageWatch implements UsageWatch {
 
   /** Publishes the snapshot of the session's usage when it differs from the last one published; nothing while nothing was ever known. */
   private emit(): void {
-    if (this.closed || this.session === undefined) return;
+    if (this.closed) return;
     const now = this.deps.clock.now();
-    const { model, tokens, costUsd, context = null, windows: recorded = [] } = this.session.tally.usage();
+    const { model, tokens, costUsd, context = null, windows: recorded = [] } = this.session?.tally.usage() ?? NO_USAGE;
     const windows = recorded.filter(({ resetsAt }) => resetsAt === null || Date.parse(resetsAt) > now);
     const key = JSON.stringify({ model, tokens, costUsd, context, windows });
     if (key === this.lastPublished) return;

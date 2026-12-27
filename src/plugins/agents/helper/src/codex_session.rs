@@ -5,8 +5,9 @@
 //!    allows, never on Windows, and not when npm installed it (`tui/src/app/terminal_resume.rs` of 0.180.0).
 //! 2. The files the process has open. A Codex process that writes a session itself (`--no-daemon`, as Herdr starts it)
 //!    holds `<codex home>/thread-writer-locks/<id>.lock`, an exclusive lock, from the moment the session exists, and the
-//!    session's file from its first message on. After `/new` it holds both sessions', so only a process with one session of
-//!    a person is told by them; a sub-agent's session does not count.
+//!    session's file from its first message on. After `/new` it holds both sessions' until it lets the one left go, 60
+//!    seconds later (`thread_unload_delay_secs`), so only a process with one session of a person is told by them; a
+//!    sub-agent's session does not count.
 //! 3. The name in the terminal's title (see `codex_names`), when it is one of a single session: of those the process has
 //!    open, or of all of them for a process that has none, as when they are kept in a shared one.
 //!
