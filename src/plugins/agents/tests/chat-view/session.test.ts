@@ -1894,6 +1894,18 @@ describe("a terminal whose session is told from its title", () => {
     assert.deepEqual([kindOf(h.session), turnsOf(h.session), h.followers[0]?.closed], ["conversation", [], true]);
   });
 
+  it("leaves it in the same way for a program whose title tells nothing", async () => {
+    const h = harness();
+    h.session.observe(observation());
+    await settle();
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+    h.binding.answer = NEW_SESSION;
+    await h.clock.advance(30_000);
+    h.session.observe(observation());
+    await settle();
+    assert.deepEqual([kindOf(h.session), turnsOf(h.session), h.followers[0]?.closed], ["conversation", [], true]);
+  });
+
   it("shows an empty conversation when the agent goes back to its start screen", async () => {
     const h = harness();
     await retitled(h, "OC | One", bound(SESSION_A));
