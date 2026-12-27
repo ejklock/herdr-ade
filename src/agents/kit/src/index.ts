@@ -18,6 +18,7 @@ export {
 } from "./content-parts.ts";
 export { countLines, diffOpOf, replacementHunks, unifiedHunks, type Replacement } from "./diff.ts";
 export { callItems, compactionNotice, interruptedNotice, personItems } from "./items.ts";
+export { PlacedTurns, firstFrom, putInPlace, type PlacedRow } from "./placed-turns.ts";
 export {
   isFields,
   isName,
