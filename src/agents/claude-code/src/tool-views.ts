@@ -22,6 +22,7 @@ import {
   newFileView,
   partLines,
   partOf,
+  planTitle,
   readView,
   replacementHunks,
   searchView,
@@ -290,18 +291,6 @@ function questionsOf(input: Fields, outcome: CallOutcome): ToolView {
     questions,
     state: outcome.result === null ? "waiting" : answered ? "answered" : "declined",
   };
-}
-
-/** A plan's title: its first line that holds words, without a heading's marks; "Plan" when it has none. */
-function planTitle(plan: unknown): string {
-  const line =
-    typeof plan === "string"
-      ? plan
-          .split("\n")
-          .map((each) => each.replace(/^\s*#+\s*/, "").trim())
-          .find((each) => each !== "")
-      : undefined;
-  return line ?? "Plan";
 }
 
 function planOf(input: Fields, { result }: CallOutcome): ToolView {

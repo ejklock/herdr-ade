@@ -7,6 +7,8 @@ import { isFields, nameOf, type Fields } from "./record-fields.ts";
 
 /** How many lines of a file a tool wrote are shown, as Claude Code's terminal does. */
 const NEW_FILE_LINES = 10;
+/** How many lines of a deleted file are shown, as many as of a new one. */
+const DELETED_FILE_LINES = 10;
 
 /** The view of a call no other view fits. */
 export const OTHER_VIEW: ToolView = { kind: "other" };
@@ -47,6 +49,39 @@ export function newFileView(path: unknown, content: unknown, change: EditView["c
     removed: 0,
     omitted: lines.length - shown.length,
   };
+}
+
+/**
+ * A file that was deleted: what it held as removed lines, cut after the tenth.
+ *
+ * @param {string} path - The file.
+ * @param {unknown} content - What it held, as its agent keeps it.
+ * @returns {ToolView} The change, with no hunk when what it held is not known.
+ */
+export function deletedFileView(path: string, content: unknown): ToolView {
+  const held = partOf(content);
+  const lines = held === undefined ? [] : diffLines("remove", held);
+  const shown = lines.slice(0, DELETED_FILE_LINES);
+  return {
+    kind: "edit",
+    path,
+    change: "update",
+    hunks: shown.length === 0 ? [] : [{ oldStart: 1, newStart: null, lines: shown }],
+    added: 0,
+    removed: lines.length,
+    omitted: lines.length - shown.length,
+  };
+}
+
+/**
+ * What a plan is called.
+ *
+ * @param {unknown} plan - The plan in Markdown, as the call holds it.
+ * @returns {string} Its first line that holds words, without a heading's marks; "Plan" when it has none.
+ */
+export function planTitle(plan: unknown): string {
+  const lines = typeof plan === "string" ? plan.split("\n") : [];
+  return lines.map((each) => each.replace(/^\s*#+\s*/, "").trim()).find((each) => each !== "") ?? "Plan";
 }
 
 /**
