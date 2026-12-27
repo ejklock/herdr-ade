@@ -15,6 +15,7 @@
 #   7. The session pressed in the list is the one followed, also after the pane went to the terminal and back; another one
 #      can be chosen in its place, and Back leaves it as it is.
 #   8. The toggle gives the pane back to Codex's terminal, whose screen shows the last answer.
+#   9. At a command that runs for ten minutes, the card's Stop ends Codex's turn.
 # /work is no git repository: in one, Codex asks where a new conversation should run, in a menu it does not report.
 # Shots go to /out/codex-chat/shots, the log to /out/codex-chat/codex-chat-proof.log. The report ends with the count of
 # passed, failed and skipped checks.
@@ -131,6 +132,7 @@ choose_session() {
 }
 unit "a person chooses the conversation Codex does not tell" --needs "two sessions of one name are not told apart" choose_session
 unit "the toggle gives the pane back to Codex's terminal" --needs "the chat opens on a Codex that has no conversation yet" back_to_terminal Codex
+unit "Stop ends Codex's turn" --needs "the toggle gives the pane back to Codex's terminal" stop_turn Codex
 
 echo "codex-chat proof: done"
 report_end

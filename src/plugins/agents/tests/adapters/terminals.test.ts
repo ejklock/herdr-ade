@@ -26,6 +26,21 @@ function listed() {
   return { reads: terminalReads(host), read };
 }
 
+describe("the keys that stop the turn of a terminal", () => {
+  const stopKeys = (key: string): readonly string[] | undefined =>
+    terminalReads({
+      agents: () => [],
+      panes: () => [],
+      terminals: () => [{ address: "t1", status: "working", program: { key, name: key, agent: true } }],
+    } as unknown as TerminalHost).stopKeys("t1");
+
+  it("are those of the program it runs, none for a program that Herdr's own stop key stops", () => {
+    assert.deepEqual(stopKeys("opencode"), ["esc", "esc"]);
+    assert.equal(stopKeys("claude"), undefined);
+    assert.equal(listed().reads.stopKeys("gone"), undefined);
+  });
+});
+
 describe("the branch the drawing shows", () => {
   const branch = (terminal: string | undefined, panes: object[], places: () => unknown) =>
     terminalReads({

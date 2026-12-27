@@ -9,6 +9,26 @@
           "command": "sleep 600",
           "description": "Wait"
         }
+      },
+      "opencode2": {
+        "name": "shell",
+        "arguments": {
+          "command": "sleep 600"
+        }
+      },
+      "codex": {
+        "name": "exec_command",
+        "arguments": {
+          "cmd": "sleep 600",
+          "yield_time_ms": 300000
+        }
+      },
+      "gemini": {
+        "name": "run_shell_command",
+        "arguments": {
+          "command": "sleep 600",
+          "description": "Wait"
+        }
       }
     }
   },

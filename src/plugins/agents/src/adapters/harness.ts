@@ -31,6 +31,11 @@ export type ChatSupport = {
    * harness whose requests the chat cannot read yet.
    */
   requests: RequestAdapter | undefined;
+  /**
+   * The keys that stop the harness's turn, as `hc keys` names them; absent for one that Herdr's own stop key stops: Esc, or
+   * Ctrl+C for a harness that reports no status.
+   */
+  stopKeys?: readonly string[];
   /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
   session(wiring: SessionWiring): SessionAdapter;
 };

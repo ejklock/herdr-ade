@@ -118,3 +118,5 @@ export const promptReaderFor = (): ReadPrompt | undefined => prompt.reader;
 /** How the shown agent's requests are read and answered; none until a test sets one, as for a program with no request adapter. */
 export const requests: { adapter: RequestAdapter | undefined } = { adapter: undefined };
 export const requestAdapterFor = (): RequestAdapter | undefined => requests.adapter;
+/** The bench's program is stopped by Herdr's own stop key. */
+export const stopKeysFor = (): readonly string[] | undefined => undefined;

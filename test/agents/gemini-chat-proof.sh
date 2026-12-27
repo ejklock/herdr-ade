@@ -19,6 +19,7 @@
 #   9. The conversation pressed in the list is the one followed, also after the pane went to the terminal and back; another
 #      one can be chosen in its place, and Back leaves it as it is.
 #  10. The next `/clear` tells it again, over the choice, and the toggle gives the pane back to Gemini's terminal.
+#  11. At a command that runs for ten minutes, the card's Stop ends Gemini's turn. It asks to run it first.
 # Shots go to /out/gemini-chat/shots, the log to /out/gemini-chat/gemini-chat-proof.log. The report ends with the count of
 # passed, failed and skipped checks; the exit is 1 when one failed or was skipped, 0 when all passed.
 # shellcheck disable=SC2329 # each section below runs through unit and setup
@@ -160,6 +161,7 @@ told_again() {
 }
 unit "a /clear tells the conversation again" --needs "a person chooses the conversation Gemini does not tell" told_again
 unit "the toggle gives the pane back to Gemini's terminal" --needs "a /clear tells the conversation again" back_to_terminal Gemini
+unit "Stop ends Gemini's turn" --needs "the toggle gives the pane back to Gemini's terminal" stop_turn Gemini title_starts ✋
 
 echo "gemini-chat proof: done"
 report_end

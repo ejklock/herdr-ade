@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sourced by the proofs of one agent's chat in a Herdr terminal (opencode-chat-proof.sh, codex-chat-proof.sh,
 # gemini-chat-proof.sh): the steps they share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
-# conversation from the list and the way back to the terminal. The proof
+# conversation from the list, the way back to the terminal and the stop of a turn. The proof
 # sets MODE, the run's mode and the folder of its output, and SERVER, the fake server's name for the agent, and defines
 # prepare_agent, which sets the agent's project and program up before the app starts, and followed, which prints what the
 # reader helper follows now, one a line.
@@ -214,4 +214,28 @@ back_to_terminal() {
   screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "$1's screen does not show its last answer"
   shot 10-terminal-again.png
   fact "the toggle gives the pane back to $1's terminal"
+}
+
+# stop_turn <label> [<asks> [<argument>...]]: in the chat again, the agent works on a command that runs for ten minutes, and the card's
+# Stop ends the turn. An agent that asks before it runs one is allowed it in its terminal, once the command <asks> succeeds.
+HELD=$(node -p 'require("/agents/replies.json").held.prompt')
+held_runs() { pgrep -xf 'sleep 600'; }
+stop_turn() {
+  local label=$1
+  shift
+  app_do chat.toggle > /dev/null
+  wait_for "the chat in place of $TERM_ID" 30 chat_in_place_of "$TERM_ID" "$TAB" || check_fails "the pane did not turn into the chat again"
+  wait_for "the chat's Send button" 60 card_idle || { shot 11-no-card.png; check_fails "the chat shows no input card"; }
+  say "$HELD"
+  if [ $# -gt 0 ]; then
+    wait_for "$label to ask" 30 "$@" || { hc read "$TERM_ID" >&2; check_fails "$label did not ask to run the long command"; }
+    hc keys "$TERM_ID" enter > /dev/null
+  fi
+  wait_for "the long command to run" 30 held_runs || { hc read "$TERM_ID" >&2; check_fails "$label does not run the long command"; }
+  on_screen Stop || { shot 11-no-stop.png; check_fails "the card shows no Stop while $label works"; }
+  shot 11-working.png
+  timeout 60 python3 /agents/atspi.py press Stop 30 || check_fails "Stop could not be pressed"
+  wait_for "the card to be idle" 30 card_idle || { hc read "$TERM_ID" >&2; shot 11-not-stopped.png; check_fails "$label still works after Stop"; }
+  shot 12-stopped.png
+  fact "Stop in the card ends $label's turn, and the card takes messages again"
 }

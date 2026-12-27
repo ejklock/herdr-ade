@@ -15,6 +15,7 @@
 #   6. The session pressed in the list is the one followed, also after the pane went to the terminal and back; another one
 #      can be chosen in its place, and Back leaves it as it is.
 #   7. The toggle gives the pane back to OpenCode's terminal, whose screen shows the last answer.
+#   8. At a command that runs for ten minutes, the card's Stop ends OpenCode's turn. The app's own stop, one Esc, does not.
 # Shots go to /out/opencode-chat/shots, the log to /out/opencode-chat/opencode-chat-proof.log. The report ends with the count
 # of passed, failed and skipped checks.
 # shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
@@ -127,6 +128,7 @@ choose_session() {
 unit "a person chooses the conversation OpenCode does not tell" --needs "two sessions of one title are not told apart" choose_session
 
 unit "the toggle gives the pane back to OpenCode's terminal" --needs "the chat opens on an OpenCode that has no conversation yet" back_to_terminal OpenCode
+unit "Stop ends OpenCode's turn" --needs "the toggle gives the pane back to OpenCode's terminal" stop_turn OpenCode
 
 echo "opencode-chat proof: done"
 report_end

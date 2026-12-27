@@ -111,3 +111,4 @@
 * [0099 — The Search view is easier to read](0099-the-search-view-is-easier-to-read.md) - closed
 * [0100 — A chat whose link was lost finds its agent again](0100-a-chat-whose-link-was-lost-finds-its-agent-again.md) - closed
 * [0104 — The agents of the project in focus can be made taller or shorter](0104-the-agents-of-the-project-in-focus-can-be-made-taller-or-shorter.md) - closed
+* [0107 — Stop in the chat does not stop OpenCode](0107-stop-in-the-chat-does-not-stop-opencode.md) - closed
