@@ -2,7 +2,15 @@
 // follower's helper replaces a string or an image too large to keep with a reference to the bytes it left out
 // (`{"elided":{...}}`, `{"image":{...}}`); these functions turn each reference into a part and join the text around
 // them, and split a part into the lines of a diff, so every adapter reads a message the same way. A harness's own block shapes stay in its adapter.
-import type { AgentTextItem, DiffLine, DiffOp, ElidedPart, ImageReference, TextPart } from "./conversation.ts";
+import type {
+  AgentTextItem,
+  DiffLine,
+  DiffOp,
+  ElidedPart,
+  ImageReference,
+  TextPart,
+  ToolResult,
+} from "@herdr-ade/agent-port";
 import { isFields, isName, isWhole, type Fields } from "./record-fields.ts";
 
 /** The text and the images a message or a tool result holds. */
@@ -98,6 +106,20 @@ export function addBlock(into: Content, block: unknown, imageOf: (block: unknown
 }
 
 /**
+ * The text and the images of a message or a tool result.
+ *
+ * @param {unknown} content - A string, a list of content blocks, or a string the helper left out.
+ * @param {(block: unknown) => ImageReference | undefined} imageOf - Reads the block as an image in the shape of its harness.
+ * @returns {Content} The content, the text of separate blocks joined by a line break; empty for any other value.
+ */
+export function contentOf(content: unknown, imageOf: (block: unknown) => ImageReference | undefined): Content {
+  const into: Content = { body: [], images: [] };
+  if (Array.isArray(content)) for (const block of content) addBlock(into, block, imageOf);
+  else addValue(into.body, content);
+  return into;
+}
+
+/**
  * A tool call's input with each string the helper left out replaced by its part.
  *
  * @param {unknown} value - The input of a tool call, as read from the line.
@@ -182,3 +204,14 @@ export const partLines = (part: TextPart): TextPart[] =>
  * @returns {DiffLine[]} One diff line per line of the part.
  */
 export const diffLines = (op: DiffOp, part: TextPart): DiffLine[] => partLines(part).map((text) => ({ op, text }));
+
+/**
+ * The text a result begins with.
+ *
+ * @param {ToolResult | null} result - The result of a call; null while it runs.
+ * @returns {string} The text; empty when there is no result, or it begins with a part the helper left out.
+ */
+export function firstTextOf(result: ToolResult | null): string {
+  const first = result?.body[0];
+  return first?.kind === "text" ? first.text : "";
+}

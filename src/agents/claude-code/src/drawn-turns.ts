@@ -1,15 +1,8 @@
 // The turns a Claude Code conversation draws, built from the lines of its chain in the order they were written, and grown
 // one line at a time while the agent works. A call shows its result once a line carries it, and a background sub-agent
 // where the last line about it left it.
-import {
-  AnsweredCalls,
-  TurnDrafts,
-  isName,
-  type ItemPlace,
-  type ToolCallItem,
-  type Turn,
-  type TurnItem,
-} from "@herdr-ade/agent-port";
+import { AnsweredCalls, TurnDrafts, isName, type ItemPlace } from "@herdr-ade/agent-kit";
+import type { ToolCallItem, Turn, TurnItem } from "@herdr-ade/agent-port";
 import { toolViewOf } from "./tool-views.ts";
 import type { Node, Notified, ResultOf } from "./transcript-node.ts";
 

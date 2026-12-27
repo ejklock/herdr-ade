@@ -5,3 +5,4 @@
 * [0003 — How t3code shows images and how agents store them](0003-how-t3code-shows-images-and-how-agents-store-them.md) - Draft
 * [0004 — Agent chat readers: comparable products and what the agents write](0004-agent-chat-readers-comparable-products-and-what-the-agents-write.md) - Draft
 * [0005 — Apache Maka as a source for the supervisor and the chat](0005-apache-maka-as-a-source-for-the-supervisor-and-the-chat.md) - Draft
+* [0006 — Where the agents Herdr knows keep their conversations](0006-where-the-agents-herdr-knows-keep-their-conversations.md) - Draft

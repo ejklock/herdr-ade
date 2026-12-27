@@ -17,9 +17,10 @@ The agents plugin holds one adapter folder per agent harness ([ADR 0010](0010-ag
 
 We will hold each agent harness in its own private workspace package under `src/agents/`, behind one shared agent port package, all bundled into the agents plugin's mods.
 
-- `src/agents/port` (`@herdr-ade/agent-port`) holds what every harness and the plugin share: the conversation, prompt, request and usage snapshot contracts, the record helpers every parser uses, and the types of what the plugin hands an adapter (the follow loop's records, the helper runner).
+- `src/agents/port` (`@herdr-ade/agent-port`) holds what every harness and the plugin share: the conversation, prompt, request and usage snapshot contracts, and the types of what the plugin hands an adapter (the follow loop's records, the helper runner). It imports nothing.
+- `src/agents/kit` (`@herdr-ade/agent-kit`) holds the parts an adapter is built from: the checks on a record's fields, text and images, tool views, turns and the ways a conversation's lines are held. It is a library each adapter composes, never a base that runs the adapter; it imports only the port, and a part enters it only when two adapters use it.
 - `src/agents/<harness>` (`@herdr-ade/agent-claude-code`, `@herdr-ade/agent-pi`, later `@herdr-ade/agent-opencode`) holds that harness's specifics: binding evidence, transcript and tool-view parsing, request dialogs, prompt and commands, sub-agents and usage, each with its own tests and fixtures, `test` and `typecheck` scripts.
-- A harness package imports only the agent port, `@herdr-ade/kernel` and its own files, through `exports` and its `#` map. It never imports another harness, a plugin, `herdr` or `gpui-kit`; whatever needs the host (exec, the follow loop, the helper) is passed in as a function typed by the port.
+- A harness package imports only the agent port, the agent kit, `@herdr-ade/kernel` and its own files, through `exports` and its `#` map. It never imports another harness, a plugin, `herdr` or `gpui-kit`; whatever needs the host (exec, the follow loop, the helper) is passed in as a function typed by the port.
 - The agents plugin keeps the registry that lists the harness packages, the binding orchestration, the follow loop, the helper, the usage publisher and the chat's mods. A new harness joins with one package and one registry line.
 - The packages are inlined at build, as the core packages are ([ADR 0013](0013-code-lives-under-a-root-src-as-private-workspace-packages-reached-through-their-exports.md)); nothing is published apart.
 
@@ -30,6 +31,10 @@ Rejected: a folder per harness inside the plugin with a dependency-cruiser rule 
 Rejected: one Herdr plugin per harness. The chat and the usage bar would need every harness plugin installed to find a conversation, which ADR 0010 rejected.
 
 Rejected: the port inside `src/core/`. The core packages serve every plugin; the agent port serves only the agents plugin and the harness packages.
+
+Rejected: one engine that reads a description of each harness. The harnesses store trees of entries, rows written again and databases; each exception would become a rule of the engine.
+
+Rejected: each harness keeping its own copy of the parts. With three harnesses, 14 functions stood three times and 19 more twice, and every agent Herdr knows is to be supported ([issue 0105](../issues/0105-every-agent-adapter-is-built-from-one-kit-of-shared-parts.md)).
 
 ## Consequences
 

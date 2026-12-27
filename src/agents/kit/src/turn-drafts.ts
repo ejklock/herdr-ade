@@ -1,7 +1,7 @@
 // The turns of a conversation while lines arrive: an adapter adds items to the last turn, or puts another in the place of
 // one added before, and asks for the turns when a view draws. A turn nothing changed since is the same object as before,
 // so what a view does per turn is done again only for the turns that changed.
-import type { Turn, TurnItem } from "./conversation.ts";
+import type { Turn, TurnItem } from "@herdr-ade/agent-port";
 
 /** A turn while it is built. */
 export type TurnDraft = {

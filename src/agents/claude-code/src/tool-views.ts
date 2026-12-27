@@ -9,23 +9,27 @@
 // that Claude Code keeps in it (a Read's file, an Edit's original file) is never held. Every field is checked before
 // it is used; one of the wrong shape leaves the view to the input.
 import {
-  diffLines,
+  OTHER_VIEW,
+  askedQuestions,
+  commandView,
+  counted,
+  diffOpOf,
+  firstTextOf,
   isFields,
   isName,
   isWhole,
   nameOf,
+  newFileView,
   partLines,
   partOf,
-  type AgentView,
-  type AskedQuestion,
-  type DiffHunk,
-  type DiffLine,
-  type DiffOp,
+  readView,
+  replacementHunks,
+  searchView,
+  updateView,
   type Fields,
-  type TextPart,
-  type ToolResult,
-  type ToolView,
-} from "@herdr-ade/agent-port";
+  type Replacement,
+} from "@herdr-ade/agent-kit";
+import type { AgentView, DiffHunk, DiffLine, TextPart, ToolResult, ToolView } from "@herdr-ade/agent-port";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };
@@ -62,17 +66,6 @@ export type CallRecord = {
 /** What came back from a call: its result, and what was kept of Claude Code's record of it. */
 export type CallOutcome = { result: ToolResult | null; record: CallRecord | undefined };
 
-/** Claude Code's terminal shows the first ten lines of a file a Write makes, then how many lines it left out. */
-const WRITE_LINE_LIMIT = 10;
-
-const OTHER: ToolView = { kind: "other" };
-
-const PATCH_OPS: ReadonlyMap<string, DiffOp> = new Map([
-  [" ", "context"],
-  ["+", "add"],
-  ["-", "remove"],
-]);
-
 /** The mark jsdiff writes for a line that ends the file with no line break; it is not a line of the file. */
 const NO_NEWLINE_MARK = "\\";
 
@@ -80,7 +73,7 @@ const NO_NEWLINE_MARK = "\\";
 function patchLine(value: unknown): DiffLine | "skip" | undefined {
   if (typeof value !== "string") return undefined;
   if (value.startsWith(NO_NEWLINE_MARK)) return "skip";
-  const op = PATCH_OPS.get(value.slice(0, 1));
+  const op = diffOpOf(value);
   return op === undefined ? undefined : { op, text: { kind: "text", text: value.slice(1) } };
 }
 
@@ -118,48 +111,15 @@ function patchHunks(patch: unknown): DiffHunk[] | undefined {
 const heldPatch = (record: CallRecord | undefined): readonly DiffHunk[] | undefined =>
   record?.hunks !== undefined && record.hunks.length > 0 ? record.hunks : undefined;
 
-const count = (lines: readonly DiffHunk[], op: DiffOp): number =>
-  lines.reduce((sum, hunk) => sum + hunk.lines.filter((line) => line.op === op).length, 0);
+/** The two texts of an Edit, or of one entry of a MultiEdit. */
+const replacementOf = (edit: Fields): Replacement => ({ before: edit.old_string, after: edit.new_string });
 
-function updateOf(path: string, hunks: readonly DiffHunk[]): ToolView {
-  return {
-    kind: "edit",
-    path,
-    change: "update",
-    hunks,
-    added: count(hunks, "add"),
-    removed: count(hunks, "remove"),
-    omitted: 0,
-  };
-}
-
-/** One replacement of an Edit or a MultiEdit as a hunk: the old string's lines removed, then the new string's added. */
-function replacementOf(edit: unknown): DiffHunk | undefined {
-  if (!isFields(edit)) return undefined;
-  const before = partOf(edit.old_string);
-  const after = partOf(edit.new_string);
-  if (before === undefined || after === undefined) return undefined;
-  return { oldStart: null, newStart: null, lines: [...diffLines("remove", before), ...diffLines("add", after)] };
-}
-
-/** The hunks of a list of replacements; undefined when one is of the wrong shape. */
-function replacementsOf(edits: readonly unknown[]): DiffHunk[] | undefined {
-  const hunks = edits.map(replacementOf);
-  return hunks.every((hunk) => hunk !== undefined) ? hunks : undefined;
-}
-
-function editOf(input: Fields, { record }: CallOutcome): ToolView {
-  const path = nameOf(input.file_path);
-  if (path === undefined) return OTHER;
-  const hunks = heldPatch(record) ?? replacementsOf([input]);
-  return hunks === undefined ? OTHER : updateOf(path, hunks);
-}
+const editOf = (input: Fields, { record }: CallOutcome): ToolView =>
+  updateView(input.file_path, heldPatch(record) ?? replacementHunks([input], replacementOf));
 
 function multiEditOf(input: Fields, { record }: CallOutcome): ToolView {
-  const path = nameOf(input.file_path);
-  if (path === undefined || !Array.isArray(input.edits)) return OTHER;
-  const hunks = heldPatch(record) ?? replacementsOf(input.edits);
-  return hunks === undefined ? OTHER : updateOf(path, hunks);
+  if (!Array.isArray(input.edits)) return OTHER_VIEW;
+  return updateView(input.file_path, heldPatch(record) ?? replacementHunks(input.edits, replacementOf));
 }
 
 /**
@@ -167,24 +127,11 @@ function multiEditOf(input: Fields, { record }: CallOutcome): ToolView {
  * else the content as added lines from line 1, cut long.
  */
 function writeOf(input: Fields, { record }: CallOutcome): ToolView {
-  const path = nameOf(input.file_path);
-  const content = partOf(input.content);
-  if (path === undefined || content === undefined) return OTHER;
+  if (partOf(input.content) === undefined) return OTHER_VIEW;
   const patch = heldPatch(record);
-  if (patch !== undefined) return updateOf(path, patch);
-  if (record?.type === "update" && record.hunks !== undefined) return updateOf(path, []);
-  const lines = diffLines("add", content);
-  const shown = lines.slice(0, WRITE_LINE_LIMIT);
-  const change = record?.type === "update" ? "update" : "create";
-  return {
-    kind: "edit",
-    path,
-    change,
-    hunks: [{ oldStart: null, newStart: 1, lines: shown }],
-    added: lines.length,
-    removed: 0,
-    omitted: lines.length - shown.length,
-  };
+  if (patch !== undefined) return updateView(input.file_path, patch);
+  if (record?.type === "update" && record.hunks !== undefined) return updateView(input.file_path, []);
+  return newFileView(input.file_path, input.content, record?.type);
 }
 
 /** What a command printed: stdout then stderr as Claude Code recorded them, else the lines of the result's text. */
@@ -194,21 +141,11 @@ function outputOf({ record, result }: CallOutcome): TextPart[] {
   return result === null ? [] : result.body.flatMap(partLines);
 }
 
-function commandOf(input: Fields, outcome: CallOutcome): ToolView {
-  const command = partOf(input.command);
-  return command === undefined
-    ? OTHER
-    : { kind: "command", command, output: outputOf(outcome), exitCode: outcome.record?.exitCode ?? null };
-}
+const commandOf = (input: Fields, outcome: CallOutcome): ToolView =>
+  commandView(input.command, outputOf(outcome), outcome.record?.exitCode ?? null);
 
-const counted = (amount: number, noun: string, plural = `${noun}s`): string =>
-  `${amount} ${amount === 1 ? noun : plural}`;
-
-function readOf(input: Fields, { record }: CallOutcome): ToolView {
-  const path = nameOf(input.file_path);
-  if (path === undefined) return OTHER;
-  return { kind: "read", path, detail: record?.numLines === undefined ? null : counted(record.numLines, "line") };
-}
+const readOf = (input: Fields, { record }: CallOutcome): ToolView =>
+  readView(input.file_path, record?.numLines === undefined ? null : counted(record.numLines, "line"));
 
 /** What a search reports: "5 matches in 2 files" when it counted both, else how many files it found. */
 function searchDetail(record: CallRecord | undefined): string | null {
@@ -217,10 +154,7 @@ function searchDetail(record: CallRecord | undefined): string | null {
   return record.numMatches === undefined ? files : `${counted(record.numMatches, "match", "matches")} in ${files}`;
 }
 
-function searchOf(input: Fields, { record }: CallOutcome): ToolView {
-  const pattern = nameOf(input.pattern);
-  return pattern === undefined ? OTHER : { kind: "search", pattern, detail: searchDetail(record) };
-}
+const searchOf = (input: Fields, { record }: CallOutcome): ToolView => searchView(input.pattern, searchDetail(record));
 
 /** The agent type Claude Code gives a sub-agent whose call names none. */
 const DEFAULT_AGENT_TYPE = "general-purpose";
@@ -342,30 +276,15 @@ function answerFields(recorded: Fields): Pick<CallRecord, "answers"> {
 const REFUSAL = "The user doesn't want to proceed with this tool use";
 
 /** Whether the person refused the call: an error result that starts with Claude Code's refusal. */
-function refused({ result }: CallOutcome): boolean {
-  if (result === null || !result.isError) return false;
-  const [first] = result.body;
-  return first?.kind === "text" && first.text.startsWith(REFUSAL);
-}
+const refused = ({ result }: CallOutcome): boolean =>
+  result?.isError === true && firstTextOf(result).startsWith(REFUSAL);
 
-/** The questions of an AskUserQuestion input, with the answers once Claude Code recorded them. */
-function askedOf(input: Fields, answers: ReadonlyMap<string, string> | undefined): AskedQuestion[] | undefined {
-  const { questions } = input;
-  if (!Array.isArray(questions)) return undefined;
-  const asked = questions.flatMap((entry) =>
-    isFields(entry) && typeof entry.question === "string"
-      ? [{ header: typeof entry.header === "string" ? entry.header : "", question: entry.question }]
-      : [],
-  );
-  return asked.length === 0
-    ? undefined
-    : asked.map((question) => ({ ...question, answer: answers?.get(question.question) ?? null }));
-}
-
+/** The questions of an AskUserQuestion call, with the answers once Claude Code recorded them. */
 function questionsOf(input: Fields, outcome: CallOutcome): ToolView {
   const answered = outcome.result !== null && !refused(outcome);
-  const questions = askedOf(input, answered ? outcome.record?.answers : undefined);
-  if (questions === undefined) return OTHER;
+  const answers = answered ? outcome.record?.answers : undefined;
+  const questions = askedQuestions(input.questions, (question) => answers?.get(question) ?? null);
+  if (questions.length === 0) return OTHER_VIEW;
   return {
     kind: "questions",
     questions,
@@ -426,5 +345,5 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
 export function toolViewOf(call: ToolCall, outcome: CallOutcome): ToolView {
   if (!OWN_REFUSAL.has(call.name) && refused(outcome))
     return { kind: "denied", tool: call.name, subject: subjectOf(call.input) };
-  return VIEWS.get(call.name)?.(call.input, outcome) ?? OTHER;
+  return VIEWS.get(call.name)?.(call.input, outcome) ?? OTHER_VIEW;
 }

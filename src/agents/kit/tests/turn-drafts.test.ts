@@ -7,7 +7,8 @@
 // | snapshots  | a turn changes after it was given                 | the one given stays as it was                        |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { TurnDrafts, type TurnItem } from "@herdr-ade/agent-port";
+import { TurnDrafts } from "@herdr-ade/agent-kit";
+import type { TurnItem } from "@herdr-ade/agent-port";
 
 const person = (id: string): TurnItem => ({ kind: "person", id, body: [], images: [] });
 const reply = (id: string): TurnItem => ({ kind: "agent-text", id, body: [] });

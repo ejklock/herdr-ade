@@ -12,35 +12,39 @@
 import {
   AnsweredCalls,
   TurnDrafts,
-  addBlock,
-  addValue,
+  callItems,
+  compactionNotice,
+  contentOf,
   elidedOf,
   imageReferenceOf,
+  interruptedNotice,
   isFields,
   isName,
   nameOrNull,
-  reviveInput,
+  personItems,
+  recordOfLine,
   textItem,
   timeOf,
-  type Content,
-  type ConversationSource,
   type Fields,
-  type FollowLine,
-  type ImageReference,
   type ItemPlace,
-  type NoticeItem,
-  type PersonItem,
-  type ToolCallItem,
-  type ToolResult,
-  type Turn,
-  type TurnItem,
+  type ParseLine,
+} from "@herdr-ade/agent-kit";
+import type {
+  ConversationSource,
+  FollowLine,
+  ImageReference,
+  NoticeItem,
+  ToolCallItem,
+  ToolResult,
+  Turn,
+  TurnItem,
 } from "@herdr-ade/agent-port";
 import { diffOf, toolViewOf } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
 export type ConversationOptions = {
   /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
-  parse?: (text: string) => unknown;
+  parse?: ParseLine;
 };
 
 /** The result of a tool call, as the line that carries it holds it, with the diff Pi recorded beside an edit's result. */
@@ -60,12 +64,10 @@ type Node = {
   results: readonly ResultOf[];
 };
 
-const COMPACTION_TEXT = "Conversation compacted";
 /** What Pi writes as the stop reason of an assistant message that wants its tool calls answered before it goes on. */
 const TOOL_USE = "toolUse";
 /** What Pi writes as the stop reason of an assistant message the person stopped. */
 const ABORTED = "aborted";
-const INTERRUPTED_TEXT = "Interrupted";
 /** Base64 text is four characters for every three bytes. */
 const BASE64_RATIO = 3 / 4;
 
@@ -95,29 +97,18 @@ function imageOf(block: unknown): ImageReference | undefined {
   };
 }
 
-/** The content of a message or a tool result: a string, a list of blocks, or a string the helper left out. */
-function readContent(content: unknown): Content {
-  const into: Content = { body: [], images: [] };
-  if (Array.isArray(content)) for (const block of content) addBlock(into, block, imageOf);
-  else addValue(into.body, content);
-  return into;
-}
-
 const messageOf = (line: Fields): Fields => (isFields(line.message) ? line.message : {});
 
-function callItem(id: string, block: Fields): ToolCallItem[] {
-  if (!isName(block.id) || !isName(block.name)) return [];
-  const revived = reviveInput(block.arguments);
-  const input = isFields(revived) ? revived : {};
-  const view = toolViewOf({ name: block.name, input }, { result: null, diff: undefined });
-  return [{ kind: "tool-call", id, callId: block.id, name: block.name, input, result: null, view }];
-}
+const NO_ANSWER = { result: null, diff: undefined };
 
 /** The items of one block of an assistant message; reasoning and blocks of an unknown type have none. */
 function agentItem(id: string, block: unknown): TurnItem[] {
   if (!isFields(block)) return [];
   if (block.type === "text") return textItem(id, block);
-  return block.type === "toolCall" ? callItem(id, block) : [];
+  if (block.type !== "toolCall") return [];
+  return callItems(id, { callId: block.id, name: block.name, input: block.arguments }, (call) =>
+    toolViewOf(call, NO_ANSWER),
+  );
 }
 
 /** The items of an assistant message, one per block that shows, in block order. */
@@ -138,21 +129,13 @@ function interruption(id: string, message: Fields): NoticeItem[] {
           .map((line) => line.trim())
           .find((line) => line !== "") ?? "")
       : "";
-  return [
-    { kind: "notice", id: `${id}:interrupted`, reason: "interrupted", text: said === "" ? INTERRUPTED_TEXT : said },
-  ];
-}
-
-/** The person's message; nothing for a message with neither text nor image. */
-function personItems(id: string, content: unknown): TurnItem[] {
-  const { body, images } = readContent(content);
-  return body.length === 0 && images.length === 0 ? [] : [{ kind: "person", id, body, images } satisfies PersonItem];
+  return [interruptedNotice(`${id}:interrupted`, said === "" ? undefined : said)];
 }
 
 /** The result of the tool call a `toolResult` message answers; none for a message that names no call. */
 function resultsOf(message: Fields): ResultOf[] {
   if (!isName(message.toolCallId)) return [];
-  const { body, images } = readContent(message.content);
+  const { body, images } = contentOf(message.content, imageOf);
   return [
     {
       callId: message.toolCallId,
@@ -169,7 +152,7 @@ const NOTHING: Added = { items: [], results: [] };
 function addedByMessage(message: Fields, id: string): Added {
   switch (message.role) {
     case "user":
-      return { items: personItems(id, message.content), results: [] };
+      return { items: personItems(id, contentOf(message.content, imageOf)), results: [] };
     case "assistant":
       return { items: [...agentItems(id, message.content), ...interruption(id, message)], results: [] };
     case "toolResult":
@@ -185,10 +168,7 @@ function addedBy(line: Fields, id: string): Added {
     case "message":
       return addedByMessage(messageOf(line), id);
     case "compaction":
-      return {
-        items: [{ kind: "notice", id, reason: "compaction", text: COMPACTION_TEXT } satisfies NoticeItem],
-        results: [],
-      };
+      return { items: [compactionNotice(id)], results: [] };
     default:
       return NOTHING;
   }
@@ -272,7 +252,7 @@ class DrawnTurns {
  * latest one joins what is drawn at a cost that does not grow with the entries held.
  */
 export class PiConversation implements ConversationSource {
-  private readonly parse: (text: string) => unknown;
+  private readonly parse: ParseLine;
   private nodes = new Map<string, Node>();
   private seen = new Set<number>();
   /** The ids some held entry names as its parent, so an entry that arrives after its child still changes the drawing. */
@@ -341,13 +321,8 @@ export class PiConversation implements ConversationSource {
   }
 
   private read(line: FollowLine): Node | undefined {
-    let value: unknown;
-    try {
-      value = this.parse(line.text);
-    } catch {
-      return undefined;
-    }
-    return isFields(value) ? readNode(value, line.start) : undefined;
+    const record = recordOfLine(line.text, this.parse);
+    return record === undefined ? undefined : readNode(record, line.start);
   }
 
   private hold(node: Node): void {

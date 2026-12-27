@@ -218,6 +218,7 @@ The `chat` mod's toggle (`src/ui/chat-toggle/`, mounted by `src/chat/main.ts`) r
 
 - `src/agents/port/src/snapshot.ts`: the snapshot's types, its parser and the shared key names. It imports nothing from Herdr.
 - `src/agents/port/src/conversation.ts` and `src/agents/claude-code/src/transcript.ts`: the conversation port and Claude Code's adapter of it. Neither imports Herdr; the chat view drives them.
+- `src/agents/kit/` (`@herdr-ade/agent-kit`): the parts an adapter is built from: the checks on a record's fields (`record-fields.ts`), text and images (`content-parts.ts`), the hunks of a change (`diff.ts`), the views of what a tool did (`tool-views.ts`), the items of a turn (`items.ts`) and the turns while lines arrive (`turn-drafts.ts`, `answered-calls.ts`). It names no agent and imports only the port; a part enters it once two adapters use it. `@herdr-ade/agent-kit/contract` holds the contract every conversation keeps, which each adapter runs in its `tests/port-conversation.test.ts` over sessions its agent wrote.
 - `src/usage/shown-chats.ts`: which terminals are chats on screen or open, from what Herdr lists. It imports nothing from Herdr.
 - `src/reader/read.ts`: `UsagePublisher`, which keeps one watch for the terminal of each chat on screen and sets `usage.byTerminal` through injected `shared`, `setShared` and watch starter.
 - `src/ui/usage-bar/parts.ts` and `src/ui/usage-bar/view/draw-usage-bar.ts`: the words, levels and forecasts of the usage bar, and its drawing.

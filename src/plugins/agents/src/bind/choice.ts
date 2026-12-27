@@ -2,7 +2,8 @@
 // while there is no exact evidence: it holds for the process and the title it was made under, and gives way to a session
 // the helper names. The memory of the choices is given by the caller, so that every chat pane of a terminal, and one opened
 // after another closed, knows them; it holds one small entry per terminal a person chose for.
-import { isFields, type HelperRunners, type HelperTarget } from "@herdr-ade/agent-port";
+import { isFields } from "@herdr-ade/agent-kit";
+import type { HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
 import type { BindableTerminal, Binding, OtherHarnessBinding, TerminalBinder } from "./bind.ts";
 
 /** A conversation to choose, with what a person knows it by. */

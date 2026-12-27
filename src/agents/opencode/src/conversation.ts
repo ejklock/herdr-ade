@@ -9,28 +9,33 @@
 import {
   TurnDrafts,
   addValue,
+  callItems,
+  compactionNotice,
+  interruptedNotice,
   isFields,
   isName,
   isWhole,
   nameOf,
-  reviveInput,
+  recordOfLine,
   textItem,
-  type AgentView,
-  type ConversationSource,
   type Fields,
-  type FollowLine,
-  type NoticeItem,
-  type TextPart,
-  type ToolCallItem,
-  type Turn,
-  type TurnItem,
+  type ParseLine,
+} from "@herdr-ade/agent-kit";
+import type {
+  AgentView,
+  ConversationSource,
+  FollowLine,
+  TextPart,
+  ToolCallItem,
+  Turn,
+  TurnItem,
 } from "@herdr-ade/agent-port";
 import { resultOf, toolViewOf } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
 export type ConversationOptions = {
   /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
-  parse?: (text: string) => unknown;
+  parse?: ParseLine;
 };
 
 /** The end of a sub-agent that worked in the background, as a `synthetic` message tells it. */
@@ -49,8 +54,6 @@ type Row = {
   agentEnd: AgentEnd | undefined;
 };
 
-const COMPACTION_TEXT = "Conversation compacted";
-const INTERRUPTED_TEXT = "Interrupted";
 /** The agent OpenCode starts with, which is its ordinary mode. */
 const ORDINARY_AGENT = "build";
 /** The tags OpenCode puts around what a background sub-agent said last. */
@@ -59,12 +62,13 @@ const BACKGROUND_RESULT = /^<background-result [^\n]*>\n([\s\S]*?)\n?<\/backgrou
 const fieldsOf = (value: unknown): Fields => (isFields(value) ? value : {});
 
 function callItem(id: string, part: Fields): ToolCallItem[] {
-  if (!isName(part.id) || !isName(part.name)) return [];
   const state = fieldsOf(part.state);
-  const input = fieldsOf(reviveInput(state.input));
-  const result = resultOf(state);
-  const view = toolViewOf({ name: part.name, input, metadata: fieldsOf(state.metadata), result });
-  return [{ kind: "tool-call", id, callId: part.id, name: part.name, input, result, view }];
+  const [metadata, result] = [fieldsOf(state.metadata), resultOf(state)];
+  const recorded = { callId: part.id, name: part.name, input: state.input };
+  return callItems(id, recorded, (call) => toolViewOf({ ...call, metadata, result })).map((call) => ({
+    ...call,
+    result,
+  }));
 }
 
 function partItems(messageId: string, part: unknown): TurnItem[] {
@@ -78,8 +82,7 @@ function partItems(messageId: string, part: unknown): TurnItem[] {
 function errorItems(messageId: string, error: unknown): TurnItem[] {
   if (!isFields(error)) return [];
   const id = `${messageId}:error`;
-  if (error.type === "aborted")
-    return [{ kind: "notice", id, reason: "interrupted", text: INTERRUPTED_TEXT } satisfies NoticeItem];
+  if (error.type === "aborted") return [interruptedNotice(id)];
   const message = nameOf(error.message);
   return message === undefined ? [] : [{ kind: "agent-text", id, body: [{ kind: "text", text: message }] }];
 }
@@ -98,7 +101,7 @@ function agentEndOf(data: Fields): AgentEnd | undefined {
 }
 
 const compactionItems = (id: string, data: Fields): TurnItem[] =>
-  data.status === "completed" ? [{ kind: "notice", id, reason: "compaction", text: COMPACTION_TEXT }] : [];
+  data.status === "completed" ? [compactionNotice(id)] : [];
 
 type Added = Partial<Pick<Row, "startsTurn" | "ends" | "agent" | "items" | "agentEnd">>;
 
@@ -171,7 +174,7 @@ type Drawn = { from: number; turn: Turn };
  * running turn brings, costs that turn and no more, however long the conversation is.
  */
 export class OpenCodeConversation implements ConversationSource {
-  private readonly parse: (text: string) => unknown;
+  private readonly parse: ParseLine;
   private rows: Row[] = [];
   private drawn: Drawn[] = [];
   private given: readonly Turn[] = [];
@@ -230,12 +233,8 @@ export class OpenCodeConversation implements ConversationSource {
   }
 
   private read(line: FollowLine): Row | undefined {
-    try {
-      const value = this.parse(line.text);
-      return isFields(value) ? readRow(value, line.start) : undefined;
-    } catch {
-      return undefined;
-    }
+    const record = recordOfLine(line.text, this.parse);
+    return record === undefined ? undefined : readRow(record, line.start);
   }
 
   /** Marks what a message changes: its own turn and, for a sub-agent's end, the turn of the call it settles. */

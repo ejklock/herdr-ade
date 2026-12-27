@@ -12,9 +12,9 @@ import {
   reviveInput,
   textItem,
   type Content,
-} from "#port/content-parts.ts";
-import { isFields, isName, isWhole, nameOf, nameOrNull, timeOf } from "#port/record-fields.ts";
-import type { ElidedPart, ImageReference, TextPart } from "#port/conversation.ts";
+} from "#kit/content-parts.ts";
+import { isFields, isName, isWhole, nameOf, nameOrNull, timeOf } from "#kit/record-fields.ts";
+import type { ElidedPart, ImageReference, TextPart } from "@herdr-ade/agent-port";
 
 // How the parts every adapter shares are read from a transcript line: the checks on an unknown value, the references
 // the follower's helper leaves in place of what it cut out, and the text joined around them.

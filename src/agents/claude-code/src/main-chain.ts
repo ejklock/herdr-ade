@@ -1,6 +1,6 @@
 // The one rule of which lines of a Claude Code transcript belong to the conversation itself, shared by every reader of
 // the transcript.
-import { isName, type Fields } from "@herdr-ade/agent-port";
+import { isName, type Fields } from "@herdr-ade/agent-kit";
 
 /**
  * Whether a line belongs to the conversation, and not to a teammate's or, in a session's transcript, to a sub-agent's.

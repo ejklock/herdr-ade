@@ -41,6 +41,7 @@ const PLUGIN = "^src/plugins/[^/]+";
 // The layers, as the paths that hold them.
 const KERNEL = `^src/core/kernel/src/|${PLUGIN}/src/kernel/`;
 const PORT = "^src/agents/port/src/";
+const AGENT_KIT = "^src/agents/kit/src/";
 // Every file of a program's folder is pure but the ones that build elements (`view.ts`, `view/`), assemble the program
 // (`program.ts`) and name what it exports (`index.ts`).
 const PROGRAM_LOGIC = `${PLUGIN}/src/ui/[^/]+/(?!view\\.ts$|view/|program\\.ts$|index\\.ts$)`;
@@ -173,12 +174,28 @@ const forbidden = [
     name: "agent-knows-no-other-agent",
     severity: "error",
     comment:
-      "An agent package serves one harness and imports no other harness, by path or by package name; only the port is shared. Move what two harnesses need into the port (@herdr-ade/agent-port), or let the plugin pass it in as an argument.",
+      "An agent package serves one harness and imports no other harness, by path or by package name; only the port and the kit are shared. Move what two harnesses need into the kit (@herdr-ade/agent-kit), or let the plugin pass it in as an argument.",
     from: { path: "^src/agents/([^/]+)/" },
     to: {
       path: ["^src/agents/[^/]+/", "^@herdr-ade/agent-[^/]+(/|$)"],
-      pathNot: ["^src/agents/$1/", "^src/agents/port/", "^@herdr-ade/agent-$1(/|$)", "^@herdr-ade/agent-port(/|$)"],
+      pathNot: ["^src/agents/($1|port|kit)/", "^@herdr-ade/agent-($1|port|kit)(/|$)"],
     },
+  },
+  {
+    name: "agent-port-imports-nothing",
+    severity: "error",
+    comment:
+      "The agent port is the contract and imports nothing outside its own package. Put a part an adapter is built from in the kit (@herdr-ade/agent-kit).",
+    from: { path: PORT },
+    to: { pathNot: "^src/agents/port/" },
+  },
+  {
+    name: "agent-kit-imports-the-port-only",
+    severity: "error",
+    comment:
+      "The agent kit serves every adapter and imports only the port. Keep what one agent alone needs in that agent's package.",
+    from: { path: AGENT_KIT },
+    to: { pathNot: "^src/agents/(kit|port)/" },
   },
   {
     name: "agent-knows-no-host-and-no-plugin",
