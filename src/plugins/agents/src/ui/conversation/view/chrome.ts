@@ -3,12 +3,13 @@
 // terminal; and the Latest button over the rows.
 import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Button, h_flex, v_flex } from "gpui-base";
 import { ENTER, ENTER_RISE, STATUS_PULSE, type Palette } from "@herdr-ade/look";
 import type { SessionState } from "#chat-view/session.ts";
 import type { ChatState, Status } from "#chat-view/state.ts";
 import type { ColumnWidth } from "#kernel/options.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
+import { drawChoices, type ChoicesEnv } from "#ui/conversation/view/draw-choices.ts";
 import { drawProgramIcon, type ProgramIcon } from "#ui/program-icon.ts";
 
 /** The space between the chat's sides and what it draws. */
@@ -85,6 +86,7 @@ function wording(view: SessionState, chat: ChatState): { headline: string; hint:
     case "unsupported":
     case "failed":
     case "stopped":
+    case "choosing":
       return { headline: view.text, hint: view.hint };
     case "finding":
       return { headline: FINDING_HEADLINE, hint: undefined };
@@ -94,8 +96,21 @@ function wording(view: SessionState, chat: ChatState): { headline: string; hint:
   }
 }
 
+const choicesEnv = ({ palette, send }: ChromeEnv): ChoicesEnv => ({
+  palette,
+  now: Date.now(),
+  choose: (sessionId) => send({ type: "choice", act: { type: "choose", sessionId } }),
+});
+
+/** The buttons under what the chat says: back to what a list was opened over, and to the terminal. */
+const wayBack = (env: ChromeEnv, view: SessionState, chat: ChatState): Element[] => [
+  ...(view.kind === "choosing" && view.back ? [choiceButton(env, "Back", { type: "close" })] : []),
+  terminalButton(env, chat),
+];
+
 /**
- * What the chat says when there is no conversation to draw: the agent, a headline, a hint and the way back to the terminal.
+ * What the chat says when there is no conversation to draw: the agent, a headline, a hint, the conversations to choose from
+ * when there are, and the way back to the terminal.
  *
  * @param {ChromeEnv} env - The colors and the way to send a press.
  * @param {ColumnWidth} width - The chat column's largest width.
@@ -110,7 +125,13 @@ export function drawMessage(env: ChromeEnv, width: ColumnWidth, view: SessionSta
   const { headline, hint } = wording(view, chat);
   rows.push(div().text_size(BODY_TEXT).child(headline));
   if (hint !== undefined) rows.push(quietLine(palette, hint));
-  rows.push(terminalButton(env, chat, 6));
+  if (view.kind === "choosing") rows.push(...drawChoices(choicesEnv(env), view.candidates));
+  rows.push(
+    h_flex()
+      .mt(6)
+      .gap(8)
+      .children(wayBack(env, view, chat)),
+  );
   return v_flex()
     .size_full()
     .items_center()
@@ -142,12 +163,27 @@ export function drawHeader(env: ChromeEnv, chat: ChatState): Element {
         ? agentRow(chat, palette)
         : div().text_size(BODY_TEXT).font_medium().child("Conversation"),
     )
-    .child(terminalButton(env, chat, 0));
+    .child(terminalButton(env, chat));
 }
 
 /** The line under the header with what the session warns of. */
 export const drawNotice = (palette: Palette, notice: string): Element =>
   div().w_full().px(SIDE_PADDING).py(6).text_size(LABEL_TEXT).text_color(palette.get("blocked")).child(notice);
+
+/** The line under the header of a conversation a person chose, with the way to choose another. */
+export const drawChosen = (env: ChromeEnv): Element =>
+  h_flex()
+    .w_full()
+    .px(SIDE_PADDING)
+    .py(4)
+    .flex_shrink_0()
+    .items_center()
+    .justify_between()
+    .child(quietLine(env.palette, "You chose this conversation: the terminal does not say which one it shows."))
+    .child(choiceButton(env, "Choose another", { type: "open" }));
+
+/** The button that opens the list of conversations to choose from, over an empty one. */
+export const drawChoose = (env: ChromeEnv): Element => choiceButton(env, "Choose a conversation", { type: "open" });
 
 /**
  * The button that fades in once the person scrolled up and takes them back to the newest row.
@@ -207,19 +243,29 @@ function statusDot(status: Status, palette: Palette): Element {
 }
 
 /** The button that turns this chat pane back into its terminal. */
-const terminalButton = ({ palette, send }: ChromeEnv, chat: ChatState, top: number): Element =>
-  h_flex()
-    .id("chat-terminal")
+const terminalButton = ({ palette, send }: ChromeEnv, chat: ChatState): Element =>
+  roundButton(palette, h_flex().id("chat-terminal"))
+    .on_click(() => send({ type: "appEvent", msg: { type: "back" } }))
+    .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
+    .child(div().text_size(LABEL_TEXT).font_medium().child(chat.action));
+
+/** A button that opens the list of conversations, or closes it. */
+const choiceButton = ({ palette, send }: ChromeEnv, label: string, act: { type: "open" | "close" }): Element =>
+  roundButton(palette, Button.new(`chat-choice-${act.type}`).flex().flex_row())
+    .accessibility_label(label)
+    .on_click(() => send({ type: "choice", act }))
+    .child(div().text_size(LABEL_TEXT).font_medium().child(label));
+
+/** The shape and colors of the chat's own buttons. */
+const roundButton = <T extends Element>(palette: Palette, button: T): T =>
+  button
     .h(BUTTON_HEIGHT)
     .px(12)
     .gap(6)
-    .mt(top)
+    .flex_shrink_0()
     .items_center()
     .rounded_full()
     .cursor_pointer()
     .bg(palette.get("raised"))
     .text_color(palette.get("foreground"))
-    .hover((style) => style.bg(palette.get("hover")))
-    .on_click(() => send({ type: "appEvent", msg: { type: "back" } }))
-    .child(svg("mods/chat-view/square-terminal.svg").size(14).text_color(palette.get("muted")))
-    .child(div().text_size(LABEL_TEXT).font_medium().child(chat.action));
+    .hover((style) => style.bg(palette.get("hover")));

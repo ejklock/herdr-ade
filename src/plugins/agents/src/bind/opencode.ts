@@ -10,14 +10,18 @@ import {
   type BindHarness,
   type Binding,
 } from "./bind.ts";
+import type { ChoiceHarness } from "./choice.ts";
 import type { MachineSystem } from "@herdr-ade/agent-port";
 
-const SESSION = /^session (ses_[0-9A-Za-z_-]{1,124})$/;
+const SESSION_ID = /^ses_[0-9A-Za-z_-]{1,124}$/;
+const SESSION_WORD = "session ";
+
+type Untold = Pick<Extract<Binding, { kind: "cant-tell" }>, "reason" | "mayBeEmpty">;
 
 const NO_TITLE = "Herdr does not say the title of the terminal, which is where OpenCode names its conversation";
 
 /** What each word of the helper's answer says when it names no session, and how long that is kept. */
-const UNTOLD: ReadonlyMap<string, Answer> = new Map(
+const UNTOLD: ReadonlyMap<string, { untold: Untold; keptForMs: number }> = new Map(
   (
     [
       [
@@ -33,25 +37,26 @@ const UNTOLD: ReadonlyMap<string, Answer> = new Map(
         SESSION_KEPT_MS,
       ],
     ] as const
-  ).map(([word, untold, keptForMs]) => {
-    const binding: Binding = { kind: "cant-tell", ...untold };
-    return [word, { binding, keptForMs }];
-  }),
+  ).map(([word, untold, keptForMs]) => [word, { untold, keptForMs }]),
 );
 
 /**
  * The binding the helper's `opencode-session` answer states: the word and, below it, the database's path, which is left
- * out where there is none.
+ * out where there is none. The database is where a person chooses a conversation from when the word names none.
  */
 function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
   const [said = "", database, ...rest] = stdout.replace(/\n$/, "").split("\n");
   const untold = UNTOLD.get(said);
-  if (untold !== undefined) return untold;
-  const sessionId = SESSION.exec(said)?.[1];
-  if (sessionId === undefined || database === undefined || rest.length > 0 || !isAbsoluteOn(database, system))
+  const store = database !== undefined && isAbsoluteOn(database, system) ? database : undefined;
+  if (untold !== undefined) {
+    const binding: Binding = { kind: "cant-tell", ...untold.untold, ...(store === undefined ? {} : { store }) };
+    return { binding, keptForMs: untold.keptForMs };
+  }
+  const sessionId = said.startsWith(SESSION_WORD) ? said.slice(SESSION_WORD.length) : "";
+  if (!SESSION_ID.test(sessionId) || store === undefined || rest.length > 0)
     return temporary("the helper's answer was not a session id and the path of its database");
   return {
-    binding: { kind: "bound", agent: "opencode", sessionId, transcript: database },
+    binding: { kind: "bound", agent: "opencode", sessionId, transcript: store },
     keptForMs: SESSION_KEPT_MS,
   };
 }
@@ -61,4 +66,11 @@ export const OPENCODE_BIND: BindHarness = {
   refuses: ({ title = "" }) => (title === "" ? NO_TITLE : undefined),
   asks: ({ title = "" }, pid) => ["opencode-session", String(pid), title],
   answer: answerOf,
+};
+
+/** The sessions of a folder in OpenCode's database, for a person to choose from. */
+export const OPENCODE_CHOICE: ChoiceHarness = {
+  agent: "opencode",
+  asks: (database, folder, most) => ["opencode-sessions", database, folder, String(most)],
+  isSession: (id) => SESSION_ID.test(id),
 };

@@ -21,7 +21,7 @@ const BUSY: Duration = Duration::from_secs(1);
 
 const READABLE: [(&str, &[&str]); 5] = [
     ("migration", &["id"]),
-    ("session_v2", &["id", "title", "revert"]),
+    ("session_v2", &["id", "title", "revert", "parent_id", "directory", "time_updated"]),
     ("session_message", &["id", "session_id", "type", "seq", "time_updated", "data"]),
     ("session_part", &["message_id", "ordinal", "type", "time_updated", "data"]),
     ("event_sequence", &["aggregate_id", "seq"]),
@@ -30,6 +30,12 @@ const READABLE: [(&str, &[&str]); 5] = [
 /// Every statement the helper runs; `open` compiles each before any is used.
 pub(super) mod sql {
     pub const TITLES: &str = "SELECT id, title FROM session_v2 WHERE title IS NOT NULL";
+    /// The sessions a person opened in a folder, given as it was named and where it really is, newest first.
+    pub const SESSIONS_OF: &str = "SELECT id, title, time_updated FROM session_v2
+        WHERE parent_id IS NULL AND directory IN (?1, ?2) ORDER BY time_updated DESC LIMIT ?3";
+    /// What the person last wrote in a session. The `+` keeps SQLite on the index of (session, position).
+    pub const LAST_ASKED: &str = "SELECT data FROM session_message
+        WHERE session_id = ?1 AND +type = 'user' ORDER BY seq DESC LIMIT 1";
     pub const REVERT: &str = "SELECT revert FROM session_v2 WHERE id = ?1";
     pub const SEQ_OF: &str = "SELECT seq FROM session_message WHERE session_id = ?1 AND id = ?2";
     pub const COUNTER: &str = "SELECT seq FROM event_sequence WHERE aggregate_id = ?1";
@@ -45,7 +51,8 @@ pub(super) mod sql {
         WHERE message_id = ?1 AND +type IN ('text', 'tool') ORDER BY ordinal";
     pub const LAST_CHANGE: &str = "SELECT max(time_updated) FROM session_part WHERE message_id = ?1";
     pub(super) const MARKED: &str = "SELECT id FROM migration WHERE id = ?1";
-    pub(super) const ALL: [&str; 9] = [TITLES, REVERT, SEQ_OF, COUNTER, PAGE, AFTER, PARTS, LAST_CHANGE, MARKED];
+    pub(super) const ALL: [&str; 11] =
+        [TITLES, SESSIONS_OF, LAST_ASKED, REVERT, SEQ_OF, COUNTER, PAGE, AFTER, PARTS, LAST_CHANGE, MARKED];
 }
 
 /// What opening the database came to.
@@ -112,7 +119,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("reader-helper-store-{}", std::process::id()));
         fs::create_dir_all(&folder).expect("the folder is created");
         let path = folder.join("opencode.db");
-        let schema = "CREATE TABLE credential (id text, value text); CREATE TABLE session_v2 (id text, title text, directory text);
+        let schema = "CREATE TABLE credential (id text, value text); CREATE TABLE session_v2 (id text, title text, share text);
             CREATE VIEW event_sequence AS SELECT value AS aggregate_id, 1 AS seq FROM credential;";
         Connection::open(&path).and_then(|database| database.execute_batch(schema)).expect("the database is written");
         let opened = open(&path).expect("the file opens");
@@ -123,7 +130,7 @@ mod tests {
         for refused in [
             "SELECT value FROM credential",
             "SELECT count(*) FROM credential",
-            "SELECT directory FROM session_v2",
+            "SELECT share FROM session_v2",
             "SELECT seq FROM event_sequence",
             "SELECT load_extension('x')",
             "UPDATE session_v2 SET title = 'x'",

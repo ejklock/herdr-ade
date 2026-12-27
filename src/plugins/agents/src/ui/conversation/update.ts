@@ -56,7 +56,12 @@ type Conversation = Extract<SessionState, { kind: "conversation" }>;
 const LANDING_MS = 500;
 
 /** What a conversation state holds besides its source and turns, which are compared by identity. */
-const CONVERSATION_SETTINGS = ["epoch", "earlier", "notice", "permissionLabel", "shellPrefix"] as const;
+const CONVERSATION_SETTINGS = ["epoch", "earlier", "notice", "permissionLabel", "shellPrefix", "choice"] as const;
+
+type Choosing = Extract<SessionState, { kind: "choosing" }>;
+
+const sameChoosing = (a: Choosing, b: Choosing): boolean =>
+  a.candidates === b.candidates && a.back === b.back && a.hint === b.hint;
 
 const sameConversation = (a: Conversation, b: Conversation): boolean =>
   a.source === b.source && a.turns === b.turns && CONVERSATION_SETTINGS.every((key) => a[key] === b[key]);
@@ -72,6 +77,7 @@ const sameConversation = (a: Conversation, b: Conversation): boolean =>
 export function sameSession(a: SessionState, b: SessionState): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "conversation") return b.kind === "conversation" && sameConversation(a, b);
+  if (a.kind === "choosing") return b.kind === "choosing" && sameChoosing(a, b);
   return !("text" in a) || ("text" in b && a.text === b.text && a.hint === b.hint);
 }
 
@@ -481,11 +487,12 @@ function sessionChangedStep(model: Model, state: SessionState): Step {
 
 /**
  * What is sent to parts of the program: the input card's, the request card's, the sub-agent's, the pictures', the
- * scroll's, the pane's or the keyboard asks', and a tick's look, which most of them take a part of.
+ * scroll's, the pane's or the keyboard asks', a tick's look, which most of them take a part of, and what the person does
+ * about which conversation is shown, which the session takes.
  */
 type PartMsg = Extract<
   Msg,
-  { type: "composer" | "request" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" }
+  { type: "composer" | "request" | "subAgent" | "images" | "scroll" | "pane" | "keyboard" | "look" | "choice" }
 >;
 
 function partStep(model: Model, msg: PartMsg): Step {
@@ -506,6 +513,8 @@ function partStep(model: Model, msg: PartMsg): Step {
       return keyboardStep(model, msg.msg);
     case "look":
       return lookStep(model, msg);
+    case "choice":
+      return [model, [{ type: "choice", act: msg.act }]];
   }
 }
 

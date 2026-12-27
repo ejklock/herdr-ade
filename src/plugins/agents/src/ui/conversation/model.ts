@@ -256,7 +256,9 @@ export type AppCommand =
 export type Msg =
   /** The session's state changed because something finished; always a new model, so each change is drawn once. */
   | { readonly type: "sessionChanged"; readonly state: SessionState }
-  /** What the session said after it was told what the chat sees; the same model when it says what is shown. */
+  /** What the person does about which conversation the chat shows. */
+  | { readonly type: "choice"; readonly act: ChoiceAct }
+  /** What the session said after it was told what the chat sees or what the person chose; the same model when it says what is shown. */
   | { readonly type: "sessionRead"; readonly state: SessionState }
   /** The reading of the app, taken at each draw and sent when it differs from the last. */
   | { readonly type: "seen"; readonly seen: Seen }
@@ -307,8 +309,17 @@ export type ObserveCommand = {
   readonly open: readonly string[];
 };
 
+/** Opening the list of conversations to choose from, going back from it, and choosing one. */
+export type ChoiceAct =
+  | { readonly type: "open" }
+  | { readonly type: "close" }
+  | { readonly type: "choose"; readonly sessionId: string };
+
+/** Tell the session what the person does about which conversation it follows. */
+export type ChoiceCommand = { readonly type: "choice"; readonly act: ChoiceAct };
+
 /**
- * What the program asks of the host: the session's look, a method of the shared composer, something done to the composer's
+ * What the program asks of the host: the session's look and which conversation it follows, a method of the shared composer, something done to the composer's
  * field, a read or a pick of the completion menu, a recall or a caret of the sent messages' arrows, the showing of a
  * sub-agent's conversation by the list, what the request card asks of the terminal's screen, what the sub-agent's part asks, what
  * the pictures' part asks, what the scroll's part asks, what the pane's part asks, what the asks for the keyboard need,
@@ -316,6 +327,7 @@ export type ObserveCommand = {
  */
 export type Command =
   | ObserveCommand
+  | ChoiceCommand
   | ComposerCommand
   | FieldCommand
   | MenuCommand

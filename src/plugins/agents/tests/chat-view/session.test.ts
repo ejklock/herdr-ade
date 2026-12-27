@@ -12,6 +12,7 @@ import { CLAUDE_CODE_BIND, TerminalBinder, type BindableTerminal, type Binding }
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import type { SubAgentSource } from "../../src/chat-view/subagents.ts";
+import type { Candidate, Candidates } from "../../src/bind/choice.ts";
 import type {
   CommandsAnswer,
   ConversationSource,
@@ -216,7 +217,7 @@ function subAgentSource(fakes: SubAgentFakes): SubAgentSource {
   };
 }
 
-function harness(subAgents?: SubAgentSource): Harness {
+function harness(subAgents?: SubAgentSource, choice?: SessionAdapter["choice"]): Harness {
   const clock = new FakeClock();
   const hcCalls: string[][] = [];
   const bindCalls: BindableTerminal[] = [];
@@ -262,6 +263,7 @@ function harness(subAgents?: SubAgentSource): Harness {
       return made;
     },
     ...(subAgents === undefined ? {} : { subAgents }),
+    ...(choice === undefined ? {} : { choice }),
   };
   const session = new ChatSession({
     hc: async (args) => {
@@ -1897,5 +1899,171 @@ describe("a terminal whose session is told from its title", () => {
     h.session.observe(observation({ turn: 2 }));
     await settle();
     assert.deepEqual(turnsOf(h.session), ["first"]);
+  });
+});
+
+describe("choosing the conversation of a terminal", () => {
+  const STORE = "/home/me/opencode.db";
+  const candidate = (sessionId: string, title = "Greeting"): Candidate => ({
+    sessionId,
+    title,
+    updatedAt: 1,
+    asked: undefined,
+  });
+  const BOTH = [candidate(SESSION_A), candidate(SESSION_B)];
+  const several: Binding = { kind: "cant-tell", reason: "more than one has it", store: STORE };
+  const unnamed: Binding = { kind: "cant-tell", reason: "not named yet", mayBeEmpty: true, store: STORE };
+  const chosen = (id: string): Binding => ({
+    kind: "bound",
+    agent: "opencode",
+    sessionId: id,
+    transcript: STORE,
+    chosen: true,
+  });
+
+  /** A harness whose binder answers so until a conversation is chosen, and then with the one chosen. */
+  async function choosing(untold: Binding, listed: Candidates = { kind: "listed", candidates: BOTH }) {
+    const calls = { lists: [] as [string, string, string][], chosen: [] as [string | undefined, string, string][] };
+    const answer = { list: listed };
+    const h = harness(undefined, {
+      list: async ({ terminal }, store, folder) => {
+        calls.lists.push([terminal, store, folder]);
+        return answer.list;
+      },
+      choose: ({ title }, store, id) => {
+        calls.chosen.push([title, store, id]);
+        h.binding.answer = chosen(id);
+      },
+    });
+    h.hcAnswer.title = "OC | Greeting";
+    h.binding.answer = untold;
+    h.session.observe(observation({ title: "OC | Greeting" }));
+    await settle();
+    return { h, calls, answer };
+  }
+
+  const listOf = (session: ChatSession): readonly string[] | undefined => {
+    const state = session.state();
+    return state.kind === "choosing" ? state.candidates.map(({ sessionId }) => sessionId) : undefined;
+  };
+  const choiceOf = (session: ChatSession): string | undefined => {
+    const state = session.state();
+    return state.kind === "conversation" ? state.choice : undefined;
+  };
+
+  it("offers the folder's conversations when the terminal can be in more than one", async () => {
+    const { h, calls } = await choosing(several);
+    const state = h.session.state();
+    assert.deepEqual(state, {
+      kind: "choosing",
+      text: "Choose a conversation",
+      hint: "More than one has it.",
+      candidates: BOTH,
+      back: false,
+    });
+    assert.deepEqual(calls.lists, [["t7", STORE, "/work"]]);
+  });
+
+  it("follows the one chosen, says a person chose it, and offers to choose another", async () => {
+    const { h, calls } = await choosing(several);
+    h.session.choose(SESSION_B);
+    await settle();
+    assert.deepEqual(calls.chosen, [["OC | Greeting", STORE, SESSION_B]]);
+    assert.deepEqual([turnsOf(h.session), choiceOf(h.session)], [["first"], "made"]);
+    h.session.openChoice();
+    await settle();
+    const state = h.session.state();
+    assert.deepEqual([listOf(h.session), state.kind === "choosing" && state.back], [[SESSION_A, SESSION_B], true]);
+    h.session.closeChoice();
+    assert.deepEqual([turnsOf(h.session), h.followers.length], [["first"], 1]);
+    h.session.openChoice();
+    await settle();
+    h.session.choose(SESSION_A);
+    await settle();
+    assert.deepEqual(
+      h.followers.map(({ closed }) => closed),
+      [true, false],
+    );
+  });
+
+  it("goes back to the same conversation when it is chosen again", async () => {
+    const { h } = await choosing(several);
+    h.session.choose(SESSION_B);
+    await settle();
+    h.session.openChoice();
+    await settle();
+    h.session.choose(SESSION_B);
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+    await settle();
+    assert.deepEqual([h.followers.length, h.followers[0]?.closed], [1, false]);
+  });
+
+  it("is offered on an empty chat, which stays until the person asks for it", async () => {
+    const { h, calls } = await choosing(unnamed);
+    assert.deepEqual([kindOf(h.session), choiceOf(h.session), calls.lists.length], ["conversation", "offered", 0]);
+    h.session.openChoice();
+    assert.deepEqual([kindOf(h.session), listOf(h.session)], ["choosing", []]);
+    await settle();
+    assert.deepEqual(listOf(h.session), [SESSION_A, SESSION_B]);
+    h.session.closeChoice();
+    assert.equal(choiceOf(h.session), "offered");
+  });
+
+  it("ends when the title comes to tell the conversation", async () => {
+    const { h } = await choosing(several);
+    h.hcAnswer.title = "OC | One";
+    h.binding.answer = bound(SESSION_A);
+    h.session.observe(observation({ title: "OC | One" }));
+    await settle();
+    assert.deepEqual([turnsOf(h.session), choiceOf(h.session)], [["first"], undefined]);
+    h.session.openChoice();
+    assert.equal(kindOf(h.session), "conversation");
+  });
+
+  it("reads the list again while it is on screen, and keeps it when nothing changed", async () => {
+    const { h, calls, answer } = await choosing(several);
+    const before = h.session.state();
+    answer.list = { kind: "listed", candidates: [candidate(SESSION_A), candidate(SESSION_B)] };
+    await h.clock.advance(10_000);
+    const again = h.session.state();
+    assert.equal(calls.lists.length, 2);
+    assert.ok(before.kind === "choosing" && again.kind === "choosing" && before.candidates === again.candidates);
+    answer.list = { kind: "listed", candidates: [candidate(SESSION_B)] };
+    await h.clock.advance(10_000);
+    assert.deepEqual(listOf(h.session), [SESSION_B]);
+  });
+
+  it("says why there is nothing to choose", async () => {
+    const hintOf = ({ h }: { h: Harness }): unknown => {
+      const state = h.session.state();
+      return [state.kind, "hint" in state && state.hint];
+    };
+    const none = await choosing(several, { kind: "listed", candidates: [] });
+    const nothing = "This folder has no conversation to choose.";
+    assert.deepEqual(hintOf(none), ["cant-tell", `More than one has it. ${nothing}`]);
+    const failed = await choosing(several, { kind: "unknown", reason: "no helper" });
+    assert.deepEqual(hintOf(failed), ["cant-tell", "More than one has it. No helper."]);
+    const asked = await choosing(unnamed, { kind: "listed", candidates: [] });
+    asked.h.session.openChoice();
+    await settle();
+    assert.deepEqual(hintOf(asked), ["choosing", nothing]);
+  });
+
+  it("takes no conversation that is not in the list, and none once the chat left the terminal", async () => {
+    const { h, calls } = await choosing(several);
+    h.session.choose("ses_other");
+    h.session.observe(observation(null));
+    h.session.choose(SESSION_A);
+    await settle();
+    assert.deepEqual([calls.chosen, kindOf(h.session)], [[], "no-conversation"]);
+  });
+
+  it("is not offered for an agent whose conversations cannot be listed", async () => {
+    const h = harness();
+    h.binding.answer = several;
+    h.session.observe(observation());
+    await settle();
+    h.session.openChoice();
+    assert.equal(kindOf(h.session), "cant-tell");
   });
 });
