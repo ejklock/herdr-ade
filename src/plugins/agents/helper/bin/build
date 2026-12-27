@@ -62,8 +62,10 @@ $entry"
   echo "wrote $dist/manifest.json"
 }
 
-# The Rust image of test/perf/Dockerfile, which has a musl C compiler.
-image=$(sed -n 's/^FROM \(rust:[^ ]*\) AS helper-build$/\1/p' "$root/test/perf/Dockerfile")
+# The Rust image of test/perf/Dockerfile, which has a musl C compiler; nothing where that file is not.
+rust_image() {
+  [ ! -f "$root/test/perf/Dockerfile" ] || sed -n 's/^FROM \(rust:[^ ]*\) AS helper-build$/\1/p' "$root/test/perf/Dockerfile"
+}
 
 build_in_image() {
   mkdir -p "$cargo_target/cargo-home"
@@ -78,7 +80,7 @@ build_host_target() {
   host=$(rustc -vV | sed -n 's/^host: //p')
   [ -n "$host" ] || die "rustc did not report its host target"
   target=$host
-  in_image=
+  image=
   case $host in
     *-unknown-linux-gnu)
       musl="${host%-gnu}-musl"
@@ -86,9 +88,8 @@ build_host_target() {
       if [ -d "$(rustc --print target-libdir --target "$musl" 2>/dev/null)" ]; then
         if command -v musl-gcc >/dev/null 2>&1; then
           target=$musl
-        elif [ -n "$image" ] && command -v docker >/dev/null 2>&1; then
+        elif command -v docker >/dev/null 2>&1 && image=$(rust_image) && [ -n "$image" ]; then
           target=$musl
-          in_image=yes
         else
           echo "helper/bin/build: no musl C compiler (musl-tools) and no Docker: building $host, not the static binary" >&2
         fi
@@ -102,7 +103,7 @@ build_host_target() {
       ;;
     *) kind="host build" ;;
   esac
-  if [ -n "$in_image" ]; then
+  if [ -n "$image" ]; then
     build_in_image || die "cargo build failed in $image"
   else
     cargo build --release --locked --target "$target" --manifest-path "$crate/Cargo.toml" --target-dir "$cargo_target" || die "cargo build failed"
