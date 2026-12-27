@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode and Codex, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex and Gemini CLI, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -108,5 +108,10 @@ RUN mkdir -p /opt/opencode2/bin \
 ARG CODEX_VERSION=0.180.0
 RUN npm i --prefix /opt/codex --save-exact "@openai/codex@${CODEX_VERSION}" \
  && test "$(/opt/codex/node_modules/.bin/codex --version)" = "codex-cli ${CODEX_VERSION}"
+
+# Gemini CLI as npm installs it: a `node` that starts itself again as its own child.
+ARG GEMINI_VERSION=0.74.1
+RUN npm i --prefix /opt/gemini --save-exact "@google/gemini-cli@${GEMINI_VERSION}" \
+ && test "$(/opt/gemini/node_modules/.bin/gemini --version)" = "${GEMINI_VERSION}"
 
 COPY serve.mjs /opt/fake-server/serve.mjs

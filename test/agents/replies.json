@@ -67,6 +67,13 @@
       "arguments": {
         "cmd": "echo fake-tool-ok"
       }
+    },
+    "gemini": {
+      "name": "run_shell_command",
+      "arguments": {
+        "command": "printf fake-tool-ok",
+        "description": "Print fake-tool-ok"
+      }
     }
   },
   "titles": {
