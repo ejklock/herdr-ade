@@ -394,11 +394,11 @@ describe("the session adapter the chat view chooses for Pi", () => {
 });
 
 describe("the keys that stop a program's turn", () => {
-  it("are two presses of Esc for OpenCode, and Herdr's own stop for every other program", () => {
-    assert.deepEqual(stopKeysFor(OPENCODE_KEY), ["esc", "esc"]);
-    for (const key of ["", "shell", ...CHAT_PROGRAM_KEYS.filter((key) => key !== OPENCODE_KEY)]) {
-      assert.equal(stopKeysFor(key), undefined, key);
-    }
+  it("are two presses of Esc for OpenCode, Ctrl+C for Copilot, and Herdr's own stop for every other program", () => {
+    const named = CHAT_PROGRAM_KEYS.filter((key) => stopKeysFor(key) !== undefined);
+    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY]);
+    assert.deepEqual(named.map(stopKeysFor), [["esc", "esc"], ["ctrl+c"]]);
+    for (const key of ["", "shell"]) assert.equal(stopKeysFor(key), undefined, key);
   });
 });
 

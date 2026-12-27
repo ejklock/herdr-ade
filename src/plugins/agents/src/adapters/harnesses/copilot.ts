@@ -11,6 +11,9 @@ const follow = (
   transcript: string,
 ): TranscriptFollower => createFollowerBelow(runners, target, copilotSessionRootOf(transcript), transcript, { clock });
 
+/** What stops Copilot's turn. Measured on 1.0.129, where Herdr's own stop, Esc, left it working. */
+const STOP_KEYS = ["ctrl+c"];
+
 /** Copilot's adapter; its usage is summed from the tokens of each request its session file records. */
 export const copilot: HarnessAdapter = {
   newConversation: () => new CopilotConversation(),
@@ -18,6 +21,7 @@ export const copilot: HarnessAdapter = {
   chat: {
     prompt: undefined,
     requests: undefined,
+    stopKeys: STOP_KEYS,
     session: (wiring) => ({
       ...boundBy(COPILOT_BIND, wiring),
       newConversation: () => new CopilotConversation(),
