@@ -32,6 +32,10 @@ class DrawnTurns {
   private readonly agents = new Map<string, string>();
   /** The last message of the person, whose other parts may follow. */
   private said: { prompt: number | undefined; item: PersonItem; place: ItemPlace } | undefined;
+  /** Whether the last turn was told to end. */
+  private over = false;
+  /** Whether what is told is of a command the person ran after the turn ended, which is no time the agent worked. */
+  private aside = false;
 
   constructor(entries: readonly Entry[], answered: AnsweredCalls<Outcome>) {
     this.answered = answered;
@@ -43,6 +47,7 @@ class DrawnTurns {
   }
 
   add(entry: Entry): void {
+    if (entry.byHand) this.aside = this.over;
     for (const item of entry.items) {
       if (item.kind === "person") this.say(item, entry);
       else this.hold(item, entry.at);
@@ -50,8 +55,17 @@ class DrawnTurns {
     if (entry.told !== undefined) this.tell(entry.told.callId, entry.told.outcome);
     if (entry.agent !== undefined) this.tell(this.agents.get(entry.agent.agentId), entry.agent.outcome);
     if (entry.ends) this.stopOpen();
-    // How a sub-agent of the background went is told after the turn, and does not make the turn longer.
-    if (entry.ends || entry.items.length > 0 || entry.told !== undefined) this.drafts.touch(entry.at, entry.ends);
+    this.time(entry);
+  }
+
+  /** Moves the end of the turn to the entry. How a sub-agent of the background went is told after it, and does not. */
+  private time({ at, ends, items, told }: Entry): void {
+    if (!ends && items.length === 0 && told === undefined) return;
+    if (!this.aside) {
+      this.drafts.touch(at, ends);
+      this.over = ends;
+    }
+    if (ends) this.aside = false;
   }
 
   /** Adds what the person said, or the next part of it to what they said already. */
@@ -59,6 +73,7 @@ class DrawnTurns {
     const { said } = this;
     if (said === undefined || prompt === undefined || said.prompt !== prompt) {
       this.said = { prompt, item, place: this.drafts.add(item, at) };
+      this.aside = false;
       return;
     }
     said.item = {

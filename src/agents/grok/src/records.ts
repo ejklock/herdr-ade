@@ -31,6 +31,8 @@ export type Entry = {
   readonly agent?: { readonly agentId: string; readonly outcome: Outcome };
   /** The number of the message that asked for the turn; a message of several parts is written in a line for each. */
   readonly prompt?: number;
+  /** Whether the person runs a shell command of their own from here until the turn is told to end. */
+  readonly byHand?: true;
   /** The number of the message the person went back to: it and all after it are taken back. */
   readonly backTo?: number;
   readonly mode?: { readonly words: string | undefined };
@@ -53,7 +55,8 @@ const said: Read = ({ content, _meta }, id) => {
   const { promptIndex, syntheticPrompt, hideFromScrollback } = fieldsOf(_meta);
   const prompt = isWhole(promptIndex) ? { prompt: promptIndex } : {};
   const isCommand = fieldsOf(fieldsOf(content)._meta).bash_command !== undefined;
-  if (isCommand || syntheticPrompt === true || hideFromScrollback === true) return prompt;
+  if (isCommand) return { ...prompt, byHand: true };
+  if (syntheticPrompt === true || hideFromScrollback === true) return prompt;
   const body: TextPart[] = [];
   addValue(body, fieldsOf(content).text);
   const image: ImageReference | undefined = imageReferenceOf(content);

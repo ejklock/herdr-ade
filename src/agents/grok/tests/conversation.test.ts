@@ -3,6 +3,7 @@
 // | what       | case                                                    | expected                                     |
 // | said       | by the person, in several parts; by Grok in their name  | one message; nothing                         |
 // | by hand    | a command the person ran, one they stopped              | a call; a call and the stop                  |
+// |            | after a turn ended; with no turn before; then a message | that turn as long as it was; its own length  |
 // | a turn     | answered; a call; stopped; an error                     | ends when told, with the stop or the reason  |
 // | a call     | told of later, in an earlier page, by nobody            | joined to it; joined; failed after a stop    |
 // | going back | to a message held, to one before all held               | it and all after it gone; nothing left       |
@@ -47,6 +48,28 @@ describe("what a Grok conversation holds", () => {
       output: [{ kind: "text", text: "mine" }],
       exitCode: 4,
     });
+  });
+
+  it("does not count a command the person ran after the answer as time the agent worked", () => {
+    const [first, second] = drawnOf(recorded("shell.jsonl"));
+    assert.deepEqual([first?.startedAt, first?.endedAt], [1798397881693, 1798397881795]);
+    assert.deepEqual([second?.startedAt, second?.endedAt], [1798397885838, 1798397885886]);
+  });
+
+  it("counts the time of the message after such a command, also one nothing ended", () => {
+    const at = (text: string, ms: number) => JSON.stringify({ ...JSON.parse(text), timestamp_us: ms * 1000 });
+    const byHand = update("user_message_chunk", {
+      content: { type: "text", text: "ls", _meta: { bash_command: "ls" } },
+    });
+    const lines = [at(person("one"), 1), at(over(), 2), at(byHand, 5), at(asked("run", {}), 6)];
+    const turns = drawnOf(linesOfFile([...lines, at(person("two", 1), 7), at(reply("2"), 8), at(over(), 9)]));
+    assert.deepEqual(
+      turns.map(({ startedAt, endedAt }) => [startedAt, endedAt]),
+      [
+        [1, 2],
+        [7, 9],
+      ],
+    );
   });
 
   it("is one message for the parts of one, with its pictures as the helper leaves them", () => {
