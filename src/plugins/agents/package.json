@@ -35,6 +35,7 @@
   "dependencies": {
     "@herdr-ade/agent-claude-code": "*",
     "@herdr-ade/agent-codex": "*",
+    "@herdr-ade/agent-copilot": "*",
     "@herdr-ade/agent-gemini": "*",
     "@herdr-ade/agent-kit": "*",
     "@herdr-ade/agent-opencode": "*",
