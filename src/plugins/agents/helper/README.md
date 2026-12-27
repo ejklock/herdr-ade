@@ -1,8 +1,9 @@
 # reader-helper
 
-A small Rust binary that reads Claude Code transcripts on the machine where they live. Herdr's agents plugin sends it
+A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `subagents`); `follow` and `image` keep the file's bytes as they are. It runs on
+the commands that read values (`usage`, `bind`, `pi-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
@@ -16,6 +17,8 @@ Every argument is checked before anything is read. No value read from a file is 
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
+| `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
+| `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
 | `subagents ROOT PATH` | One JSON line per sub-agent of a session, `{"agentId","toolUseId","finished","size"}`, read from its `<session>/subagents/agent-<id>.meta.json` files, `size` being the bytes of the `agent-<id>.jsonl` beside it (left out when that is not a regular file), newest first (at most the 500 newest, each a regular file of at most 64 KiB with a plain `toolUseId`); nothing when the session has no such folder. |
 
@@ -97,6 +100,43 @@ entry per model, fast mode (`usage.speed` is `fast`) and long prompt (input, cac
 tokens together). `model` is empty for a line that names none or whose name is not a plain id, and for every model past
 the first 32 groups. A cache write counts as 1-hour as far as `usage.cache_creation` says so, and as 5-minute for the
 rest. A message without tokens adds no entry.
+
+### opencode-session
+
+OpenCode tells no program which session a terminal is in; it only names the session on screen in the terminal's title:
+`OC | <title>`, a title of more than 40 UTF-16 units cut to 37 and an ellipsis, and `OpenCode` on the start screen and for
+a session with no name yet. `TITLE` is that text. The answer (exit 0) is a line, and the database's path on the next:
+
+- `session <id>`: exactly one session of the whole database, sub-agents' included, is shown by the title;
+- `several`: more than one is, whatever their folders;
+- `none`: the start screen.
+
+`unknown schema` stands alone for a database of another shape, and `can't tell` for everything else: a title no session
+has, a process of another user, no database, or a process told to use another server (`--server`). The database is the
+process's own: `OPENCODE_DB`, else `opencode/opencode.db` below `XDG_DATA_HOME` or `HOME/.local/share`; a place that is not
+absolute is `can't tell`. On Windows the helper's own environment stands for the process's, and `--server` is not seen.
+
+### opencode-rows
+
+`WHERE` is `tail:N` (the newest `N` messages, at most 1000), `before:SEQ:N` (the newest `N` before a position) or
+`from:COUNTER:UPDATED:LAST:REVERT`, the first four values of an earlier answer's `C` line, which waits up to `SECONDS`. The
+answer is tab-separated records:
+
+- `M seq json`: a message, oldest first, `{"id","type","seq","data","parts":[{"ordinal","data"}]}`, `data` being OpenCode's own
+  JSON (`null` when it is not JSON). Only `user`, `assistant`, `compaction`, `idle` and `synthetic` messages and `text` and
+  `tool` parts are given; a string over 64 KiB is replaced as in `follow`;
+- `C counter updated last revert first earlier`: where to go on, `revert` being the position of the first message the person
+  took back (`-`: none), `first` that of the first message given (`-`: none) and `earlier` 1 when more lie before it;
+- `R` alone: what was given no longer holds (a message was taken back or put back), so the reader starts again at `tail`.
+
+A message changes in place while a turn runs, so one given before can come again: it replaces the earlier one. `BUDGET`
+stops a page after the message that crosses it, counting from the newest. A wait that found nothing prints nothing. Exit 3:
+the database is not there or of another shape.
+
+The database is opened read-only. OpenCode adds a migration every few days, most of them for other tables, so a schema is
+known when the migration that made a message's parts rows of their own has run and every statement of the helper compiles
+against it. An authorizer refuses every table and column but the listed ones (`src/opencode/store.rs`): the same file holds
+OpenCode's sign-ins. SQLite itself updates the `-shm` file beside the database, where readers of a WAL mark their place.
 
 ### pi-session
 
@@ -351,7 +391,9 @@ installs none. Nothing goes under `<app home>/mods/`, which Herdr loads.
 For development, `sh bin/build` builds this machine's target with its own cargo into `build/agents/helper/<target>/` (cargo's own
 files go to `build/agents/helper-target/`, so nothing built is written under `src/plugins/`) and writes the
 manifest for the binaries `build/agents/helper/` holds: the musl target of the host's CPU when its standard library is installed
-(`rustup target add x86_64-unknown-linux-musl`), otherwise the host's target. `bin/build --manifest` rewrites only the
+(`rustup target add x86_64-unknown-linux-musl`), otherwise the host's target. SQLite is C, so the static build needs
+`musl-gcc` (musl-tools) or, without it, Docker, in whose pinned Rust image the crate is built; with neither, the host's
+target is built. `bin/build --manifest` rewrites only the
 manifest. `npm run install:files` in the agents plugin runs the build when cargo is on `PATH` and otherwise installs
 without a helper, saying so.
 

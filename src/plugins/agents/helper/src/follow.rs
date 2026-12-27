@@ -206,13 +206,13 @@ pub fn run(root: &Root, seconds: u64, budget: u64, wanted: &[Wanted], tick: Dura
 }
 
 /// The time a wait reads and the sleep it takes; a seam, so a test can make every sleep run late.
-trait Clock {
+pub(crate) trait Clock {
     fn now(&self) -> Instant;
     fn sleep(&mut self, duration: Duration);
 }
 
 /// The machine's own clock.
-struct RealClock;
+pub(crate) struct RealClock;
 
 impl Clock for RealClock {
     fn now(&self) -> Instant {
@@ -229,7 +229,7 @@ impl Clock for RealClock {
 /// # Errors
 ///
 /// The first error a look returns.
-fn wait_for(clock: &mut impl Clock, seconds: u64, tick: Duration, mut look: impl FnMut() -> Result<bool, Failure>) -> Result<(), Failure> {
+pub(crate) fn wait_for(clock: &mut impl Clock, seconds: u64, tick: Duration, mut look: impl FnMut() -> Result<bool, Failure>) -> Result<(), Failure> {
     let deadline = clock.now() + Duration::from_secs(seconds);
     loop {
         let left = deadline.saturating_duration_since(clock.now());

@@ -8,8 +8,8 @@
 //!   `LC_TIME`, `LANG` and `TZ`. `ps` runs by absolute path with an argument array and an environment of only those
 //!   variables, so one the process does not have is absent, never inherited from the helper.
 //! - `sysctl` `KERN_PROCARGS2`: the process's arguments and environment, of which only `CLAUDE_CONFIG_DIR`, `HOME`,
-//!   `TZ`, `LC_ALL`, `LC_TIME` and `LANG` are kept, never printed; the arguments are read only to find
-//!   `<program> attach <job id>`, for a process with no session file.
+//!   `TZ`, `LC_ALL`, `LC_TIME`, `LANG`, `XDG_DATA_HOME` and `OPENCODE_DB` are kept, never printed; the arguments are
+//!   read only to find `<program> attach <job id>`, for a process with no session file, and OpenCode's `--server`.
 //! - `ps -A -o pid=,uid=`: the process table, whose lines of the helper's own user are the candidates for a background
 //!   job's worker.
 //!
@@ -21,7 +21,7 @@ use super::config_root;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 
-const WANTED: [&[u8]; 6] = [b"CLAUDE_CONFIG_DIR=", b"HOME=", b"TZ=", b"LC_ALL=", b"LC_TIME=", b"LANG="];
+const WANTED: [&[u8]; 8] = [b"CLAUDE_CONFIG_DIR=", b"HOME=", b"TZ=", b"LC_ALL=", b"LC_TIME=", b"LANG=", b"XDG_DATA_HOME=", b"OPENCODE_DB="];
 /// How much of the environment is read, as on Linux: the first 1 MiB, an entry the cap cuts being dropped.
 const LARGEST_ENVIRONMENT: usize = 1 << 20;
 
@@ -146,6 +146,16 @@ pub fn attached_job(own_uid: u32, pid: u64) -> Option<String> {
     }
     let buffer = process_arguments(pid)?;
     super::attached_job(&argument_strings(&buffer)?)
+}
+
+/// How `pid` was started, when it belongs to `own_uid`, checked before its arguments and environment are read.
+#[cfg(target_os = "macos")]
+pub(crate) fn launch(own_uid: u32, pid: u64) -> Option<super::Launch> {
+    if ps_line(pid, &[("LC_ALL", "C".to_string())])?.0 != own_uid {
+        return None;
+    }
+    let buffer = process_arguments(pid)?;
+    Some(super::Launch::new(&argument_strings(&buffer)?, wanted_entries(&buffer)))
 }
 
 /// The user the helper runs as.
