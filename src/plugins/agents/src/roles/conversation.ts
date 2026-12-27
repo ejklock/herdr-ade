@@ -180,6 +180,7 @@ function sharedComposer(): SharedComposer {
     clipboard: new SystemClipboard({ exec, platform: () => window()?.platform, appHome, now: () => Date.now() }),
     isLocal: (terminal) => shownTerminalOf({ terminal, terminals: reads.rows(), local: localHere })?.local,
     promptReader: reads.promptReader,
+    stopKeys: reads.stopKeys,
     sendMode: () => sendMode(layoutOptions()),
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),

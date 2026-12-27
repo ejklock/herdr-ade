@@ -55,6 +55,8 @@ export type ComposerDeps = {
   changed(): void;
   /** How to read the prompt of the program in the terminal; undefined when the program has no prompt reading. */
   promptReader(terminal: string): ReadPrompt | undefined;
+  /** The keys that stop the turn of the program in the terminal; none, or absent, for one that Herdr's own stop key stops. */
+  stopKeys?(terminal: string): readonly string[] | undefined;
 };
 
 /**
@@ -1252,7 +1254,8 @@ export class Composer {
 
   /** What the Stop button and Esc run: the stop, remembered once it succeeded so that no second Stop or Esc repeats it before the agent's status changes. */
   private async stopTurn(terminal: string): Promise<string | undefined> {
-    const failure = await this.run(["interrupt", terminal]);
+    const keys = this.deps.stopKeys?.(terminal);
+    const failure = await this.run(keys === undefined ? ["interrupt", terminal] : ["keys", terminal, ...keys]);
     if (failure === undefined) this.stopped.add(terminal);
     return failure;
   }

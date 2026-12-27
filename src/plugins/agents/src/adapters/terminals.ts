@@ -13,7 +13,7 @@ import {
   type TerminalRow,
 } from "#chat-view/state.ts";
 import type { AppSeen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
-import { promptReaderFor, requestAdapterFor } from "./registry.ts";
+import { promptReaderFor, requestAdapterFor, stopKeysFor } from "./registry.ts";
 import { statusWordOf } from "./status-word.ts";
 
 /** What the readings take from the host. */
@@ -48,6 +48,8 @@ export type TerminalReads = {
   readonly promptReader: (terminal: string) => ReturnType<typeof promptReaderFor>;
   /** How the requests of the program in the terminal are read and answered; undefined for a program with none. */
   readonly requestAdapter: (terminal: string) => ReturnType<typeof requestAdapterFor>;
+  /** The keys that stop the turn of the program in the terminal; undefined for one that Herdr's own stop key stops. */
+  readonly stopKeys: (terminal: string) => ReturnType<typeof stopKeysFor>;
 };
 
 /** A terminal's row as the drawing reads it, with no other field of the app's row. */
@@ -155,6 +157,10 @@ export function terminalReads(host: TerminalHost): TerminalReads {
     requestAdapter: (terminal) => {
       const key = programKeyOf(terminal);
       return key === undefined ? undefined : requestAdapterFor(key);
+    },
+    stopKeys: (terminal) => {
+      const key = programKeyOf(terminal);
+      return key === undefined ? undefined : stopKeysFor(key);
     },
   };
 }

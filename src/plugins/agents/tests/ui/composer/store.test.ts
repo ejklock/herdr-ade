@@ -44,6 +44,8 @@ type Setup = {
   clock: { now: number };
   /** The reading of the prompt for the terminals' program; undefined for a program with no prompt reading. */
   prompt: { reader: ReadPrompt | undefined };
+  /** The keys that stop the terminals' program; undefined for one that Herdr's own stop key stops. */
+  stop: { keys: readonly string[] | undefined };
   /** What the person chose Enter to do while the agent works. */
   chosen: { mode: SendMode };
 };
@@ -59,10 +61,12 @@ function setup(runTimers = false): Setup {
   const picker: Setup["picker"] = { next: null };
   const clock: Setup["clock"] = { now: 1000 };
   const prompt: Setup["prompt"] = { reader: undefined };
+  const stop: Setup["stop"] = { keys: undefined };
   const chosen: Setup["chosen"] = { mode: "steer" };
   const composer = new Composer({
     sendMode: () => chosen.mode,
     promptReader: () => prompt.reader,
+    stopKeys: () => stop.keys,
     now: () => clock.now,
     pickFiles: async () => {
       if (picker.next instanceof Error) throw picker.next;
@@ -82,7 +86,7 @@ function setup(runTimers = false): Setup {
     },
     changed: () => void (changed += 1),
   });
-  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock, prompt, chosen };
+  return { composer, calls, changes: () => changed, answer, sizes, place, timers, picker, clock, prompt, stop, chosen };
 }
 
 /** An `hc` that copies each file to `/landed/<name>` and accepts any send, as it does for a terminal of another machine. */
@@ -214,6 +218,17 @@ describe("what a press runs", () => {
     const { composer, calls } = setup();
     await composer.press("t1", composer.draft("t1"), "stop", "working", BANG);
     assert.deepEqual(calls, [["interrupt", "t1"]]);
+  });
+
+  it("presses the program's own stop keys, for Stop and for Esc, when Herdr's own does not stop it", async () => {
+    const { composer, calls, stop } = setup();
+    stop.keys = ["esc", "esc"];
+    await composer.press("t1", composer.draft("t1"), "stop", "working", BANG);
+    await composer.interrupt("t2", "working");
+    assert.deepEqual(calls, [
+      ["keys", "t1", "esc", "esc"],
+      ["keys", "t2", "esc", "esc"],
+    ]);
   });
 
   it("interrupts the working agent's turn for Esc as Stop does, keeping a draft the field holds", async () => {

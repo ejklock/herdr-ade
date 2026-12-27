@@ -10,7 +10,13 @@ import {
   hasChatAdapter,
   isBoundByTitle,
 } from "../../src/adapters/chat-programs.ts";
-import { adapterChooser, harnessFor, promptReaderFor, requestAdapterFor } from "../../src/adapters/registry.ts";
+import {
+  adapterChooser,
+  harnessFor,
+  promptReaderFor,
+  requestAdapterFor,
+  stopKeysFor,
+} from "../../src/adapters/registry.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
 import type { Exec, HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
@@ -382,6 +388,15 @@ describe("the session adapter the chat view chooses for Pi", () => {
     )("pi");
     assert.notEqual(adapter, undefined);
     assert.equal(adapter?.subAgents, undefined);
+  });
+});
+
+describe("the keys that stop a program's turn", () => {
+  it("are two presses of Esc for OpenCode, and Herdr's own stop for every other program", () => {
+    assert.deepEqual(stopKeysFor(OPENCODE_KEY), ["esc", "esc"]);
+    for (const key of ["", "shell", ...CHAT_PROGRAM_KEYS.filter((key) => key !== OPENCODE_KEY)]) {
+      assert.equal(stopKeysFor(key), undefined, key);
+    }
   });
 });
 

@@ -54,6 +54,15 @@ export function requestAdapterFor(programKey: string): RequestAdapter | undefine
 }
 
 /**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {readonly string[] | undefined} The keys that stop the program's turn; undefined for a program that Herdr's own
+ *   stop key stops.
+ */
+export function stopKeysFor(programKey: string): readonly string[] | undefined {
+  return harnessFor(programKey)?.chat?.stopKeys;
+}
+
+/**
  * @param {HelperRunners} runners - The helper runners of the mod, shared by every terminal.
  * @param {Clock} clock - The time and the pause the binder and the followers use.
  * @param {Exec} exec - Herdr's `exec`, which an adapter asks its agent for its commands through.
