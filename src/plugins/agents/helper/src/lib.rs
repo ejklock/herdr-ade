@@ -10,6 +10,7 @@
 //! - `codex-sessions ROOT FOLDER COUNT`: the Codex sessions of a folder, newest first (see `codex_sessions`);
 //! - `gemini-session PID`: the conversation and file of a Gemini process, or "can't tell" (see `gemini_session`);
 //! - `gemini-sessions ROOT FOLDER COUNT`: the Gemini conversations of a folder, newest first (see `gemini_sessions`);
+//! - `copilot-session PID [TITLE]`: the session id and file of a Copilot process, or "can't tell" (see `copilot_session`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
@@ -27,6 +28,7 @@ pub mod bind;
 mod codex_names;
 pub mod codex_session;
 pub mod codex_sessions;
+pub mod copilot_session;
 mod core_record;
 mod dates;
 pub mod elide;
@@ -163,6 +165,15 @@ fn gemini_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), 
     gemini_sessions::run(&args::root(kept)?, folder, most, out)
 }
 
+fn copilot_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let (pid, title) = match rest {
+        [pid] => (pid, ""),
+        [pid, title] => (pid, title.as_str()),
+        _ => return Err(Failure::refused("usage: copilot-session PID [TITLE]")),
+    };
+    copilot_session::run(pid, title, out)
+}
+
 fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [pid, title] = rest else {
         return Err(Failure::refused("usage: opencode-session PID TITLE"));
@@ -212,7 +223,7 @@ type Command<Out> = fn(&[String], &mut Out) -> Result<(), Failure>;
 
 /// The command of a name.
 fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
-    let commands: [(&str, Command<Out>); 13] = [
+    let commands: [(&str, Command<Out>); 14] = [
         ("follow", follow_command),
         ("usage", usage_command),
         ("bind", bind_command),
@@ -221,6 +232,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
         ("codex-sessions", codex_sessions_command),
         ("gemini-session", gemini_session_command),
         ("gemini-sessions", gemini_sessions_command),
+        ("copilot-session", copilot_session_command),
         ("opencode-session", opencode_session_command),
         ("opencode-rows", opencode_rows_command),
         ("opencode-sessions", opencode_sessions_command),
@@ -236,7 +248,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((name, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|codex-session|codex-sessions|gemini-session|gemini-sessions|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
     };
     let command = command_of(name).ok_or_else(|| Failure::refused(format!("unknown command: {name}")))?;
     command(rest, out)

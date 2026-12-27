@@ -6,7 +6,7 @@ import {
   askedQuestions,
   commandView,
   counted,
-  diffLines,
+  deletedFileView,
   isFields,
   nameOf,
   newFileView,
@@ -28,9 +28,6 @@ export type CommandOutcome = { printed: string; exitCode: number | null; stopped
 
 /** The output given to the model for a call; null while the call runs. */
 type Told = string | null;
-
-/** How many lines of a deleted file are shown, as many as of a new one. */
-const DELETED_FILE_LINES = 10;
 
 /** What stands between Codex's notes on a command (its time, how it ended) and what the command printed. */
 const OUTPUT_MARK = "Output:\n";
@@ -158,25 +155,9 @@ export function commandItemView(item: Fields): ToolView {
   return lookView(item, output) ?? commandView(command, output, exitCode);
 }
 
-/** A file that was deleted: what it held as removed lines, cut after the tenth. */
-function deletedView(path: string, content: unknown): ToolView {
-  const held = partOf(content);
-  const lines = held === undefined ? [] : diffLines("remove", held);
-  const shown = lines.slice(0, DELETED_FILE_LINES);
-  return {
-    kind: "edit",
-    path,
-    change: "update",
-    hunks: shown.length === 0 ? [] : [{ oldStart: 1, newStart: null, lines: shown }],
-    added: 0,
-    removed: lines.length,
-    omitted: lines.length - shown.length,
-  };
-}
-
 function changeView(path: string, change: Fields): ToolView {
   if (change.type === "add") return newFileView(path, change.content);
-  if (change.type === "delete") return deletedView(path, change.content);
+  if (change.type === "delete") return deletedFileView(path, change.content);
   const hunks = typeof change.unified_diff === "string" ? unifiedHunks(change.unified_diff) : undefined;
   return updateView(nameOf(change.move_path) ?? path, hunks);
 }

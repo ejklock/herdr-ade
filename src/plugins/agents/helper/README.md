@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -21,6 +21,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `codex-sessions ROOT FOLDER COUNT` | The Codex sessions of a folder, the one changed last first, for a person to choose from. |
 | `gemini-session PID` | The id and file of the conversation a Gemini CLI process is in, from what Gemini writes in the folder's own, or `can't tell` with what there is to choose from. |
 | `gemini-sessions ROOT FOLDER COUNT` | The Gemini conversations of a folder, the one changed last first, for a person to choose from. |
+| `copilot-session PID [TITLE]` | The session id and file of a Copilot CLI process, from what it told herdr-core, or the sessions it holds and the title of its terminal, or `no transcript yet <session id>`, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -66,7 +67,7 @@ told apart.
 
 The filter reads text and never parses a value, so the bytes it keeps are the file's. It drops lines whose `type` is
 bookkeeping (`api-request`, `api-request-blob`, `api-request-route`, `api-request-shape`, `atis-latch`, `last-prompt`,
-`queue-operation`, `tools-used`) and `attachment` lines of nine known context kinds, but a dropped line whose top-level
+`queue-operation`, `system.message`, `tools-used`) and `attachment` lines of nine known context kinds, but a dropped line whose top-level
 `uuid` is a string leaves a stub with the line's byte range: `{"type":…,"uuid":…,"parentUuid":…,"logicalParentUuid":…}`,
 each key only when the line has it (a null `parentUuid` or `logicalParentUuid` stays null; a value that is neither text nor
 null, or text over 128 bytes, is left out, and a `uuid` that is not text or is over 128 bytes drops the line whole). The
@@ -176,6 +177,22 @@ Anything else is `can't tell`, below it the folder `tmp` and the id of each conv
 ### gemini-sessions
 
 One JSON object a line, as `codex-sessions`; `title` is the summary Gemini writes of an earlier conversation, null without one.
+
+### copilot-session
+
+Prints the session id and its file's path on two lines, or `no transcript yet <session id>`, or `can't tell` (exit 0 in each
+case), from the first of two facts that tells it:
+
+1. What Copilot told herdr-core, read as `pi-session` reads Pi's: `copilot --resume=<id> [flags]`. Copilot 1.0.129 tells it
+   with the first message, on `/resume` and on a start with `--resume`, and takes it back on `/new` and `/clear`.
+   A program has no way to tell a core that runs as root.
+2. The sessions the process holds, by `<home>/session-state/<id>/inuse.<pid>.lock`: the only one, else the one the title
+   names. `<name> - GitHub Copilot` is the one session of that `name` in its `workspace.yaml`; the bare `GitHub Copilot` is
+   the one with no message and the newest lock. A lock older than the process is of another one that had its number.
+
+`<home>` is `COPILOT_HOME` of the process, else its `~/.copilot`; the file is `<home>/session-state/<id>/events.jsonl`, made
+with the first message. For a Copilot that npm installed, the process asked about is the `node` that started it, so the
+processes it started are asked about too.
 
 ### pi-session
 
