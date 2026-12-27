@@ -4,7 +4,8 @@
 # the binaries that folder holds, the file the install checks each binary against; cargo's own files go to
 # build/agents/helper-target, so nothing built is written under src/plugins/. On a Linux host with the musl target of its
 # CPU installed (rustup target add), that target is built statically, the one a release ships; otherwise the host's
-# target is built as it is.
+# target is built as it is. SQLite is C, so the static build also needs a musl C compiler: `musl-gcc` (musl-tools), or
+# Docker, in whose pinned Rust image the crate is then built. With neither, the host's target is built.
 # With --manifest nothing is built: only build/agents/helper/manifest.json is rewritten, which the release does after
 # it has placed the targets' binaries.
 # Usage: bin/build [--manifest]
@@ -61,17 +62,37 @@ $entry"
   echo "wrote $dist/manifest.json"
 }
 
+# The Rust image of test/perf/Dockerfile, which has a musl C compiler.
+image=$(sed -n 's/^FROM \(rust:[^ ]*\) AS helper-build$/\1/p' "$root/test/perf/Dockerfile")
+
+build_in_image() {
+  mkdir -p "$cargo_target/cargo-home"
+  docker run --rm --user "$(id -u):$(id -g)" --env CARGO_HOME=/target/cargo-home --env RUSTFLAGS="$RUSTFLAGS" \
+    --volume "$crate:/crate:ro" --volume "$cargo_target:/target" "$image" \
+    cargo build --release --locked --target "$target" --manifest-path /crate/Cargo.toml --target-dir /target
+}
+
 build_host_target() {
   command -v cargo >/dev/null 2>&1 || die "cargo is not on PATH: install Rust (https://rustup.rs) to build the reader helper"
   command -v rustc >/dev/null 2>&1 || die "rustc is not on PATH: install Rust (https://rustup.rs) to build the reader helper"
   host=$(rustc -vV | sed -n 's/^host: //p')
   [ -n "$host" ] || die "rustc did not report its host target"
   target=$host
+  in_image=
   case $host in
     *-unknown-linux-gnu)
       musl="${host%-gnu}-musl"
       # The target's library folder exists only when its standard library is installed.
-      if [ -d "$(rustc --print target-libdir --target "$musl" 2>/dev/null)" ]; then target=$musl; fi
+      if [ -d "$(rustc --print target-libdir --target "$musl" 2>/dev/null)" ]; then
+        if command -v musl-gcc >/dev/null 2>&1; then
+          target=$musl
+        elif [ -n "$image" ] && command -v docker >/dev/null 2>&1; then
+          target=$musl
+          in_image=yes
+        else
+          echo "helper/bin/build: no musl C compiler (musl-tools) and no Docker: building $host, not the static binary" >&2
+        fi
+      fi
       ;;
   esac
   case $target in
@@ -81,7 +102,11 @@ build_host_target() {
       ;;
     *) kind="host build" ;;
   esac
-  cargo build --release --locked --target "$target" --manifest-path "$crate/Cargo.toml" --target-dir "$cargo_target" || die "cargo build failed"
+  if [ -n "$in_image" ]; then
+    build_in_image || die "cargo build failed in $image"
+  else
+    cargo build --release --locked --target "$target" --manifest-path "$crate/Cargo.toml" --target-dir "$cargo_target" || die "cargo build failed"
+  fi
   mkdir -p "$dist/$target"
   cp "$cargo_target/$target/release/reader-helper" "$dist/$target/reader-helper"
   chmod 755 "$dist/$target/reader-helper"

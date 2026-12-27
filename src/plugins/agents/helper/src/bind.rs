@@ -328,6 +328,48 @@ fn own_processes(_proc: &Proc) -> Vec<u64> {
     Vec::new()
 }
 
+/// How a process was started: its arguments, and the variables of its environment the helper reads.
+pub(crate) struct Launch {
+    pub(crate) arguments: Vec<String>,
+    environment: Vec<u8>,
+}
+
+impl Launch {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn new(arguments: &[&[u8]], environment: Vec<u8>) -> Self {
+        Self { arguments: arguments.iter().map(|argument| String::from_utf8_lossy(argument).into_owned()).collect(), environment }
+    }
+
+    pub(crate) fn variable(&self, name: &str) -> Option<&str> {
+        variable(&self.environment, name)
+    }
+}
+
+/// How process `pid` was started, when it belongs to the helper's own user.
+#[cfg(target_os = "linux")]
+pub(crate) fn launch_of(proc: &Proc, pid: u64) -> Option<Launch> {
+    let process = Process::open(proc, pid)?;
+    let arguments = command_line_of(&process, proc.own_uid)?;
+    let arguments: Vec<&[u8]> = arguments.split(|byte| *byte == 0).collect();
+    Some(Launch::new(&arguments, environment_of(&process, proc.own_uid)?))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn launch_of(proc: &Proc, pid: u64) -> Option<Launch> {
+    bind_macos::launch(proc.own_uid, pid)
+}
+
+/// Where another process's arguments and environment are not read, the helper's own environment stands for the
+/// process's, which runs as the same user, and its arguments are not known.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn launch_of(_proc: &Proc, _pid: u64) -> Option<Launch> {
+    let named = |name: &str| std::env::var(name).ok();
+    let home = named("HOME").or_else(|| named("USERPROFILE"));
+    let entries = [("HOME", home), ("XDG_DATA_HOME", named("XDG_DATA_HOME")), ("OPENCODE_DB", named("OPENCODE_DB"))];
+    let environment = entries.into_iter().filter_map(|(name, value)| Some(format!("{name}={}\0", value?))).collect::<String>().into_bytes();
+    Some(Launch { arguments: Vec::new(), environment })
+}
+
 /// The value of the first variable called `name` in a NUL-separated environment.
 fn variable<'a>(environment: &'a [u8], name: &str) -> Option<&'a str> {
     let value = environment.split(|byte| *byte == 0).find_map(|entry| entry.strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;

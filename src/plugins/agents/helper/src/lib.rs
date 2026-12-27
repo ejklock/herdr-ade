@@ -6,10 +6,12 @@
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
+//! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
+//! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`);
 //! - `subagents ROOT PATH`: the sub-agents a session started, from their meta files (see `subagents`).
 //!
-//! `--tick MS` (a whole number from 10 to 1000) is how often `follow` looks at its files while it waits; the default
+//! `--tick MS` (a whole number from 10 to 1000) is how often a command that waits looks for a change; the default
 //! is 20.
 //!
 //! Exit 2: an argument was refused and nothing was read. Exit 3: a file is missing or outside the root. Exit 4: an
@@ -21,12 +23,14 @@ pub mod elide;
 pub mod failure;
 pub mod follow;
 pub mod image;
+pub mod opencode;
 pub mod pi_session;
 pub mod subagents;
 pub mod usage;
 
 use failure::Failure;
 use std::io::Write;
+use std::path::Path;
 use std::time::Duration;
 
 const MOST_SECONDS: u64 = 600;
@@ -65,17 +69,22 @@ fn budget_of(text: &str) -> Result<u64, Failure> {
     Ok(budget)
 }
 
+fn seconds_of(text: &str) -> Result<u64, Failure> {
+    let seconds = args::number(text, "seconds")?;
+    if seconds > MOST_SECONDS {
+        return Err(Failure::refused("seconds or budget refused"));
+    }
+    Ok(seconds)
+}
+
 fn follow_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let (tick, rest) = follow_tick(rest)?;
     let [root, seconds, budget, wanted @ ..] = rest else {
         return Err(Failure::refused("usage: follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)..."));
     };
     let root = args::root(root)?;
-    let seconds = args::number(seconds, "seconds")?;
+    let seconds = seconds_of(seconds)?;
     let budget = budget_of(budget)?;
-    if seconds > MOST_SECONDS {
-        return Err(Failure::refused("seconds or budget refused"));
-    }
     let files = wanted_files(&root, wanted)?;
     follow::run(&root, seconds, budget, &files, tick, out)
 }
@@ -109,6 +118,25 @@ fn pi_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failu
     pi_session::run(pid, out)
 }
 
+fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [pid, title] = rest else {
+        return Err(Failure::refused("usage: opencode-session PID TITLE"));
+    };
+    opencode::session::run(pid, title, out)
+}
+
+fn opencode_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let (tick, rest) = tick_option(rest, follow::TICK)?;
+    let [database, session, seconds, budget, wanted] = rest else {
+        return Err(Failure::refused("usage: opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE"));
+    };
+    let session = opencode::rows::session_id(session)?;
+    let seconds = seconds_of(seconds)?;
+    let budget = budget_of(budget)?;
+    let wanted = opencode::rows::Wanted::parse(wanted)?;
+    opencode::rows::run(Path::new(database), session, seconds, budget, &wanted, tick, out)
+}
+
 fn image_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [root, path, start, end] = rest else {
         return Err(Failure::refused("usage: image ROOT PATH START END"));
@@ -133,13 +161,15 @@ fn subagents_command(rest: &[String], out: &mut impl Write) -> Result<(), Failur
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((command, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|opencode-session|opencode-rows|image|subagents ..."));
     };
     match command.as_str() {
         "follow" => follow_command(rest, out),
         "usage" => usage_command(rest, out),
         "bind" => bind_command(rest, out),
         "pi-session" => pi_session_command(rest, out),
+        "opencode-session" => opencode_session_command(rest, out),
+        "opencode-rows" => opencode_rows_command(rest, out),
         "image" => image_command(rest, out),
         "subagents" => subagents_command(rest, out),
         other => Err(Failure::refused(format!("unknown command: {other}"))),

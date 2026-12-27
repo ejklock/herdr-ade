@@ -1,0 +1,8 @@
+//! OpenCode's sessions, read from its own database on the machine it runs on: which one a terminal shows (see
+//! `session`) and the messages of one (see `rows`). OpenCode 2 keeps every session in one SQLite file, which its background
+//! server writes while a turn runs. The file is opened read-only and only the columns listed in `store` can be read: the
+//! same file holds OpenCode's sign-ins.
+
+pub mod rows;
+pub mod session;
+mod store;

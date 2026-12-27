@@ -3,7 +3,7 @@ name = "reader-helper"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Reads Claude Code transcripts on the machine they live on: follows, elides, counts usage, binds a process to its session."
+description = "Reads the conversations of coding agents on the machine they live on: follows, elides, counts usage, binds a process to its session."
 license = "Apache-2.0"
 publish = false
 
@@ -19,7 +19,12 @@ path = "src/main.rs"
 # std only. Both are pinned to the versions the lock file holds.
 [dependencies]
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["raw_value", "std"] }
+
+# OpenCode keeps its sessions in a SQLite database (src/opencode). SQLite is compiled in, since a machine may have none
+# (Windows, some Linux). `hooks` gives the authorizer, which refuses every table and column but the listed ones; `cache`
+# keeps the compiled statements of a wait and of a page of messages.
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "cache", "hooks"] }
 
 # On Windows the identity of an open file (volume serial and 128-bit file id) comes from GetFileInformationByHandleEx,
 # and an open that must not follow a reparse point from the file flags and attributes (Win32_Storage_FileSystem). The
