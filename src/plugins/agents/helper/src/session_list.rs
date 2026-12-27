@@ -1,16 +1,18 @@
 //! What a list of sessions is printed as, for a person to choose from when the agent in a terminal does not tell which one is
 //! on screen: one JSON object a line, the newest first.
 
-use crate::args::{number, plain_text};
+use crate::args::{number, open_without_following, plain_text};
 use crate::failure::Failure;
 use serde::Serialize;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const MOST_SESSIONS: u64 = 100;
 /// How much of what a person last asked is given, in characters: enough for a line of a list.
 const ASKED_CHARACTERS: usize = 200;
+/// How much of a file's end is searched for what was last said: a little first, as most have it there.
+const ENDS: [u64; 2] = [64 << 10, 4 << 20];
 
 /// One session as it is printed.
 #[derive(Serialize)]
@@ -38,6 +40,18 @@ impl Listed {
 /// The start of what a person asked, as a list shows it.
 pub(crate) fn start_of(asked: &str) -> String {
     asked.chars().take(ASKED_CHARACTERS).collect()
+}
+
+/// What `said` finds in the last line, from the end of a session's file, that it finds anything in.
+pub(crate) fn last_said(file: &Path, said: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let mut file = open_without_following(file).ok()?;
+    let length = file.metadata().ok()?.len();
+    ENDS.iter().find_map(|end| {
+        file.seek(SeekFrom::Start(length.saturating_sub(*end))).ok()?;
+        let mut bytes = Vec::new();
+        (&mut file).take(*end).read_to_end(&mut bytes).ok()?;
+        String::from_utf8_lossy(&bytes).lines().rev().find_map(&said)
+    })
 }
 
 /// The folder whose sessions are asked for, as given and where it really is: a terminal may have reached it through a link.

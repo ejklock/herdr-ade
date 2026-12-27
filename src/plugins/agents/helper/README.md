@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -19,6 +19,8 @@ Every argument is checked before anything is read. No value read from a file is 
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
 | `codex-session PID [TITLE]` | The session id and file of a Codex process, from what it told herdr-core, the files it has open or the title of its terminal, or `no transcript yet <session id>`, or `can't tell` with what there is to choose from. |
 | `codex-sessions ROOT FOLDER COUNT` | The Codex sessions of a folder, the one changed last first, for a person to choose from. |
+| `gemini-session PID` | The id and file of the conversation a Gemini CLI process is in, from what Gemini writes in the folder's own, or `can't tell` with what there is to choose from. |
+| `gemini-sessions ROOT FOLDER COUNT` | The Gemini conversations of a folder, the one changed last first, for a person to choose from. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -161,6 +163,19 @@ A process with no session open stands for the one it started that has, as npm's 
 ### codex-sessions
 
 One JSON object a line: `id`, `title` (null without a name in `session_index.jsonl`), `updated` in milliseconds, `asked` (the start of what the person last wrote, null for none) and `file`. The first line of a session's file holds its folder, so at most the 1,000 files changed last are read; 3,000 sessions of other folders take 50 ms.
+
+### gemini-session
+
+Gemini tells no program which conversation it is in, and holds no file open. The answer comes from the files of the folder the process runs in, `~/.gemini/tmp/<name>` (`GEMINI_CLI_HOME` of the process instead of its home; the name is in `projects.json`), when only one fits:
+
+1. The conversation it opened first: the one of the id it was started with, the one that says it was resumed then, or the only one opened within 30 seconds of its start. It opens it some 8 seconds after its start, and later when it asks to sign in or to trust the folder. One that can only be another Gemini process's is left out.
+2. The one `/clear` led to. `logs.json` holds each `/clear` with the id of the process's first conversation, and the next one is opened at once. After `/resume` nothing tells, until the next `/clear`.
+
+Anything else is `can't tell`, below it the folder `tmp` and the id of each conversation that fits, a line each, followed by ` empty` when nobody wrote in any of them; `none empty` stands for one that has no file. That happens when two Geminis start in a folder within 30 seconds of each other and nobody wrote yet. A Gemini that starts removes every conversation of the folder nobody wrote in, another terminal's too, and the first message then makes the file again without its first line: the id is then the start of it, the part in the file's name. On Windows nothing is told, as neither the folder nor the start of a process is read there. An ask takes 3 to 11 ms.
+
+### gemini-sessions
+
+One JSON object a line, as `codex-sessions`; `title` is the summary Gemini writes of an earlier conversation, null without one.
 
 ### pi-session
 

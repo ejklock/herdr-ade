@@ -34,6 +34,8 @@ use std::os::fd::AsRawFd;
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "bind_macos.rs"]
 pub mod bind_macos;
@@ -143,6 +145,46 @@ impl Proc {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn started_by(&self, _pid: u64) -> Vec<u64> {
         Vec::new()
+    }
+
+    /// When process `pid` started, in milliseconds since 1970, to a few hundredths of a second.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn started_at(&self, pid: u64) -> Option<u64> {
+        let stat = fs::read_to_string(Process::open(self, pid)?.file("stat")).ok()?;
+        let uptime = fs::read_to_string(self.root.join("uptime")).ok()?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis();
+        processes::started_at(start_ticks(&stat)?, &uptime, u64::try_from(now).ok()?)
+    }
+
+    /// When process `pid` started, in milliseconds since 1970.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn started_at(&self, pid: u64) -> Option<u64> {
+        processes::started_at(pid)
+    }
+
+    /// Where the start of a process is not asked in this form, it is not known.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn started_at(&self, _pid: u64) -> Option<u64> {
+        None
+    }
+
+    /// The folder process `pid` is in, when it belongs to the helper's own user.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn folder_of(&self, pid: u64) -> Option<PathBuf> {
+        let process = Process::open(self, pid).filter(|process| process.belongs_to(self.own_uid))?;
+        fs::read_link(process.file("cwd")).ok()
+    }
+
+    /// The folder process `pid` is in; the system tells it of the helper's own user's processes only.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn folder_of(&self, pid: u64) -> Option<PathBuf> {
+        processes::folder_of(pid)
+    }
+
+    /// Where no system tells the folder of a process, it is not known.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn folder_of(&self, _pid: u64) -> Option<PathBuf> {
+        None
     }
 
     /// A folder laid out like `/proc`, for a user: how the tests stand in for another machine's processes.
@@ -330,7 +372,7 @@ fn attached_job_of(_proc: &Proc, _pid: u64) -> Option<String> {
 /// The process table: the pids of the numbered folders of `/proc`. Their owner is not read here: `started_as_worker`
 /// reads it, and the start, through each process's one open folder.
 #[cfg(target_os = "linux")]
-fn own_processes(proc: &Proc) -> Vec<u64> {
+pub(crate) fn own_processes(proc: &Proc) -> Vec<u64> {
     let Ok(entries) = fs::read_dir(&proc.root) else {
         return Vec::new();
     };
@@ -357,13 +399,13 @@ fn started_as_worker(proc: &Proc, pid: u64, root: &Path, recorded: &str) -> bool
 }
 
 #[cfg(target_os = "macos")]
-fn own_processes(proc: &Proc) -> Vec<u64> {
+pub(crate) fn own_processes(proc: &Proc) -> Vec<u64> {
     bind_macos::own_processes(proc.own_uid)
 }
 
 /// Where no system gives the process table, no worker is found, so a process that names a job is `can't tell`.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn own_processes(_proc: &Proc) -> Vec<u64> {
+pub(crate) fn own_processes(_proc: &Proc) -> Vec<u64> {
     Vec::new()
 }
 

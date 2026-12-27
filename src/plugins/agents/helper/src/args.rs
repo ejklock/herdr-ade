@@ -122,7 +122,7 @@ pub fn root(text: &str) -> Result<Root, Failure> {
     Ok(Root { lexical: text.to_string(), real })
 }
 
-fn is_folder_name(name: &str) -> bool {
+pub(crate) fn is_folder_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
 }
 
@@ -164,8 +164,32 @@ fn is_codex_layout(parts: &[&str]) -> bool {
     matches!(parts, [year, month, day, file] if is_day(year, month, day) && rollout_id_of(file).is_some())
 }
 
+/// The minute and the start of the id in the name of one of Gemini CLI's conversation files:
+/// `session-<minute>-<start of the id>.jsonl`, the minute written `2026-12-27T16-25`, with a number before the start of the
+/// id when the name was taken.
+pub(crate) fn gemini_name(name: &str) -> Option<(&str, &str)> {
+    let named = name.strip_prefix("session-")?.strip_suffix(".jsonl")?;
+    let (minute, rest) = named.split_at_checked("2026-12-27T16-25".len())?;
+    let id = rest.strip_prefix('-').filter(|id| is_agent_id(id))?;
+    let id = id.split_once('-').filter(|(count, id)| !id.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit())).map_or(id, |(_, id)| id);
+    minute.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-' || byte == b'T').then_some((minute, id))
+}
+
 fn is_agent_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_AGENT_ID && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// Whether the parts of a path are those of a Gemini conversation file: `<folder>/chats/session-<minute>-<id>.jsonl`.
+fn is_gemini_layout(parts: &[&str]) -> bool {
+    matches!(parts, [folder, "chats", file] if is_folder_name(folder) && gemini_name(file).is_some())
+}
+
+/// Checks the ids in the path of a sub-agent's transcript: its session's and its own.
+fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
+    if !is_uuid(session) {
+        return Err(Failure::refused(format!("session id is not a UUID: {session}")));
+    }
+    if is_agent_id(id) { Ok(()) } else { Err(Failure::refused(format!("agent id refused: {id}"))) }
 }
 
 /// Checks that a path under the root, written with `separator` between its parts, is one of the transcript
@@ -179,7 +203,7 @@ fn is_agent_id(id: &str) -> bool {
 /// # Errors
 /// Exit 2 when the parts are not `<folder>/<uuid>.jsonl`, `<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
 /// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path, or, as Codex names
-/// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`.
+/// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`, or, as Gemini does, `<folder>/chats/session-<minute>-<id>.jsonl`.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
@@ -192,13 +216,10 @@ fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure
             if is_folder_name(folder) || !is_uuid(stem) { Ok(()) } else { Err(refused()) }
         }
         [folder, session, "subagents", file] if is_folder_name(folder) => {
-            if !is_uuid(session) {
-                return Err(Failure::refused(format!("session id is not a UUID: {session}")));
-            }
-            let id = file.strip_prefix("agent-").and_then(|rest| rest.strip_suffix(".jsonl")).ok_or_else(refused)?;
-            if is_agent_id(id) { Ok(()) } else { Err(Failure::refused(format!("agent id refused: {id}"))) }
+            let id = file.strip_prefix("agent-").and_then(|rest| rest.strip_suffix(".jsonl"));
+            is_a_subagents(session, id.ok_or_else(refused)?)
         }
-        codex if is_codex_layout(codex) => Ok(()),
+        dated if is_codex_layout(dated) || is_gemini_layout(dated) => Ok(()),
         _ => Err(refused()),
     }
 }
@@ -381,7 +402,12 @@ mod tests {
     fn a_transcript_and_a_sub_agents_file_are_told_by_their_parts_whatever_the_separator() {
         for separator in ['/', '\\'] {
             let join = |parts: &[&str]| parts.join(&separator.to_string());
-            for accepted in [join(&["-work", &format!("{UUID}.jsonl")]), join(&["-work", UUID, "subagents", "agent-x.jsonl"])] {
+            for accepted in [
+                join(&["-work", &format!("{UUID}.jsonl")]),
+                join(&["-work", UUID, "subagents", "agent-x.jsonl"]),
+                join(&["work", "chats", "session-2026-12-27T16-25-935aa051.jsonl"]),
+                join(&["work", "chats", "session-2026-12-27T16-25-1-935aa051.jsonl"]),
+            ] {
                 assert_eq!(layout(&accepted, separator), Ok(()), "{accepted}");
             }
             for refused in [
@@ -392,6 +418,11 @@ mod tests {
                 join(&["-work", "notes.jsonl"]),
                 join(&["-work", UUID, "subagents", "notes.jsonl"]),
                 join(&["-work", UUID, "other", "agent-x.jsonl"]),
+                join(&["work", "chats", "session-2026-12-27T16-25-.jsonl"]),
+                join(&["work", "chats", "session-2026-12-27T16-25-a b.jsonl"]),
+                join(&["work", "logs", "session-2026-12-27T16-25-935aa051.jsonl"]),
+                join(&["..", "chats", "session-2026-12-27T16-25-935aa051.jsonl"]),
+                join(&["work", "chats", UUID, "935aa051.jsonl"]),
             ] {
                 assert!(layout(&refused, separator).is_err(), "{refused}");
             }

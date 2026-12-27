@@ -8,6 +8,8 @@
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
 //! - `codex-session PID [TITLE]`: the session id and file of a Codex process, or "can't tell" (see `codex_session`);
 //! - `codex-sessions ROOT FOLDER COUNT`: the Codex sessions of a folder, newest first (see `codex_sessions`);
+//! - `gemini-session PID`: the conversation and file of a Gemini process, or "can't tell" (see `gemini_session`);
+//! - `gemini-sessions ROOT FOLDER COUNT`: the Gemini conversations of a folder, newest first (see `gemini_sessions`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
@@ -26,9 +28,13 @@ mod codex_names;
 pub mod codex_session;
 pub mod codex_sessions;
 mod core_record;
+mod dates;
 pub mod elide;
 pub mod failure;
 pub mod follow;
+pub mod gemini_session;
+pub mod gemini_sessions;
+mod gemini_store;
 pub mod image;
 pub mod opencode;
 pub mod pi_session;
@@ -143,6 +149,20 @@ fn codex_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), F
     codex_sessions::run(&args::root(sessions)?, folder, most, out)
 }
 
+fn gemini_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [pid] = rest else {
+        return Err(Failure::refused("usage: gemini-session PID"));
+    };
+    gemini_session::run(pid, out)
+}
+
+fn gemini_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [kept, folder, most] = rest else {
+        return Err(Failure::refused("usage: gemini-sessions ROOT FOLDER COUNT"));
+    };
+    gemini_sessions::run(&args::root(kept)?, folder, most, out)
+}
+
 fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [pid, title] = rest else {
         return Err(Failure::refused("usage: opencode-session PID TITLE"));
@@ -187,35 +207,39 @@ fn subagents_command(rest: &[String], out: &mut impl Write) -> Result<(), Failur
     subagents::run(&root, &path, out)
 }
 
+/// A command: it reads its arguments and prints its answer.
+type Command<Out> = fn(&[String], &mut Out) -> Result<(), Failure>;
+
+/// The command of a name.
+fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
+    let commands: [(&str, Command<Out>); 13] = [
+        ("follow", follow_command),
+        ("usage", usage_command),
+        ("bind", bind_command),
+        ("pi-session", pi_session_command),
+        ("codex-session", codex_session_command),
+        ("codex-sessions", codex_sessions_command),
+        ("gemini-session", gemini_session_command),
+        ("gemini-sessions", gemini_sessions_command),
+        ("opencode-session", opencode_session_command),
+        ("opencode-rows", opencode_rows_command),
+        ("opencode-sessions", opencode_sessions_command),
+        ("image", image_command),
+        ("subagents", subagents_command),
+    ];
+    commands.into_iter().find(|(known, _)| *known == name).map(|(_, command)| command)
+}
+
 /// Runs the command named by the first argument.
 ///
 /// # Errors
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    let Some((command, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|codex-session|codex-sessions|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
+    let Some((name, rest)) = arguments.split_first() else {
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|codex-session|codex-sessions|gemini-session|gemini-sessions|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
     };
-    match command.as_str() {
-        "follow" => follow_command(rest, out),
-        "usage" => usage_command(rest, out),
-        "bind" => bind_command(rest, out),
-        "pi-session" => pi_session_command(rest, out),
-        "codex-session" => codex_session_command(rest, out),
-        "codex-sessions" => codex_sessions_command(rest, out),
-        "image" => image_command(rest, out),
-        "subagents" => subagents_command(rest, out),
-        other => opencode_command(other, rest, out),
-    }
-}
-
-/// The commands about OpenCode's sessions, which are the last ones a name is looked for in.
-fn opencode_command(command: &str, rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    match command {
-        "opencode-session" => opencode_session_command(rest, out),
-        "opencode-rows" => opencode_rows_command(rest, out),
-        "opencode-sessions" => opencode_sessions_command(rest, out),
-        other => Err(Failure::refused(format!("unknown command: {other}"))),
-    }
+    let command = command_of(name).ok_or_else(|| Failure::refused(format!("unknown command: {name}")))?;
+    command(rest, out)
 }
 
 #[cfg(test)]

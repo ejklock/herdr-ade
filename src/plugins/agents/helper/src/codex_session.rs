@@ -25,6 +25,7 @@ use crate::args::{self, is_day, is_uuid, open_without_following, rollout_id_of};
 use crate::bind::{Answer, Binding, CANT_TELL, NO_TRANSCRIPT_YET, Proc, process_id};
 use crate::codex_names::{names, shown};
 use crate::core_record::{Told, told_by};
+use crate::dates::{DAY_MS, date_of};
 use crate::failure::Failure;
 use serde::Deserialize;
 use serde_json::Value;
@@ -36,7 +37,6 @@ use std::path::{Path, PathBuf};
 const LOCKS_FOLDER: &str = "thread-writer-locks";
 /// The most of a session's first line that is read; it holds the model's instructions, some 20 KB.
 const LARGEST_FIRST_LINE: u64 = 4 << 20;
-const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// The session a reported command resumes; none for any other command.
 fn resumed(argv: &[String]) -> Option<&str> {
@@ -51,17 +51,6 @@ fn resumed(argv: &[String]) -> Option<&str> {
 fn made_at(id: &str) -> Option<u64> {
     let digits: String = id.chars().filter(|digit| *digit != '-').take(12).collect();
     u64::from_str_radix(&digits, 16).ok()
-}
-
-/// The year, month and day of a day counted from 1970-01-01, by Howard Hinnant's `civil_from_days`.
-fn date_of(days: u64) -> (u64, u64, u64) {
-    let shifted = days + 719_468;
-    let (era, day_of_era) = (shifted / 146_097, shifted % 146_097);
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 };
-    (year_of_era + era * 400 + u64::from(month <= 2), month, day_of_year - (153 * shifted_month + 2) / 5 + 1)
 }
 
 /// The session a file holds, when `follow` reads it below its `sessions` folder.
@@ -224,15 +213,6 @@ pub fn run(pid: &str, title: &str, out: &mut impl Write) -> Result<(), Failure> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_day_is_told_by_its_date_across_the_ends_of_months_and_years() {
-        assert_eq!(date_of(0), (1970, 1, 1));
-        assert_eq!(date_of(11_016), (2000, 2, 29));
-        assert_eq!(date_of(11_017), (2000, 3, 1));
-        assert_eq!(date_of(20_818), (2026, 12, 31));
-        assert_eq!(date_of(20_819), (2027, 1, 1));
-    }
 
     #[test]
     fn the_id_codex_gave_a_session_says_when_it_was_made() {
