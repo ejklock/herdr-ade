@@ -12,7 +12,7 @@ use std::ops::Range;
 pub const OVERSIZED_PART_BYTES: usize = 64 * 1024;
 
 /// Line types that are bookkeeping, not conversation.
-const BOOKKEEPING_LINE_TYPES: [&[u8]; 8] = [
+const BOOKKEEPING_LINE_TYPES: [&[u8]; 9] = [
     b"api-request",
     b"api-request-blob",
     b"api-request-route",
@@ -20,6 +20,7 @@ const BOOKKEEPING_LINE_TYPES: [&[u8]; 8] = [
     b"atis-latch",
     b"last-prompt",
     b"queue-operation",
+    b"system.message",
     b"tools-used",
 ];
 

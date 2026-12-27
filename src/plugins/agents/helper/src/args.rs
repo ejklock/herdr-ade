@@ -184,6 +184,11 @@ fn is_gemini_layout(parts: &[&str]) -> bool {
     matches!(parts, [folder, "chats", file] if is_folder_name(folder) && gemini_name(file).is_some())
 }
 
+/// Whether the parts of a path are those of a Copilot session's file: `<uuid>/events.jsonl`.
+fn is_copilot_layout(parts: &[&str]) -> bool {
+    matches!(parts, [session, "events.jsonl"] if is_uuid(session))
+}
+
 /// Checks the ids in the path of a sub-agent's transcript: its session's and its own.
 fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
     if !is_uuid(session) {
@@ -203,11 +208,13 @@ fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
 /// # Errors
 /// Exit 2 when the parts are not `<folder>/<uuid>.jsonl`, `<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
 /// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path, or, as Codex names
-/// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`, or, as Gemini does, `<folder>/chats/session-<minute>-<id>.jsonl`.
+/// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`, or, as Gemini does, `<folder>/chats/session-<minute>-<id>.jsonl`,
+/// or, as Copilot does, `<uuid>/events.jsonl`.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
     match parts.as_slice() {
+        named if is_codex_layout(named) || is_gemini_layout(named) || is_copilot_layout(named) => Ok(()),
         [folder, file] if is_session_folder_name(folder) => {
             let stem = file.strip_suffix(".jsonl").ok_or_else(refused)?;
             if session_id_of(stem).is_none() {
@@ -219,7 +226,6 @@ fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure
             let id = file.strip_prefix("agent-").and_then(|rest| rest.strip_suffix(".jsonl"));
             is_a_subagents(session, id.ok_or_else(refused)?)
         }
-        dated if is_codex_layout(dated) || is_gemini_layout(dated) => Ok(()),
         _ => Err(refused()),
     }
 }
@@ -407,6 +413,7 @@ mod tests {
                 join(&["-work", UUID, "subagents", "agent-x.jsonl"]),
                 join(&["work", "chats", "session-2026-12-27T16-25-935aa051.jsonl"]),
                 join(&["work", "chats", "session-2026-12-27T16-25-1-935aa051.jsonl"]),
+                join(&[UUID, "events.jsonl"]),
             ] {
                 assert_eq!(layout(&accepted, separator), Ok(()), "{accepted}");
             }
@@ -423,6 +430,10 @@ mod tests {
                 join(&["work", "logs", "session-2026-12-27T16-25-935aa051.jsonl"]),
                 join(&["..", "chats", "session-2026-12-27T16-25-935aa051.jsonl"]),
                 join(&["work", "chats", UUID, "935aa051.jsonl"]),
+                join(&["work", "events.jsonl"]),
+                join(&["..", "events.jsonl"]),
+                join(&[UUID, "workspace.yaml"]),
+                join(&[UUID, "files", "events.jsonl"]),
             ] {
                 assert!(layout(&refused, separator).is_err(), "{refused}");
             }
