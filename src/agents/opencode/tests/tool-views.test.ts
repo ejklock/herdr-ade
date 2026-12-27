@@ -10,7 +10,8 @@
 // | results                       | an error, an error of no shape, a code, an exit line's text | the message, empty, isError, left out |
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Fields, ToolResult, ToolView } from "@herdr-ade/agent-port";
+import type { Fields } from "@herdr-ade/agent-kit";
+import type { ToolResult, ToolView } from "@herdr-ade/agent-port";
 import { resultOf, toolViewOf } from "../src/tool-views.ts";
 
 const answered = (text: string, isError = false): ToolResult => ({

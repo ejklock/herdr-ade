@@ -1,6 +1,6 @@
 // The context a Claude Code session is using, read from the lines of its transcript: the model of its latest reply and
 // the tokens that reply took in. Claude Code's own status line counts a context the same way.
-import { isFields, isName, type Fields } from "@herdr-ade/agent-port";
+import { isFields, isName, type Fields } from "@herdr-ade/agent-kit";
 import { isMainChain } from "./main-chain.ts";
 
 /** What a session's latest reply says about its context: the model that answered and the tokens it took in. */

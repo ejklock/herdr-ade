@@ -4,30 +4,26 @@
 // it) and, for an edit, the `diff` Pi keeps in the result's `details`. Every field is checked before it is used; one
 // of the wrong shape leaves the view to the input, and a call that lacks what its view needs is other.
 import {
-  diffLines,
+  OTHER_VIEW,
+  commandView,
+  countLines,
+  diffOpOf,
   isFields,
-  nameOf,
+  newFileView,
   partLines,
-  partOf,
-  type DiffHunk,
-  type DiffLine,
-  type DiffOp,
+  readView,
+  replacementHunks,
+  searchView,
+  updateView,
   type Fields,
-  type TextPart,
-  type ToolResult,
-  type ToolView,
-} from "@herdr-ade/agent-port";
+} from "@herdr-ade/agent-kit";
+import type { DiffHunk, DiffLine, DiffOp, TextPart, ToolResult, ToolView } from "@herdr-ade/agent-port";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };
 
 /** What came back from a call: its result (null while it runs) and the diff Pi recorded for an edit. */
 export type CallOutcome = { result: ToolResult | null; diff: string | undefined };
-
-/** Pi's write tool shows the first ten lines of the file it wrote, then how many it left out. */
-const WRITE_LINE_LIMIT = 10;
-
-const OTHER: ToolView = { kind: "other" };
 
 /** The line Pi's bash tool appends to the output of a command that exits with a code other than 0. */
 const EXIT_STATUS = /(?:^|\n\n)Command exited with code (\d+)$/;
@@ -38,30 +34,9 @@ const NUMBERED_LINE = /^ *(\d+) (.*)$/;
 /** The line Pi's diff holds where it leaves unchanged lines out. */
 const OMISSION = /^ +\.\.\.$/;
 
-const DIFF_OPS: ReadonlyMap<string, DiffOp> = new Map([
-  [" ", "context"],
-  ["+", "add"],
-  ["-", "remove"],
-]);
-
-const count = (hunks: readonly DiffHunk[], op: DiffOp): number =>
-  hunks.reduce((sum, hunk) => sum + hunk.lines.filter((line) => line.op === op).length, 0);
-
-function updateOf(path: string, hunks: readonly DiffHunk[]): ToolView {
-  return {
-    kind: "edit",
-    path,
-    change: "update",
-    hunks,
-    added: count(hunks, "add"),
-    removed: count(hunks, "remove"),
-    omitted: 0,
-  };
-}
-
 /** A line of Pi's diff as a diff line with the number it carries; undefined for a line of no known shape. */
 function numberedLine(line: string): { diff: DiffLine; number: number } | undefined {
-  const op = DIFF_OPS.get(line.slice(0, 1));
+  const op = diffOpOf(line);
   const numbered = NUMBERED_LINE.exec(line.slice(1));
   if (op === undefined || numbered === null) return undefined;
   return { diff: { op, text: { kind: "text", text: numbered[2] ?? "" } }, number: Number(numbered[1]) };
@@ -98,7 +73,7 @@ function diffHunks(diff: string): DiffHunk[] | undefined {
     const hunk = hunkOf(open, shift);
     if (hunk !== undefined) {
       hunks.push(hunk);
-      shift += count([hunk], "add") - count([hunk], "remove");
+      shift += countLines([hunk], "add") - countLines([hunk], "remove");
     }
     open = { lines: [], first: undefined };
   };
@@ -127,50 +102,18 @@ export function diffOf(details: unknown): string | undefined {
   return isFields(details) && typeof details.diff === "string" ? details.diff : undefined;
 }
 
-/** One replacement of an edit as a hunk: the old text's lines removed, then the new text's added. */
-function replacementOf(edit: unknown): DiffHunk | undefined {
-  if (!isFields(edit)) return undefined;
-  const before = partOf(edit.oldText);
-  const after = partOf(edit.newText);
-  if (before === undefined || after === undefined) return undefined;
-  return { oldStart: null, newStart: null, lines: [...diffLines("remove", before), ...diffLines("add", after)] };
-}
-
 /** The replacements of an edit call: its list of edits, or the old and new text it carries beside none. */
 function replacementsOf(input: Fields): DiffHunk[] | undefined {
-  const edits = Array.isArray(input.edits) ? input.edits : [input];
-  const hunks = edits.map(replacementOf);
-  return hunks.every((hunk) => hunk !== undefined) && hunks.length > 0 ? hunks : undefined;
+  const edits: readonly unknown[] = Array.isArray(input.edits) ? input.edits : [input];
+  if (edits.length === 0) return undefined;
+  return replacementHunks(edits, ({ oldText, newText }) => ({ before: oldText, after: newText }));
 }
 
-function editOf(input: Fields, { diff }: CallOutcome): ToolView {
-  const path = nameOf(input.path);
-  if (path === undefined) return OTHER;
-  const hunks = (diff === undefined ? undefined : diffHunks(diff)) ?? replacementsOf(input);
-  return hunks === undefined ? OTHER : updateOf(path, hunks);
-}
+const editOf = (input: Fields, { diff }: CallOutcome): ToolView =>
+  updateView(input.path, (diff === undefined ? undefined : diffHunks(diff)) ?? replacementsOf(input));
 
-/**
- * A write: the file's content as added lines from line 1, cut long. Pi's result does not say whether the file existed
- * before, so the change is a new file.
- */
-function writeOf(input: Fields): ToolView {
-  const path = nameOf(input.path);
-  const content = partOf(input.content);
-  if (path === undefined || content === undefined) return OTHER;
-  const lines = diffLines("add", content);
-  const shown = lines.slice(0, WRITE_LINE_LIMIT);
-  const hunks = shown.length === 0 ? [] : [{ oldStart: null, newStart: 1, lines: shown }];
-  return {
-    kind: "edit",
-    path,
-    change: "create",
-    hunks,
-    added: lines.length,
-    removed: 0,
-    omitted: lines.length - shown.length,
-  };
-}
+/** Pi's result does not say whether the file existed before, so a write is a new file. */
+const writeOf = (input: Fields): ToolView => newFileView(input.path, input.content);
 
 /**
  * What a command printed and how it ended. Pi merges stdout and stderr in one text and, for a command that failed,
@@ -188,20 +131,13 @@ function outcomeOfCommand(result: ToolResult | null): { output: TextPart[]; exit
 }
 
 function commandOf(input: Fields, { result }: CallOutcome): ToolView {
-  const command = partOf(input.command);
-  const missing = command === undefined || (command.kind === "text" && command.text === "");
-  return missing ? OTHER : { kind: "command", command, ...outcomeOfCommand(result) };
+  const { output, exitCode } = outcomeOfCommand(result);
+  return commandView(input.command, output, exitCode);
 }
 
-function readOf(input: Fields): ToolView {
-  const path = nameOf(input.path);
-  return path === undefined ? OTHER : { kind: "read", path, detail: null };
-}
+const readOf = (input: Fields): ToolView => readView(input.path, null);
 
-function searchOf(input: Fields): ToolView {
-  const pattern = nameOf(input.pattern);
-  return pattern === undefined ? OTHER : { kind: "search", pattern, detail: null };
-}
+const searchOf = (input: Fields): ToolView => searchView(input.pattern, null);
 
 const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolView> = new Map([
   ["edit", editOf],
@@ -220,5 +156,5 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
  *   call whose input lacks what its view needs. It never throws.
  */
 export function toolViewOf(call: ToolCall, outcome: CallOutcome): ToolView {
-  return VIEWS.get(call.name)?.(call.input, outcome) ?? OTHER;
+  return VIEWS.get(call.name)?.(call.input, outcome) ?? OTHER_VIEW;
 }

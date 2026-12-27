@@ -16,6 +16,7 @@
     "test:heavy": "node ../../../bin/run-tests.mjs heavy"
   },
   "dependencies": {
+    "@herdr-ade/agent-kit": "*",
     "@herdr-ade/agent-port": "*"
   },
   "devDependencies": {

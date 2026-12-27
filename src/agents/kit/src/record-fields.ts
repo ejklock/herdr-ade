@@ -57,3 +57,22 @@ export const timeOf = (value: unknown): number | null => {
   const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isFinite(time) ? time : null;
 };
+
+/** Reads a line's text as JSON, throwing when it is not, as `JSON.parse` does. */
+export type ParseLine = (text: string) => unknown;
+
+/**
+ * The record a line holds.
+ *
+ * @param {string} text - The line's text.
+ * @param {ParseLine} parse - Reads it as JSON.
+ * @returns {Fields | undefined} The record; undefined for a line that is not JSON and for one that is no record.
+ */
+export function recordOfLine(text: string, parse: ParseLine): Fields | undefined {
+  try {
+    const value = parse(text);
+    return isFields(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}

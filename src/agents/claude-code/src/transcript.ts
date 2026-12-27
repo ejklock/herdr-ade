@@ -6,27 +6,24 @@
 // the branch that ends at the latest user or assistant line. Claude Code writes one assistant line per content block of
 // a message, all with the message's id, and the result of a tool call as a user line of its own.
 import {
-  addBlock,
-  addValue,
+  callItems,
+  compactionNotice,
+  contentOf,
   imageReferenceOf,
+  interruptedNotice,
   isFields,
   isName,
   isWhole,
   nameOrNull,
+  personItems,
+  recordOfLine,
   reviveInput,
   textItem,
   timeOf,
-  type Content,
-  type ConversationSource,
   type Fields,
-  type FollowLine,
-  type NoticeItem,
-  type PersonItem,
-  type TextPart,
-  type ToolCallItem,
-  type Turn,
-  type TurnItem,
-} from "@herdr-ade/agent-port";
+  type ParseLine,
+} from "@herdr-ade/agent-kit";
+import type { ConversationSource, FollowLine, TextPart, Turn, TurnItem } from "@herdr-ade/agent-port";
 import { DrawnChain, HeldLines } from "./drawn-chain.ts";
 import { newReadCalls } from "./drawn-turns.ts";
 import { isMainChain } from "./main-chain.ts";
@@ -36,7 +33,7 @@ import type { Compaction, Node, Notified, ResultOf } from "./transcript-node.ts"
 /** What the adapter can be given in place of its defaults. */
 export type ConversationOptions = {
   /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
-  parse?: (text: string) => unknown;
+  parse?: ParseLine;
   /**
    * Whether the transcript is a sub-agent's own (`<session>/subagents/agent-<id>.jsonl`), whose every line Claude Code
    * marks as a sub-agent's; its conversation is then those lines. False by default: a session's transcript, where such
@@ -45,7 +42,6 @@ export type ConversationOptions = {
   subAgent?: boolean;
 };
 
-const COMPACTION_TEXT = "Conversation compacted";
 const INTERRUPT_MARKER = "[Request interrupted by user";
 /** The permission mode Claude Code is in when no other was chosen; its status line shows none for it. */
 const ORDINARY_MODE = "default";
@@ -78,38 +74,20 @@ const HIDDEN_TAGS = new Set([
 const COMMAND_TAGS = new Set(["command-name", "command-message", "command-args", "command-contents"]);
 const LEADING_TAG = /^<([A-Za-z][A-Za-z0-9_-]*)[\s>]/;
 
-/** The text and the images of a list of content blocks; the text of separate blocks is joined by a line break. */
-function readBlocks(blocks: readonly unknown[]): Content {
-  const content: Content = { body: [], images: [] };
-  for (const block of blocks) addBlock(content, block, imageReferenceOf);
-  return content;
-}
-
-/** The content of a message or a tool result: a string, a list of blocks, or a string the helper left out. */
-function readContent(content: unknown): Content {
-  if (Array.isArray(content)) return readBlocks(content);
-  const body: TextPart[] = [];
-  addValue(body, content);
-  return { body, images: [] };
-}
-
 /** The blocks of a message's content; a plain string is one text block. */
 const blocksOf = (content: unknown): unknown[] =>
   typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
 
-function callItem(id: string, block: Fields): ToolCallItem[] {
-  if (!isName(block.id) || !isName(block.name)) return [];
-  const revived = reviveInput(block.input);
-  const input = isFields(revived) ? revived : {};
-  const view = toolViewOf({ name: block.name, input }, { result: null, record: undefined });
-  return [{ kind: "tool-call", id, callId: block.id, name: block.name, input, result: null, view }];
-}
+const NO_ANSWER = { result: null, record: undefined };
 
 /** The items of one block of an assistant line; reasoning and blocks of an unknown type have none. */
 function agentItem(id: string, block: unknown): TurnItem[] {
   if (!isFields(block)) return [];
   if (block.type === "text") return textItem(id, block);
-  return block.type === "tool_use" ? callItem(id, block) : [];
+  if (block.type !== "tool_use") return [];
+  return callItems(id, { callId: block.id, name: block.name, input: block.input }, (call) =>
+    toolViewOf(call, NO_ANSWER),
+  );
 }
 
 /** The blocks of an assistant line as items, in block order. */
@@ -128,7 +106,7 @@ function resultsOf(blocks: readonly unknown[], recorded: unknown): ResultOf[] {
   );
   const record = answers.length === 1 ? recordOf(reviveInput(recorded)) : undefined;
   return answers.map((block) => {
-    const { body, images } = readContent(block.content);
+    const { body, images } = contentOf(block.content, imageReferenceOf);
     return { callId: block.tool_use_id, result: { body, isError: block.is_error === true, images }, record };
   });
 }
@@ -164,14 +142,15 @@ function shownText(body: TextPart[], only: string | undefined): TextPart[] | und
 }
 
 /** The person's message or the notice an interrupt leaves, from the line's own blocks; nothing for text that is not the person's. */
-function personItems(uuid: string, blocks: readonly unknown[]): TurnItem[] {
-  const { body, images } = readBlocks(blocks.filter((block) => !isFields(block) || block.type !== "tool_result"));
+function saidItems(uuid: string, blocks: readonly unknown[]): TurnItem[] {
+  const { body, images } = contentOf(
+    blocks.filter((block) => !isFields(block) || block.type !== "tool_result"),
+    imageReferenceOf,
+  );
   const only = plainText(body);
-  if (only?.startsWith(INTERRUPT_MARKER))
-    return [{ kind: "notice", id: uuid, reason: "interrupted", text: only } satisfies NoticeItem];
+  if (only?.startsWith(INTERRUPT_MARKER)) return [interruptedNotice(uuid, only)];
   const shown = shownText(body, only);
-  if (shown === undefined || (shown.length === 0 && images.length === 0)) return [];
-  return [{ kind: "person", id: uuid, body: shown, images } satisfies PersonItem];
+  return shown === undefined ? [] : personItems(uuid, { body: shown, images });
 }
 
 /** A whole number a notification writes between `<tag>` and `</tag>`; null when it writes none. */
@@ -192,7 +171,7 @@ const taggedId = (text: string, tag: string): string | undefined =>
  */
 function notifiedBy(line: Fields, blocks: readonly unknown[]): Notified[] {
   if (!isFields(line.origin) || line.origin.kind !== "task-notification") return [];
-  const only = plainText(readBlocks(blocks).body);
+  const only = plainText(contentOf(blocks, imageReferenceOf).body);
   if (only === undefined || !only.startsWith("<task-notification>")) return [];
   const callId = taggedId(only, "tool-use-id") ?? null;
   const agentId = taggedId(only, "task-id") ?? null;
@@ -215,7 +194,7 @@ function notifiedBy(line: Fields, blocks: readonly unknown[]): Notified[] {
 function readUser(line: Fields, uuid: string): Added {
   const blocks = blocksOf(messageOf(line).content);
   return {
-    items: writtenForThePerson(line) ? personItems(uuid, blocks) : [],
+    items: writtenForThePerson(line) ? saidItems(uuid, blocks) : [],
     results: resultsOf(blocks, line.toolUseResult),
     notified: notifiedBy(line, blocks),
   };
@@ -235,13 +214,14 @@ function readAttachment(line: Fields, uuid: string): Added {
   const prompt = blocksOf(attachment.prompt);
   if (attachment.commandMode !== "prompt") return { items: [], results: [], notified: notifiedBy(attachment, prompt) };
   if (!writtenForThePerson(attachment)) return NOTHING;
-  return { items: personItems(uuid, prompt), results: [], notified: [] };
+  return { items: saidItems(uuid, prompt), results: [], notified: [] };
 }
 
-function compactionNotice(line: Fields, uuid: string): TurnItem[] {
-  const text = typeof line.content === "string" && line.content.trim() !== "" ? line.content.trim() : COMPACTION_TEXT;
-  return [{ kind: "notice", id: uuid, reason: "compaction", text } satisfies NoticeItem];
-}
+/** What a compaction boundary says of itself. */
+const compactionTextOf = ({ content }: Fields): string | undefined => {
+  const text = typeof content === "string" ? content.trim() : "";
+  return text === "" ? undefined : text;
+};
 
 function preservedMessages(value: unknown): Compaction["messages"] {
   if (!isFields(value) || !isName(value.anchorUuid) || !Array.isArray(value.uuids) || !value.uuids.every(isName))
@@ -291,7 +271,7 @@ function addedBy(line: Fields, uuid: string): Added {
       return readAttachment(line, uuid);
     case "system":
       return line.subtype === "compact_boundary"
-        ? { items: compactionNotice(line, uuid), results: [], notified: [] }
+        ? { items: [compactionNotice(uuid, compactionTextOf(line))], results: [], notified: [] }
         : NOTHING;
     default:
       return NOTHING;
@@ -348,7 +328,7 @@ function ownFields(
  * drawn joins it at a cost that does not grow with the lines held (`./drawn-chain.ts`).
  */
 export class ClaudeCodeConversation implements ConversationSource {
-  private readonly parse: (text: string) => unknown;
+  private readonly parse: ParseLine;
   private readonly subAgent: boolean;
   private held = new HeldLines();
   private seen = new Set<number>();
@@ -414,15 +394,10 @@ export class ClaudeCodeConversation implements ConversationSource {
   }
 
   private read(line: FollowLine): Node | undefined {
-    let value: unknown;
-    try {
-      value = this.parse(line.text);
-    } catch {
-      return undefined;
-    }
-    if (!isFields(value)) return undefined;
-    this.noteMode(value, line.start);
-    return readNode(value, line.start, this.subAgent);
+    const record = recordOfLine(line.text, this.parse);
+    if (record === undefined) return undefined;
+    this.noteMode(record, line.start);
+    return readNode(record, line.start, this.subAgent);
   }
 
   /** Keeps the line's permission mode when it carries one and starts after the line the held mode came from. */

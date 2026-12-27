@@ -1,6 +1,6 @@
 // A tool call beside its result, read once. A conversation is drawn anew at every line that changes it, and reading a
 // call (its output's lines, its diff) costs in proportion to its output, so what was read is kept with the call.
-import type { ToolCallItem } from "./conversation.ts";
+import type { ToolCallItem } from "@herdr-ade/agent-port";
 
 /** The calls of a conversation with their results, each read again only when another result answers it. */
 export class AnsweredCalls<Answer extends object> {

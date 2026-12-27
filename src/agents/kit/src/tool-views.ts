@@ -1,0 +1,120 @@
+// The port's views of what tools did, built from the fields an adapter found in its agent's own shapes. A view whose
+// main field is missing is other, so an adapter hands over what it read and checks nothing twice.
+import type { AskedQuestion, DiffHunk, EditView, TextPart, ToolView } from "@herdr-ade/agent-port";
+import { diffLines, partOf } from "./content-parts.ts";
+import { countLines } from "./diff.ts";
+import { isFields, nameOf, type Fields } from "./record-fields.ts";
+
+/** How many lines of a file a tool wrote are shown, as Claude Code's terminal does. */
+const NEW_FILE_LINES = 10;
+
+/** The view of a call no other view fits. */
+export const OTHER_VIEW: ToolView = { kind: "other" };
+
+/**
+ * A change to a file that was there.
+ *
+ * @param {unknown} path - The file, as the call names it.
+ * @param {readonly DiffHunk[] | undefined} hunks - What changed; undefined when it is not known.
+ * @returns {ToolView} The change; other without a path or without hunks.
+ */
+export function updateView(path: unknown, hunks: readonly DiffHunk[] | undefined): ToolView {
+  const file = nameOf(path);
+  if (file === undefined || hunks === undefined) return OTHER_VIEW;
+  const [added, removed] = [countLines(hunks, "add"), countLines(hunks, "remove")];
+  return { kind: "edit", path: file, change: "update", hunks, added, removed, omitted: 0 };
+}
+
+/**
+ * A file written whole: its content as added lines from line 1, cut after the tenth.
+ *
+ * @param {unknown} path - The file, as the call names it.
+ * @param {unknown} content - What was written, as the call holds it.
+ * @param {EditView["change"]} [change="create"] - Whether the file was there before.
+ * @returns {ToolView} The change, with no hunk for an empty file; other without a path or a content.
+ */
+export function newFileView(path: unknown, content: unknown, change: EditView["change"] = "create"): ToolView {
+  const [file, written] = [nameOf(path), partOf(content)];
+  if (file === undefined || written === undefined) return OTHER_VIEW;
+  const lines = diffLines("add", written);
+  const shown = lines.slice(0, NEW_FILE_LINES);
+  return {
+    kind: "edit",
+    path: file,
+    change,
+    hunks: shown.length === 0 ? [] : [{ oldStart: null, newStart: 1, lines: shown }],
+    added: lines.length,
+    removed: 0,
+    omitted: lines.length - shown.length,
+  };
+}
+
+/**
+ * A command that was run.
+ *
+ * @param {unknown} command - The command's text, as the call holds it.
+ * @param {TextPart[]} output - The lines it printed.
+ * @param {number | null} exitCode - How it ended; null when that is not known.
+ * @returns {ToolView} The command; other when the call names none.
+ */
+export function commandView(command: unknown, output: TextPart[], exitCode: number | null): ToolView {
+  const line = partOf(command);
+  if (line === undefined || (line.kind === "text" && line.text === "")) return OTHER_VIEW;
+  return { kind: "command", command: line, output, exitCode };
+}
+
+/**
+ * A file that was read.
+ *
+ * @param {unknown} path - The file, as the call names it.
+ * @param {string | null} detail - How much was read; null when that is not known.
+ * @returns {ToolView} The read; other without a path.
+ */
+export function readView(path: unknown, detail: string | null): ToolView {
+  const file = nameOf(path);
+  return file === undefined ? OTHER_VIEW : { kind: "read", path: file, detail };
+}
+
+/**
+ * A search in files or for files.
+ *
+ * @param {unknown} pattern - What was looked for, as the call holds it.
+ * @param {string | null} detail - What was found; null when that is not known.
+ * @returns {ToolView} The search; other without a pattern.
+ */
+export function searchView(pattern: unknown, detail: string | null): ToolView {
+  const sought = nameOf(pattern);
+  return sought === undefined ? OTHER_VIEW : { kind: "search", pattern: sought, detail };
+}
+
+/**
+ * An amount with its noun: "1 file", "2 files".
+ *
+ * @param {number} amount - How many.
+ * @param {string} noun - The noun of one.
+ * @param {string} [plural] - The noun of any other amount; with an "s" by default.
+ * @returns {string} The words.
+ */
+export const counted = (amount: number, noun: string, plural = `${noun}s`): string =>
+  `${amount} ${amount === 1 ? noun : plural}`;
+
+/**
+ * The questions an agent asked the person.
+ *
+ * @param {unknown} questions - The list of the call's input; each entry holds a `question` and may hold a `header`.
+ * @param {(question: string, index: number) => string | null} answerOf - The answer to a question, by its text and its
+ *   place in the list; null while there is none.
+ * @returns {AskedQuestion[]} The questions; an entry that asks nothing is left out.
+ */
+export function askedQuestions(
+  questions: unknown,
+  answerOf: (question: string, index: number) => string | null,
+): AskedQuestion[] {
+  const entries: readonly unknown[] = Array.isArray(questions) ? questions : [];
+  return entries.flatMap((entry, index) => {
+    const fields: Fields = isFields(entry) ? entry : {};
+    const question = nameOf(fields.question);
+    if (question === undefined) return [];
+    return [{ header: nameOf(fields.header) ?? "", question, answer: answerOf(question, index) }];
+  });
+}
