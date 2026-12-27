@@ -8,6 +8,7 @@
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
+//! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
 //! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`);
 //! - `subagents ROOT PATH`: the sub-agents a session started, from their meta files (see `subagents`).
 //!
@@ -137,6 +138,13 @@ fn opencode_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Fa
     opencode::rows::run(Path::new(database), session, seconds, budget, &wanted, tick, out)
 }
 
+fn opencode_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [database, folder, most] = rest else {
+        return Err(Failure::refused("usage: opencode-sessions DB FOLDER COUNT"));
+    };
+    opencode::list::run(Path::new(database), folder, most, out)
+}
+
 fn image_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [root, path, start, end] = rest else {
         return Err(Failure::refused("usage: image ROOT PATH START END"));
@@ -161,17 +169,25 @@ fn subagents_command(rest: &[String], out: &mut impl Write) -> Result<(), Failur
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((command, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|opencode-session|opencode-rows|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
     };
     match command.as_str() {
         "follow" => follow_command(rest, out),
         "usage" => usage_command(rest, out),
         "bind" => bind_command(rest, out),
         "pi-session" => pi_session_command(rest, out),
-        "opencode-session" => opencode_session_command(rest, out),
-        "opencode-rows" => opencode_rows_command(rest, out),
         "image" => image_command(rest, out),
         "subagents" => subagents_command(rest, out),
+        other => opencode_command(other, rest, out),
+    }
+}
+
+/// The commands about OpenCode's sessions, which are the last ones a name is looked for in.
+fn opencode_command(command: &str, rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    match command {
+        "opencode-session" => opencode_session_command(rest, out),
+        "opencode-rows" => opencode_rows_command(rest, out),
+        "opencode-sessions" => opencode_sessions_command(rest, out),
         other => Err(Failure::refused(format!("unknown command: {other}"))),
     }
 }

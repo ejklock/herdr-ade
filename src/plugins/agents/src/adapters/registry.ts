@@ -26,8 +26,9 @@ import type {
   UsageSnapshot,
 } from "@herdr-ade/agent-port";
 import { CLAUDE_CODE_KEY, hasChatAdapter, OPENCODE_KEY, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
+import { ChoiceBinder, type ChoiceMemory } from "#bind/choice.ts";
 import { CLAUDE_CODE_BIND, PI_BIND, TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
-import { OPENCODE_BIND } from "#bind/opencode.ts";
+import { OPENCODE_BIND, OPENCODE_CHOICE } from "#bind/opencode.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import { createFollowerBelow, createTranscriptFollower, type Clock } from "#follow/follow.ts";
 import { createRowsFollower } from "#follow/rows.ts";
@@ -37,8 +38,11 @@ import { ClaudeWatch } from "#usage/claude-watch.ts";
 import { RecordedUsageWatch } from "#usage/recorded-watch.ts";
 import { SharedLimits } from "#usage/shared-limits.ts";
 
-/** What a harness's session adapter is built from: the mod's helper runners, the clock and Herdr's `exec`. */
-export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec };
+/**
+ * What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the conversations
+ * people chose for their terminals.
+ */
+export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; choices: ChoiceMemory };
 
 /** What the chat has of a harness it can show. */
 export type ChatSupport = {
@@ -85,6 +89,20 @@ const newOpenCodeConversation = (): ConversationSource => new OpenCodeConversati
 function boundBy(harness: BindHarness, { runners, clock }: SessionWiring): Pick<SessionAdapter, "bind" | "forget"> {
   const binder = new TerminalBinder(harness, runners, clock.now);
   return { bind: (terminal) => binder.bindTerminal(terminal), forget: (terminal) => binder.forget(terminal) };
+}
+
+/** The part of OpenCode's session adapter that binds its terminals, to what a person chose where OpenCode does not tell. */
+function openCodeBound({ runners, clock, choices }: SessionWiring): Pick<SessionAdapter, "bind" | "forget" | "choice"> {
+  const evidence = new TerminalBinder(OPENCODE_BIND, runners, clock.now);
+  const binder = new ChoiceBinder(OPENCODE_CHOICE, evidence, runners, choices);
+  return {
+    bind: (terminal) => binder.bindTerminal(terminal),
+    forget: (terminal) => evidence.forget(terminal),
+    choice: {
+      list: (target, store, folder) => binder.list(target, store, folder),
+      choose: (terminal, store, sessionId) => binder.choose(terminal, store, sessionId),
+    },
+  };
 }
 
 const CLAUDE_USAGE: UsageSupport = {
@@ -164,7 +182,7 @@ const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
     prompt: undefined,
     requests: undefined,
     session: (wiring) => ({
-      ...boundBy(OPENCODE_BIND, wiring),
+      ...openCodeBound(wiring),
       newConversation: newOpenCodeConversation,
       follow: (target, database, session) =>
         createRowsFollower(wiring.runners, target, { database, session }, { clock: wiring.clock }),
@@ -227,6 +245,7 @@ export function requestAdapterFor(programKey: string): RequestAdapter | undefine
  * @param {HelperRunners} runners - The helper runners of the mod, shared by every terminal.
  * @param {Clock} clock - The time and the pause the binder and the followers use.
  * @param {Exec} exec - Herdr's `exec`, which an adapter asks its agent for its commands through.
+ * @param {ChoiceMemory} [choices] - The conversations people chose, which the chat panes of one terminal share.
  * @returns {(programKey: string) => SessionAdapter | undefined} The session adapter for the program Herdr's program
  *   table names by that key; undefined for a program the chat cannot read. The binder of an adapter is one for every call.
  */
@@ -234,8 +253,9 @@ export function adapterChooser(
   runners: HelperRunners,
   clock: Clock,
   exec: Exec,
+  choices: ChoiceMemory = new Map(),
 ): (programKey: string) => SessionAdapter | undefined {
-  const wiring: SessionWiring = { runners, clock, exec };
+  const wiring: SessionWiring = { runners, clock, exec, choices };
   const sessions = new Map<string, SessionAdapter>();
   for (const [key, adapter] of HARNESSES) {
     if (adapter.chat !== undefined) sessions.set(key, adapter.chat.session(wiring));

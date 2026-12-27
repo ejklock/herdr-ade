@@ -90,6 +90,23 @@ impl Store {
         self
     }
 
+    /// A session of a folder, last changed at a time.
+    fn listed(&self, id: &str, title: Option<&str>, folder: &str, updated: i64) -> &Self {
+        self.db.execute("INSERT INTO session_v2 VALUES (?1, NULL, ?2, ?3, NULL, ?4)", params![id, folder, title, updated]).expect("a session is written");
+        self
+    }
+
+    /// What a person wrote in a session.
+    fn asks(&self, session: &str, seq: i64, data: &str) -> &Self {
+        let row = params![format!("{session}_{seq}"), session, seq, data];
+        self.db.execute("INSERT INTO session_message VALUES (?1, ?2, 'user', ?3, 1, 1, ?4)", row).expect("a message is written");
+        self
+    }
+
+    fn sessions(&self, folder: &str, most: &str) -> Command {
+        helper(&["opencode-sessions", &self.path.to_string_lossy(), folder, most])
+    }
+
     fn count(&self, seq: i64) -> &Self {
         self.db.execute("INSERT INTO event_sequence VALUES ('ses_a', ?1, NULL) ON CONFLICT DO UPDATE SET seq = ?1", [seq]).expect("the counter moves");
         self
@@ -267,6 +284,55 @@ fn a_database_of_another_shape_is_an_unknown_schema() {
     fs::create_dir_all(file.parent().expect("it has a folder")).expect("the folder is created");
     fs::write(&file, "not a database, but long enough to have the header of one ".repeat(20)).expect("the file is written");
     assert_eq!(store.shown("OC | Greeting"), "unknown schema\n");
+}
+
+#[test]
+fn the_sessions_of_a_folder_come_newest_first_with_what_was_last_asked() {
+    let store = Store::new();
+    store.listed("ses_a", Some("Greeting"), "/work", 10).listed("ses_b", Some("Greeting"), "/work", 30).listed("ses_c", None, "/work", 20);
+    store.listed("ses_other", Some("Greeting"), "/work/deeper", 40).child("ses_child", "Sub-agent", Some("ses_a"));
+    store.asks("ses_a", 1, "{\"text\":\"first\"}").asks("ses_a", 5, "{\"text\":\"say \\\"hi\\\"\\nplease\"}").asks("ses_b", 1, "{\"files\":[]}");
+    let [newest, unnamed, oldest] = [
+        r#"{"id":"ses_b","title":"Greeting","updated":30,"asked":null}"#,
+        r#"{"id":"ses_c","title":null,"updated":20,"asked":null}"#,
+        r#"{"id":"ses_a","title":"Greeting","updated":10,"asked":"say \"hi\"\nplease"}"#,
+    ];
+    assert_eq!(lines(store.sessions("/work", "20")), [newest, unnamed, oldest]);
+    assert_eq!(lines(store.sessions("/work", "1")), [newest]);
+    assert_eq!(lines(store.sessions("/elsewhere", "20")), Vec::<String>::new());
+}
+
+#[test]
+fn a_long_message_is_cut_between_characters() {
+    let store = Store::new();
+    store.listed("ses_a", Some("Greeting"), "/work", 10).asks("ses_a", 1, &format!("{{\"text\":\"{}\"}}", "é".repeat(500)));
+    let said = format!("\"asked\":\"{}\"}}", "é".repeat(200));
+    assert!(lines(store.sessions("/work", "20"))[0].ends_with(&said));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_reached_through_a_link_is_the_one_it_leads_to() {
+    let store = Store::new();
+    let real = store.scratch.0.join("real");
+    fs::create_dir_all(&real).expect("the folder is created");
+    let link = store.scratch.0.join("link");
+    std::os::unix::fs::symlink(&real, &link).expect("the link is made");
+    let real = fs::canonicalize(&real).expect("the folder is there");
+    store.listed("ses_a", Some("Greeting"), &real.to_string_lossy(), 10);
+    assert_eq!(lines(store.sessions(&link.to_string_lossy(), "20")).len(), 1);
+}
+
+#[test]
+fn a_list_of_sessions_refuses_what_is_no_folder_or_no_count() {
+    let store = Store::new();
+    for (folder, most) in [("work", "20"), ("", "20"), ("/wo\nrk", "20"), ("/work", "0"), ("/work", "101"), ("/work", "-1")] {
+        let output = store.sessions(folder, most).output().expect("the helper runs");
+        assert_eq!((output.status.code(), output.stdout.len()), (Some(2), 0), "{folder:?} {most:?}");
+    }
+    store.db.execute_batch("DELETE FROM migration").expect("the shape changes");
+    let output = store.sessions("/work", "20").output().expect("the helper runs");
+    assert_eq!((output.status.code(), output.stdout.len()), (Some(3), 0));
 }
 
 #[test]

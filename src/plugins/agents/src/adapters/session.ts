@@ -3,7 +3,7 @@
 import type { LogWriter } from "@herdr-ade/kernel";
 import type { Adapters, MountOptions, SourceSub } from "@herdr-ade/view-program";
 import { ChatSession, type SessionDeps, type SessionState } from "#chat-view/session.ts";
-import type { Command, Msg, ObserveCommand } from "#ui/conversation/model.ts";
+import type { ChoiceAct, ChoiceCommand, Command, Msg, ObserveCommand } from "#ui/conversation/model.ts";
 
 /** The key of the source that carries the session's changes. */
 export const SESSION_SOURCE = "session";
@@ -60,14 +60,30 @@ export function sessionSource(link: SessionLink, beforeSend: (state: SessionStat
   };
 }
 
+function chosenBy(session: ChatSession, act: ChoiceAct): void {
+  switch (act.type) {
+    case "open":
+      return session.openChoice();
+    case "close":
+      return session.closeChoice();
+    case "choose":
+      return session.choose(act.sessionId);
+  }
+}
+
 /**
  * The adapters of the root program's commands.
  *
  * @param {SessionLink} link - The session the commands reach.
- * @returns {Adapters<ObserveCommand, Msg>} `observe` tells the session what the chat sees and answers with what the session then says.
+ * @returns {Adapters<ObserveCommand | ChoiceCommand, Msg>} `observe` tells the session what the chat sees, and `choice` what
+ *   the person does about which conversation it follows; each answers with what the session then says.
  */
-export function conversationAdapters(link: SessionLink): Adapters<ObserveCommand, Msg> {
+export function conversationAdapters(link: SessionLink): Adapters<ObserveCommand | ChoiceCommand, Msg> {
   return {
+    choice: ({ act }) => {
+      chosenBy(link.session, act);
+      return { type: "sessionRead", state: link.session.state() };
+    },
     observe: (command) => {
       link.session.observe({ shown: command.shown, open: new Set(command.open) });
       return { type: "sessionRead", state: link.session.state() };

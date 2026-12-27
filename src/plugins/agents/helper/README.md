@@ -19,6 +19,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
+| `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
 | `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
 | `subagents ROOT PATH` | One JSON line per sub-agent of a session, `{"agentId","toolUseId","finished","size"}`, read from its `<session>/subagents/agent-<id>.meta.json` files, `size` being the bytes of the `agent-<id>.jsonl` beside it (left out when that is not a regular file), newest first (at most the 500 newest, each a regular file of at most 64 KiB with a plain `toolUseId`); nothing when the session has no such folder. |
 
@@ -137,6 +138,13 @@ The database is opened read-only. OpenCode adds a migration every few days, most
 known when the migration that made a message's parts rows of their own has run and every statement of the helper compiles
 against it. An authorizer refuses every table and column but the listed ones (`src/opencode/store.rs`): the same file holds
 OpenCode's sign-ins. SQLite itself updates the `-shm` file beside the database, where readers of a WAL mark their place.
+
+### opencode-sessions
+
+Prints a line of JSON for each session OpenCode started in `FOLDER` (as it is named, or where a link leads), newest first and
+at most `COUNT` (1 to 100): `{"id","title","updated","asked"}`, `title` being `null` for a session with no name yet, `updated`
+the time of its last change in milliseconds and `asked` the first 200 characters of what the person last wrote there, `null`
+for none. A sub-agent's session is left out. Exit 3 as for `opencode-rows`.
 
 ### pi-session
 

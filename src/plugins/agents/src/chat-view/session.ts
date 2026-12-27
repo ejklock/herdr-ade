@@ -3,6 +3,7 @@
 // the adapter for the terminal's program supplies the binder, the follower and the conversation. It imports nothing
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
 import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "#bind/bind.ts";
+import type { Candidates } from "#bind/choice.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { CommandsTarget, Foreground } from "@herdr-ade/agent-claude-code";
 import { UNSUPPORTED_MESSAGE } from "#helper/runner.ts";
@@ -17,9 +18,18 @@ import {
   type SubAgent,
   type Turn,
 } from "@herdr-ade/agent-port";
+import { ChoiceList, type Choosing } from "./choosing.ts";
 import type { ImageSource } from "./images.ts";
 import { listFolderFiles } from "./folder-files.ts";
 import { SubAgentWatch, type SubAgentLive, type SubAgentSource } from "./subagents.ts";
+
+/** How a person chooses the conversation of a terminal whose agent does not tell it. */
+export type ConversationChoice = {
+  /** The conversations of a folder in the store a can't-tell binding names; never rejects. */
+  list(target: HelperTarget, store: string, folder: string): Promise<Candidates>;
+  /** Keeps the one chosen for the terminal as it was described, which `bind` then answers. */
+  choose(terminal: BindableTerminal, store: string, sessionId: string): void;
+};
 
 /** What the session needs from the agent in a terminal: its binder, its follower and its conversation. */
 export type SessionAdapter = {
@@ -33,6 +43,8 @@ export type SessionAdapter = {
   commands(target: CommandsTarget): Promise<CommandsAnswer>;
   /** Where the agent keeps its sub-agents' transcripts and how to read them; absent for an agent the chat shows none of. */
   subAgents?: SubAgentSource;
+  /** Absent for an agent whose conversations the chat cannot list. */
+  choice?: ConversationChoice;
 };
 
 /** What the session reaches outside the process through. */
@@ -81,6 +93,7 @@ export type SessionState =
   | { kind: "unsupported"; text: string; hint: string }
   | { kind: "failed"; text: string; hint: string }
   | { kind: "stopped"; text: string; hint: string }
+  | Choosing
   | {
       kind: "conversation";
       /** Where the conversation's images lie; the same object for as long as the session is, another for another session. */
@@ -100,6 +113,11 @@ export type SessionState =
        * session leaves it as it is. Absent when the binder tells none.
        */
       askedAt?: number;
+      /**
+       * Whether a person chose the conversation, since the agent does not tell it, or can choose one in place of this empty
+       * one; absent for a conversation told from evidence.
+       */
+      choice?: "made" | "offered";
     };
 
 /** The first wait after a failed call, doubled with each failure in a row, as the follower's own backoff does. */
@@ -131,6 +149,7 @@ const RECHECK_AFTER_MS = 30_000;
  */
 const UNSEEN_SEND_AFTER_MS = 3_000;
 
+const CHOOSING_COMES_LATER = "Choosing a conversation by hand comes later.";
 const CANT_TELL_HEADLINE = "Can't tell which conversation this is";
 const NO_CONVERSATION_HEADLINE = "No conversation to show";
 
@@ -223,6 +242,11 @@ export class ChatSession {
   /** What is shown for an agent that has no conversation yet: one with no turns, until its first one is read. */
   private empty: ConversationState | undefined;
   private problem: Extract<SessionState, { text: string }> | undefined;
+  /** Where a person can choose the terminal's conversation from; undefined while its agent tells it or none can be listed. */
+  private store: string | undefined;
+  /** Whether what is followed is what a person chose. */
+  private chosen = false;
+  private readonly choices = new ChoiceList();
   private notice: string | undefined;
   private earlier: EarlierState = "none";
   private earlierFailures = 0;
@@ -439,9 +463,60 @@ export class ChatSession {
     this.watch?.open(callId);
   }
 
+  /**
+   * Shows the conversations the person can choose from, over a conversation they chose or an empty one. Does nothing where
+   * the agent tells its conversation.
+   */
+  openChoice(): void {
+    if (this.store === undefined) return;
+    this.choices.open();
+    void this.readChoices();
+  }
+
+  /** Goes back from a list the person opened to what it was opened over; one they have to choose from stays. */
+  closeChoice(): void {
+    if (this.choices.state()?.back === true) this.choices.close();
+  }
+
+  /**
+   * Follows the conversation the person chose, for as long as the terminal's agent does not tell another. Does nothing for
+   * one the list on screen does not hold.
+   *
+   * @param {string} sessionId - The conversation's session.
+   */
+  choose(sessionId: string): void {
+    const { shown, described, adapter, store } = this;
+    if (shown === undefined || described === undefined || adapter?.choice === undefined || store === undefined) return;
+    if (!this.choices.holds(sessionId)) return;
+    this.choices.close();
+    adapter.choice.choose(bindableOf(shown, described), store, sessionId);
+    if (sessionId !== this.sessionId) {
+      this.unfollow();
+      this.finding = true;
+    }
+    void this.refresh();
+  }
+
+  /** Reads the conversations the open list holds, and says so when they are not the ones it held. */
+  private async readChoices(): Promise<boolean> {
+    const { shown, adapter, store } = this;
+    if (shown === undefined || adapter?.choice === undefined || store === undefined) return false;
+    const { terminal, machine, local } = shown;
+    const folder = this.folder();
+    const asked: Promise<Candidates> =
+      folder === undefined
+        ? Promise.resolve({ kind: "unknown", reason: "the terminal's folder is not known" })
+        : adapter.choice.list({ terminal, machine, local }, store, folder);
+    const changed = await this.choices.read(asked, sentence);
+    if (changed) this.deps.changed();
+    return changed;
+  }
+
   /** @returns {SessionState} What the chat draws now. */
   state(): SessionState {
     const { conversation, source } = this;
+    const choosing = this.choices.state();
+    if (choosing !== undefined) return choosing;
     if (this.loaded && conversation !== undefined && source !== undefined) {
       return {
         kind: "conversation",
@@ -453,6 +528,7 @@ export class ChatSession {
         permissionLabel: conversation.permissionLabel(),
         shellPrefix: conversation.shellPrefix,
         ...(this.askedAt === undefined ? {} : { askedAt: this.askedAt }),
+        ...(this.chosen ? { choice: "made" } : {}),
       };
     }
     if (this.empty !== undefined) return this.empty;
@@ -494,6 +570,9 @@ export class ChatSession {
     this.loaded = false;
     this.empty = undefined;
     this.problem = undefined;
+    this.store = undefined;
+    this.chosen = false;
+    this.choices.close();
     this.notice = undefined;
     this.earlier = "none";
     this.earlierFailures = 0;
@@ -529,6 +608,7 @@ export class ChatSession {
     if (generation !== this.generation || refresh !== this.refreshes) return;
     this.retitle(shown, described, binding);
     if (binding.kind === "bound") {
+      this.markChosen(binding);
       this.follow(adapter, shown, binding);
       return;
     }
@@ -551,18 +631,30 @@ export class ChatSession {
     this.toldTitle = title;
   }
 
+  /** Takes whether a person chose the conversation bound: one the agent tells ends the choice, and its list. */
+  private markChosen(binding: Extract<Binding, { kind: "bound" }>): void {
+    const chosen = "chosen" in binding && binding.chosen === true;
+    const changed = chosen !== this.chosen;
+    this.chosen = chosen;
+    this.store = chosen ? binding.transcript : undefined;
+    if (!chosen) this.choices.close();
+    if (changed) this.deps.changed();
+  }
+
   /**
    * Shows an agent that has no conversation yet as an empty one, so its first message can be written, or says why it
-   * cannot tell. A conversation on screen, read or empty, stays.
+   * cannot tell, with the conversations to choose from where they can be listed. A conversation on screen, read or empty,
+   * stays.
    */
   private showUnbound(
     adapter: SessionAdapter,
     shown: ShownTerminal,
-    { reason, sessionId, mayBeEmpty }: Extract<Binding, { kind: "cant-tell" }>,
+    { reason, sessionId, mayBeEmpty, store }: Extract<Binding, { kind: "cant-tell" }>,
   ): void {
     if (this.loaded || this.empty !== undefined) return;
+    this.store = adapter.choice === undefined ? undefined : store;
     if (sessionId === undefined && mayBeEmpty !== true) {
-      this.cantTell(reason);
+      void this.offerChoices(reason);
       return;
     }
     const conversation = adapter.newConversation();
@@ -575,18 +667,28 @@ export class ChatSession {
       earlier: "beginning",
       notice: undefined,
       ...(sessionId === undefined ? { emptyHint: sentence(reason) } : {}),
+      ...(this.store === undefined ? {} : { choice: "offered" }),
       permissionLabel: conversation.permissionLabel(),
       shellPrefix: conversation.shellPrefix,
     };
     this.deps.changed();
   }
 
-  private cantTell(reason: string): void {
-    this.problem = {
-      kind: "cant-tell",
-      text: CANT_TELL_HEADLINE,
-      hint: `${sentence(reason)} Choosing a conversation by hand comes later.`,
-    };
+  /** Says why the conversation is not known, and has the person choose it where there is anything to choose from. */
+  private async offerChoices(reason: string): Promise<void> {
+    if (this.store === undefined) {
+      this.cantTell(reason);
+      return;
+    }
+    this.choices.open(sentence(reason));
+    this.cantTell(reason, this.choices.nothing() ?? "");
+    const changed = await this.readChoices();
+    const nothing = this.choices.nothing();
+    if (changed && nothing !== undefined) this.cantTell(reason, nothing);
+  }
+
+  private cantTell(reason: string, next = CHOOSING_COMES_LATER): void {
+    this.problem = { kind: "cant-tell", text: CANT_TELL_HEADLINE, hint: `${sentence(reason)} ${next}`.trim() };
     this.deps.changed();
   }
 

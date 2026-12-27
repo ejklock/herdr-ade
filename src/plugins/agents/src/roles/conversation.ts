@@ -34,6 +34,7 @@ import { ownContext, startProgram, type ProgramCopy } from "@herdr-ade/view-prog
 import { createHelperRunners, type FoundHere } from "#helper/runner.ts";
 import { isBoundByTitle } from "#adapters/chat-programs.ts";
 import { adapterChooser } from "#adapters/registry.ts";
+import type { ChoiceMemory } from "#bind/choice.ts";
 import { folderTeller } from "#adapters/chat-folders.ts";
 import { SystemClipboard } from "#adapters/clipboard.ts";
 import {
@@ -131,6 +132,9 @@ const helperHere: FoundHere = {};
 
 /** The machines last listed as running on this computer, as a list of their own; undefined until a listing answered. */
 const listedHere = (): readonly string[] | undefined => localHere && [...localHere];
+
+/** The conversations people chose for their terminals, which stay when a pane goes back to its terminal and the chat closes. */
+const choices: ChoiceMemory = new Map();
 
 /** When each copy of the chat last read the claims of the panes: module-level, since a copy may end with no closing. */
 const claimReads: ClaimReads = new Map();
@@ -309,7 +313,7 @@ export default class ChatView extends View {
       terminals: reads.rows,
       report: (message) => log.write("chat-view", message),
     });
-    const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec), exec, clock, worksIn });
+    const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec, choices), exec, clock, worksIn });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
     const field = makeComposerField(fieldPlaceholder({ queueable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
     const macOS = window()?.platform === "macos";

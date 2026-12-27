@@ -7,7 +7,7 @@ import type { Adapters, SourceSub } from "@herdr-ade/view-program";
 import type { SessionAdapter, SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { composerAdapters, type ComposerStore } from "#adapters/composer.ts";
 import { conversationAdapters, linkSession, sessionSource, type SessionLink } from "#adapters/session.ts";
-import type { AppSeen, Command, Msg, ObserveCommand, Seen, Model } from "#ui/conversation/model.ts";
+import type { AppSeen, ChoiceCommand, Command, Msg, ObserveCommand, Seen, Model } from "#ui/conversation/model.ts";
 import { ON_SCREEN_LOOK_MS } from "#ui/conversation/program.ts";
 import { idleField, programDrawnBy, restingAgent, restingField, restingFieldAdapters } from "./resting-field.ts";
 
@@ -15,7 +15,7 @@ import { idleField, programDrawnBy, restingAgent, restingField, restingFieldAdap
 const idleComposer: SourceSub<Msg> = { key: "composer", kind: "source", start: () => () => undefined };
 
 /** The whole set of adapters for a test that runs no command of the composer: its adapters are there, over a store nothing calls. */
-const withComposer = (observe: Adapters<ObserveCommand, Msg>): Adapters<Command, Msg> => ({
+const withComposer = (observe: Adapters<ObserveCommand | ChoiceCommand, Msg>): Adapters<Command, Msg> => ({
   ...observe,
   ...composerAdapters({} as ComposerStore, () => undefined),
   ...restingFieldAdapters(),
@@ -176,7 +176,8 @@ describe("telling the session what the chat sees", () => {
     const screen = fakeScreen();
     const link = failingLink();
     let host: ScriptedHost | undefined;
-    const adapters: Adapters<ObserveCommand, Msg> = {
+    const adapters: Adapters<ObserveCommand | ChoiceCommand, Msg> = {
+      choice: () => undefined,
       observe: (cmd) => {
         state.observed.push(cmd);
         state.rendersAtObserve.push(host?.renders ?? 0);
@@ -253,7 +254,7 @@ describe("the completion menu's follow on the root program", () => {
       screen.draw,
     );
     const adapters = {
-      ...withComposer({ observe: () => undefined }),
+      ...withComposer({ observe: () => undefined, choice: () => undefined }),
       "composer.readList": (command: Extract<Command, { type: "composer.readList" }>) => {
         read.push(`${command.ticket.kind} ${command.ticket.terminal} ${command.ticket.token}`);
         return {

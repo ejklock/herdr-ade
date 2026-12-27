@@ -10,8 +10,11 @@
 #   3. The first message, typed in the card, reaches OpenCode, which runs its tool and answers; once OpenCode names the
 #      session, the chat follows it.
 #   4. After `/new` typed in the card the chat follows nothing; the next message starts another session, which it follows.
-#   5. A third session, named as the second one, is not told from it: the chat says so and follows neither.
-#   6. The toggle gives the pane back to OpenCode's terminal, whose screen shows the last answer.
+#   5. A third session, named as the second one, is not told from it: the chat follows neither and lists the three sessions
+#      of the folder.
+#   6. The session pressed in the list is the one followed, also after the pane went to the terminal and back; another one
+#      can be chosen in its place, and Back leaves it as it is.
+#   7. The toggle gives the pane back to OpenCode's terminal, whose screen shows the last answer.
 # Shots go to /out/opencode-chat/shots, the log to /out/opencode-chat/opencode-chat-proof.log. The report ends with the count
 # of passed, failed and skipped checks.
 # shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
@@ -77,6 +80,22 @@ shot() {
 rows() {
   python3 -I -c 'import sqlite3, sys
 for row in sqlite3.connect("file:%s?mode=ro" % sys.argv[1], uri=True).execute(sys.argv[2]): print(*row)' "$DATABASE" "$1" 2> /dev/null
+}
+# press <name> <x> <y>: presses the one button whose name for a screen reader is this. The accessibility tree goes empty at
+# times, after a press above all; the button is then clicked at x, y, where the shots place it, and the log says so.
+press() {
+  timeout 30 python3 /agents/atspi.py press "$1" 15 > /dev/null 2>&1 && return 0
+  echo "the accessibility tree held no '$1', so the button was clicked"
+  eval "$(xdotool getwindowgeometry --shell "$WINDOW")"
+  xdotool mousemove $((X + $2)) $((Y + $3))
+  sleep 0.3
+  xdotool click 1
+}
+# choice_named <session>: the name of the session's row in the list: its title, when it last changed and what was last asked.
+choice_named() {
+  local at
+  at=$(rows "select time_updated / 1000 from session_v2 where id = '$1'")
+  echo "$(rows "select title from session_v2 where id = '$1'"), $(date -d "@$at" +%H:%M), $2"
 }
 newest_session() { rows "select id from session_v2 order by time_created desc limit 1"; }
 # named_sessions <count>: true once OpenCode has that many sessions, the newest one answered and named.
@@ -195,7 +214,8 @@ after_new() {
   wait_for "the chat to follow nothing" 20 follows_only "" || { shot 04-still-followed.png; check_fails "the chat still follows $(followed)"; }
   wait_for "the card to be idle" 30 card_idle || check_fails "the card did not go back to Send after /new"
   shot 04-after-new.png
-  fact "after /new the chat shows an empty conversation and follows nothing"
+  row_shown "Choose a conversation" || check_fails "the empty chat does not offer to choose a conversation"
+  fact "after /new the chat shows an empty conversation, offers to choose one and follows nothing"
   say "$PROMPT"
   wait_for "OpenCode's answer in a second session" 60 named_sessions 2 "Another session" || { hc read "$TERM_ID" >&2; check_fails "OpenCode did not answer in a second, named session"; }
   session=$(newest_session)
@@ -207,25 +227,62 @@ after_new() {
 }
 unit "the chat follows OpenCode to a new conversation" --needs "the first message goes to OpenCode and its conversation is shown" after_new
 
+AGAIN="Once more."
 same_title() {
+  local session asked
   say "/new"
   wait_for "OpenCode's start screen" 30 title_is OpenCode || check_fails "OpenCode did not go back to its start screen"
   wait_for "the card to be idle" 30 card_idle || check_fails "the card did not go back to Send after /new"
-  say "$PROMPT"
+  say "$PROMPT $AGAIN"
   wait_for "OpenCode's answer in a third session" 60 named_sessions 3 "Another session" || { hc read "$TERM_ID" >&2; check_fails "OpenCode did not answer in a third session named as the second"; }
-  wait_for "the chat to say it cannot tell" 15 card_gone || { shot 06-still-a-card.png; check_fails "the chat still shows a card, though two sessions have the title"; }
+  wait_for "the chat to take the card away" 15 card_gone || { shot 06-still-a-card.png; check_fails "the chat still shows a card, though two sessions have the title"; }
   # The helper's last wait on the session before ends by itself, up to 15 s after the chat left it.
   wait_for "the chat to follow nothing" 20 follows_only "" || { shot 06-still-followed.png; check_fails "the chat follows $(followed), though two sessions have the title"; }
+  for session in $(rows "select id from session_v2 order by time_created"); do
+    asked=$PROMPT
+    [ "$session" != "$(newest_session)" ] || asked="$PROMPT $AGAIN"
+    wait_for "the row of $session" 15 row_shown "$(choice_named "$session" "$asked")" || { shot 06-no-row.png; check_fails "the list has no row '$(choice_named "$session" "$asked")'"; }
+  done
   shot 06-same-title.png
-  fact "two sessions of one title: the chat shows no card and follows neither"
+  fact "two sessions of one title: the chat shows no card, follows neither and lists the folder's three sessions"
 }
 unit "two sessions of one title are not told apart" --needs "the chat follows OpenCode to a new conversation" same_title
 
+choose_session() {
+  local third second
+  third=$(newest_session)
+  second=$(rows "select id from session_v2 order by time_created desc limit 1 offset 1")
+  press "$(choice_named "$third" "$PROMPT $AGAIN")" 700 435 || check_fails "the row of $third could not be pressed"
+  wait_for "the chat to follow $third" 15 follows_only "$third" || { shot 07-not-followed.png; check_fails "the chat follows '$(followed)', not the $third chosen"; }
+  wait_for "the card of the conversation chosen" 30 card_idle || check_fails "the conversation chosen shows no card"
+  shot 07-chosen.png
+  fact "the session pressed in the list is the one followed, $third"
+  app_do chat.toggle > /dev/null
+  wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || check_fails "the pane did not go back to OpenCode's terminal"
+  app_do chat.toggle > /dev/null
+  wait_for "the chat in place of $TERM_ID" 30 chat_in_place_of "$TERM_ID" "$TAB" || check_fails "the pane did not turn into the chat again"
+  wait_for "the button to choose another" 30 row_shown "Choose another" || { shot 08-forgotten.png; check_fails "the chat opened again does not show the conversation chosen before"; }
+  wait_for "the chat to follow $third again" 20 follows_only "$third" || check_fails "the chat opened again follows '$(followed)', not $third"
+  fact "the choice stays when the pane goes to the terminal and back"
+  press "Choose another" 1358 143 || check_fails "Choose another could not be pressed"
+  wait_for "the list over the conversation" 60 row_shown Back || { shot 08-no-list.png; check_fails "Choose another opened no list"; }
+  shot 08-choose-another.png
+  press Back 804 617 || check_fails "Back could not be pressed"
+  wait_for "the conversation behind the list" 60 card_idle || check_fails "Back did not show the conversation again"
+  press "Choose another" 1358 143 || check_fails "Choose another could not be pressed again"
+  wait_for "the row of $second" 60 row_shown "$(choice_named "$second" "$PROMPT")" || check_fails "the list has no row for $second"
+  press "$(choice_named "$second" "$PROMPT")" 700 497 || check_fails "the row of $second could not be pressed"
+  wait_for "the chat to follow $second" 20 follows_only "$second" || check_fails "the chat follows '$(followed)', not the $second chosen instead"
+  shot 09-another-chosen.png
+  fact "another session can be chosen in its place, and Back leaves the one followed"
+}
+unit "a person chooses the conversation OpenCode does not tell" --needs "two sessions of one title are not told apart" choose_session
+
 back_to_terminal() {
   app_do chat.toggle > /dev/null
-  wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || { shot 07-not-back.png; check_fails "the pane did not go back to OpenCode's terminal"; }
+  wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || { shot 10-not-back.png; check_fails "the pane did not go back to OpenCode's terminal"; }
   screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "OpenCode's screen does not show its last answer"
-  shot 07-terminal-again.png
+  shot 10-terminal-again.png
   fact "the toggle gives the pane back to OpenCode's terminal"
 }
 unit "the toggle gives the pane back to OpenCode's terminal" --needs "the chat opens on an OpenCode that has no conversation yet" back_to_terminal

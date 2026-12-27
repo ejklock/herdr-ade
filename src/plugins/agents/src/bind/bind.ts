@@ -16,17 +16,19 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
  * What the terminal's agent is in: its session and the file its conversation is written to; or why that is not known.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
+ * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from.
  * A bound session's `askedAt` is the time, by its binder's clock, the reading it comes from was asked for, which an
  * answer given again from memory keeps.
  */
 export type Binding =
   | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string; askedAt?: number }
   | OtherHarnessBinding
-  | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true };
+  | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string };
 
 /**
  * The session of a harness other than Claude Code, which its own adapter binds; Claude Code's member stays its own.
- * OpenCode keeps every session in one database, whose path is the `transcript` of each.
+ * OpenCode keeps every session in one database, whose path is the `transcript` of each. One that is `chosen` was told by
+ * a person and not by evidence.
  */
 export type OtherHarnessBinding = {
   kind: "bound";
@@ -34,6 +36,7 @@ export type OtherHarnessBinding = {
   sessionId: string;
   transcript: string;
   askedAt?: number;
+  chosen?: true;
 };
 
 /** How long one ask may take once the helper is installed on a slow or distant machine. */
@@ -331,9 +334,9 @@ export class TerminalBinder {
   }
 
   /**
-   * The session and transcript of the terminal's agent. The helper is asked once for a foreground pid (and
-   * the title, for a harness told from it) and turn, however many times this is called, and again when any changes: a higher turn is how a cleared conversation,
-   * which starts a new session in the same process, is found. The helper's own "can't tell" is kept for 5 seconds, less
+   * The session and transcript of the terminal's agent. The helper is asked once for a foreground pid (and the title,
+   * for a harness told from it) and turn, however many times this is called, and again when any changes: a higher turn
+   * is how a cleared conversation, which starts a new session in the same process, is found. The helper's own "can't tell" is kept for 5 seconds, less
    * than the chat's 10 s ask while it shows "can't tell", so each of those asks reaches the helper; a
    * session is kept for 20 seconds, less than the chat's 30 s recheck so that recheck always reaches the helper, since the process can move to another session within one turn. A session whose transcript is not written yet is not kept: every call asks the helper again, so the
    * caller's own pace sets how soon the transcript is found. A failure that may pass (no helper on the machine,

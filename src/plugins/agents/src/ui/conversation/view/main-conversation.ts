@@ -3,11 +3,18 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import type { Palette } from "@herdr-ade/look";
 import { shownOf } from "#chat-view/pending.ts";
 import type { SessionState } from "#chat-view/session.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
-import { drawHeader, drawLatest, drawNotice, quietLine, SIDE_PADDING } from "#ui/conversation/view/chrome.ts";
+import {
+  drawChoose,
+  drawChosen,
+  drawHeader,
+  drawLatest,
+  drawNotice,
+  quietLine,
+  SIDE_PADDING,
+} from "#ui/conversation/view/chrome.ts";
 import { drawPending } from "#ui/conversation/view/draw.ts";
 import { inputArea, queuedArea } from "#ui/conversation/view/input-area.ts";
 import { SPACE } from "#ui/conversation/view/primitives.ts";
@@ -30,9 +37,12 @@ export const EMPTY_CONVERSATION = "No messages yet";
 
 type Conversation = Extract<SessionState, { kind: "conversation" }>;
 
-/** What a conversation with no turns shows in their place, one row a line. */
-const emptyLines = (palette: Palette, hint: string | undefined): Element[] =>
-  [EMPTY_CONVERSATION, ...(hint === undefined ? [] : [hint])].map((line) => quietLine(palette, line));
+/** What a conversation with no turns shows in their place, one row a line, and the way to choose one where there is. */
+const emptyRows = (draw: ChatDraw, { emptyHint, choice }: Conversation): Element[] => [
+  quietLine(draw.palette, EMPTY_CONVERSATION),
+  ...(emptyHint === undefined ? [] : [quietLine(draw.palette, emptyHint)]),
+  ...(choice === "offered" ? [drawChoose(chromeEnv(draw))] : []),
+];
 
 /**
  * Forgets the terminal's messages that the conversation drawn holds, and those of a session this copy saw left after
@@ -46,7 +56,7 @@ function settlePending({ handles: { between, composer } }: ChatDraw, view: Conve
 
 /** The turns and, after them, the messages sent that the conversation does not hold yet, in the main scroll area. */
 function turnsArea(draw: ChatDraw, view: Conversation): Element {
-  const { model, handles, palette } = draw;
+  const { model, handles } = draw;
   const near = handles.areas.main.near;
   const rows = handles.rows.mainRows(view.turns, model.app.options);
   const parts = handles.areas.mainParts(model.scroll, turnItems(draw, rows));
@@ -55,7 +65,7 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
   model.scroll.pending.forEach((message) => turns.push(drawPending(env, message)));
   handles.frame.area = "main";
   settlePending(draw, view);
-  const content: Element[] = turns.length === 0 ? emptyLines(palette, view.emptyHint) : turns;
+  const content: Element[] = turns.length === 0 ? emptyRows(draw, view) : turns;
   handles.areas.placeMain(model.scroll, content.length, handles.blocks.whole);
   // The margin under the last row is part of the marker, not a padding of the area: showing the marker is then the end.
   const marker = conversationEndSpacer(SPACE.section) + SPACE.medium;
@@ -91,6 +101,7 @@ export function drawMainConversation(draw: ChatDraw, view: Conversation): Elemen
   return v_flex()
     .size_full()
     .child(drawHeader(chrome, chat))
+    .children(view.choice === "made" ? [drawChosen(chrome)] : [])
     .children(view.notice === undefined ? [] : [drawNotice(palette, view.notice)])
     .child(
       v_flex()
