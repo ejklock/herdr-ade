@@ -29,6 +29,13 @@
           "command": "sleep 600",
           "description": "Wait"
         }
+      },
+      "copilot": {
+        "name": "bash",
+        "arguments": {
+          "command": "sleep 600",
+          "description": "Wait"
+        }
       }
     }
   },
@@ -92,6 +99,13 @@
       "name": "run_shell_command",
       "arguments": {
         "command": "printf fake-tool-ok",
+        "description": "Print fake-tool-ok"
+      }
+    },
+    "copilot": {
+      "name": "bash",
+      "arguments": {
+        "command": "echo fake-tool-ok | tee said.txt",
         "description": "Print fake-tool-ok"
       }
     }

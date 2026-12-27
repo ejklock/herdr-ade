@@ -43,7 +43,11 @@ One slice per agent or per family, each its own pull request, written in full wh
 - H2c: a Gemini terminal gets the chat and its tokens; the chat sends nothing while the title says `Action Required`, since Gemini reports no request to Herdr and the Enter of a message approves the command it asks about | files: src/plugins/agents/src/ | after: H2a, H2b | proof: `node --test src/plugins/agents/tests/{adapters,bind,chat}/*.test.ts` and `sh test/agents/run.sh gemini-chat`
 - H2d: the Gemini chat runs in the Docker harness, Gemini 0.74.1 offline | files: test/agents/ | after: H2c | proof: `sh test/agents/run.sh gemini-chat`
 - H2e: the chat reads what Gemini asks in its terminal and answers it, and the sidebar's list of agents shows its status by the title | files: src/agents/gemini/, src/plugins/agents/src/adapters/, src/plugins/workspaces/ | after: H2c
-- H3: Copilot, after a session it wrote was read | files: src/agents/ | after: H1c
+- H3a: the reader helper tells which session a Copilot process is in, by what Copilot told Herdr, else the only one it holds, else the one its title names | files: src/plugins/agents/helper/ | after: H1b | proof: `cargo test --lib --test copilot_session`
+- H3b: a Copilot session file is read as a conversation and its usage | files: src/agents/copilot/, src/agents/kit/ | after: issue 0105 K1 | proof: `node --test 'src/agents/copilot/tests/**/*.test.ts'`
+- H3c: a Copilot terminal gets the chat, its tokens and its context, and Stop presses Ctrl+C, which Copilot stops at (issue 0107) | files: src/plugins/agents/src/ | after: H3a, H3b | proof: `node --test src/plugins/agents/tests/{adapters,bind,usage}/*.test.ts`
+- H3d: the Copilot chat runs in the Docker harness, Copilot 1.0.129 offline | files: test/agents/ | after: H3c | proof: `sh test/agents/run.sh copilot-chat`, 47/47, 2026-12-27
+- H3e: the chat answers what Copilot asks in its terminal, and shows the pictures of a message and a sub-agent's own conversation | files: src/agents/copilot/, src/plugins/agents/src/adapters/ | after: H3c
 - H4: Cursor, after a session it wrote was read | files: src/agents/, src/plugins/agents/helper/ | after: H1c
 - H5: Antigravity, as issue 0064 has it | files: src/agents/antigravity/ | after: H1c
 - H6: Grok, after a session it wrote was read | files: src/agents/ | after: H1c
