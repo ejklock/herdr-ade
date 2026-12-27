@@ -194,9 +194,15 @@ fn is_grok_layout(parts: &[&str]) -> bool {
     matches!(parts, [folder, session, "updates.jsonl"] if is_session_folder_name(folder) && is_uuid(session))
 }
 
+/// Whether the parts of a path are those of an Antigravity conversation's file:
+/// `<uuid>/.system_generated/logs/transcript_full.jsonl`.
+fn is_antigravity_layout(parts: &[&str]) -> bool {
+    matches!(parts, [conversation, ".system_generated", "logs", "transcript_full.jsonl"] if is_uuid(conversation))
+}
+
 /// Whether the parts of a path are those of a file of an agent that names its own in a way no other does.
 fn is_one_agents_layout(parts: &[&str]) -> bool {
-    [is_codex_layout, is_gemini_layout, is_copilot_layout, is_grok_layout].iter().any(|is_layout| is_layout(parts))
+    [is_codex_layout, is_gemini_layout, is_copilot_layout, is_grok_layout, is_antigravity_layout].iter().any(|is_layout| is_layout(parts))
 }
 
 /// Checks the ids in the path of a sub-agent's transcript: its session's and its own.
@@ -219,7 +225,8 @@ fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
 /// Exit 2 when the parts are not `<folder>/<uuid>.jsonl`, `<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
 /// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path, or, as Codex names
 /// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`, or, as Gemini does, `<folder>/chats/session-<minute>-<id>.jsonl`,
-/// or, as Copilot does, `<uuid>/events.jsonl`, or, as Grok does, `<folder>/<uuid>/updates.jsonl`, whose folder is as Pi's.
+/// or, as Copilot does, `<uuid>/events.jsonl`, or, as Grok does, `<folder>/<uuid>/updates.jsonl`, whose folder is as Pi's,
+/// or, as Antigravity does, `<uuid>/.system_generated/logs/transcript_full.jsonl`.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));

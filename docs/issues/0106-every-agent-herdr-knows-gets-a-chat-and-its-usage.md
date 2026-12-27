@@ -49,7 +49,7 @@ One slice per agent or per family, each its own pull request, written in full wh
 - H3d: the Copilot chat runs in the Docker harness, Copilot 1.0.129 offline | files: test/agents/ | after: H3c | proof: `sh test/agents/run.sh copilot-chat`, 47/47, 2026-12-27
 - H3e: the chat answers what Copilot asks in its terminal, and shows the pictures of a message and a sub-agent's own conversation | files: src/agents/copilot/, src/plugins/agents/src/adapters/ | after: H3c
 - H4: Cursor, after a session it wrote was read | files: src/agents/, src/plugins/agents/helper/ | after: H1c
-- H5: Antigravity, as issue 0064 has it | files: src/agents/antigravity/ | after: H1c
+- H5: Antigravity, in the slices S1 to S9 of issue 0064, of which S1 to S4 give the chat and the usage | files: src/agents/antigravity/ | after: H1c | proof: `sh test/agents/run.sh antigravity-chat`, 48/48, 2026-12-27
 - H6a: the reader helper tells which session a Grok process is in: the only one it lists as open, else the one its log tells last; and the size of its context | files: src/plugins/agents/helper/ | after: H1b | proof: `cargo test --lib --test grok_session`
 - H6b: a Grok session file is read as a conversation and its usage | files: src/agents/grok/ | after: issue 0105 K1 | proof: `node --test 'src/agents/grok/tests/**/*.test.ts'`
 - H6c: a Grok terminal gets the chat, its tokens, cost and context; Stop presses Ctrl+C (issue 0107), and a shell command goes out after a typed `!`, since a pasted one goes to the model | files: src/plugins/agents/src/ | after: H6a, H6b | proof: `node --test src/plugins/agents/tests/{adapters,bind,usage,ui/composer}/*.test.ts`

@@ -654,8 +654,7 @@ export class ChatSession {
     const moved = title !== this.toldTitle;
     this.toldTitle = title;
     if (sessionId !== undefined && binding.sessionId === sessionId) return moved;
-    const elsewhere = shown.title !== undefined && binding.sessionId !== undefined;
-    const left = sessionId !== undefined && (elsewhere || hasLeft(binding, sessionId));
+    const left = sessionId !== undefined && (binding.sessionId !== undefined || hasLeft(binding, sessionId));
     if (binding.kind !== "bound" && (left || moved)) this.unfollow();
     return false;
   }

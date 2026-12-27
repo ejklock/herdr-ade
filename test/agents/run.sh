@@ -112,11 +112,16 @@
 # sends messages from the card, and checks that none goes out while Grok asks for an approval, that the chat follows the file
 # Grok writes to, also after `/new` and `/resume`, that a line after an exclamation mark runs as a shell command, that the usage
 # is Grok's and that Stop ends a turn, with shots, to $AGENTS_OUT/grok-chat (grok-chat-proof.sh); it ends with the count line.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|idle>
+# `antigravity-chat` starts Antigravity CLI 1.6.4 on the fake server in a Herdr terminal, turns its pane into the chat before the
+# first message, sends messages from the card, and checks that none goes out while Antigravity asks for an approval, that the chat
+# follows the file Antigravity writes to, also after `/clear` and `/resume`, that a line after an exclamation mark is refused and
+# reaches no model, that the usage is Antigravity's and that Stop ends a turn, with shots, to $AGENTS_OUT/antigravity-chat
+# (antigravity-chat-proof.sh); it ends with the count line.
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|idle) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|idle>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -177,7 +182,7 @@ fi
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
-  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|idle)
+  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
     sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || host_fails "the reader helper did not build"
     ;;
 esac
@@ -185,7 +190,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|idle)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
 # The editor's five mods are bundled the same way for the modes that install them.
@@ -245,6 +250,8 @@ elif [ "$mode" = copilot-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/copilot-chat-proof.sh || status=$?
 elif [ "$mode" = grok-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/grok-chat-proof.sh || status=$?
+elif [ "$mode" = antigravity-chat ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/antigravity-chat-proof.sh || status=$?
 elif [ "$mode" = idle ]; then
   docker exec -e IDLE_SECONDS -e IDLE_TIMERS "$NAME" dbus-run-session -- bash /agents/idle-proof.sh || status=$?
 elif [ "$mode" = host-probe ]; then

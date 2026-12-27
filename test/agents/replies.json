@@ -44,6 +44,14 @@
           "description": "Wait",
           "block_until_ms": 600000
         }
+      },
+      "antigravity": {
+        "name": "run_command",
+        "arguments": {
+          "CommandLine": "sleep 600",
+          "toolSummary": "Wait",
+          "WaitMsBeforeAsync": 600000
+        }
       }
     }
   },
@@ -122,6 +130,14 @@
       "arguments": {
         "command": "echo fake-tool-ok | tee said.txt",
         "description": "Print fake-tool-ok"
+      }
+    },
+    "antigravity": {
+      "name": "run_command",
+      "arguments": {
+        "CommandLine": "echo fake-tool-ok",
+        "toolSummary": "Print fake-tool-ok",
+        "WaitMsBeforeAsync": 10000
       }
     }
   },

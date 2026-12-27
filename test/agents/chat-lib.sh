@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sourced by the proofs of one agent's chat in a Herdr terminal (opencode-chat-proof.sh, codex-chat-proof.sh,
-# gemini-chat-proof.sh, copilot-chat-proof.sh, grok-chat-proof.sh): the steps they share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
+# gemini-chat-proof.sh, copilot-chat-proof.sh, grok-chat-proof.sh, antigravity-chat-proof.sh): the steps they share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
 # conversation from the list, the way back to the terminal and the stop of a turn. The proof
 # sets MODE, the run's mode and the folder of its output, and SERVER, the fake server's name for the agent, and defines
 # prepare_agent, which sets the agent's project and program up before the app starts, and followed, which prints what the
@@ -211,7 +211,8 @@ choose_conversations() {
 back_to_terminal() {
   app_do chat.toggle > /dev/null
   wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || { shot 10-not-back.png; check_fails "the pane did not go back to $1's terminal"; }
-  screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "$1's screen does not show its last answer"
+  # An agent draws its screen again for the size of the pane, so the answer may be off it for a moment.
+  wait_for "$1's last answer on its screen" 10 screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "$1's screen does not show its last answer"
   shot 10-terminal-again.png
   fact "the toggle gives the pane back to $1's terminal"
 }

@@ -50,7 +50,7 @@ export type TerminalReads = {
   readonly requestAdapter: (terminal: string) => ReturnType<typeof requestAdapterFor>;
   /** The keys that stop the turn of the program in the terminal; undefined for one that Herdr's own stop key stops. */
   readonly stopKeys: (terminal: string) => ReturnType<typeof stopKeysFor>;
-  /** The keys that have the program in the terminal take a shell command; undefined for one that takes it with its prefix. */
+  /** The keys that have the program in the terminal take a shell command; empty for one that takes none from the chat, undefined for one that takes it with its prefix. */
   readonly shellKeys: (terminal: string) => ReturnType<typeof shellKeysFor>;
 };
 

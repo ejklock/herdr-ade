@@ -5,8 +5,9 @@ import { CODEX_BIND } from "../../src/bind/codex.ts";
 import { COPILOT_BIND } from "../../src/bind/copilot.ts";
 import { GEMINI_BIND } from "../../src/bind/gemini.ts";
 import { GROK_BIND } from "../../src/bind/grok.ts";
+import { ANTIGRAVITY_BIND } from "../../src/bind/antigravity.ts";
 import { PI_BIND } from "../../src/bind/pi.ts";
-import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
+import { TerminalBinder, type BindableTerminal, type Binding, hasLeft } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -678,6 +679,46 @@ describe("binding a terminal to its Grok session", () => {
     const binder = new TerminalBinder(GROK_BIND, runners);
     for (const title of ["Fix it - grok", "Fix it - grok", "grok"]) await binder.bindTerminal(grok(title));
     assert.equal(asked.length, 2);
+  });
+});
+
+describe("binding a terminal to its Antigravity conversation", () => {
+  const BRAIN = "/home/me/.gemini/antigravity-cli/brain";
+  const LOGS = ".system_generated/logs";
+  const FILE = `${BRAIN}/${SESSION}/${LOGS}/transcript_full.jsonl`;
+  const antigravity = (turn: number): BindableTerminal => ({
+    ...claude(1304, turn),
+    foreground: { pid: 1304, name: "agy", argv: ["/usr/bin/agy"], cwd: "/work" },
+  });
+  const told = (stdout: string) => ANTIGRAVITY_BIND.answer(stdout, undefined).binding;
+
+  it("asks the helper of the foreground pid, and answers the conversation and its file", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, FILE));
+    assert.deepEqual(await new TerminalBinder(ANTIGRAVITY_BIND, runners).bindTerminal(antigravity(0)), {
+      kind: "bound",
+      agent: "antigravity",
+      sessionId: SESSION,
+      transcript: FILE,
+      askedAt: NOW,
+    });
+    assert.deepEqual(asked[0]?.args, ["antigravity-session", "1304"]);
+  });
+
+  it("takes only the whole transcript below the folder of the conversation", () => {
+    for (const file of [
+      `${BRAIN}/${NEXT_SESSION}/${LOGS}/transcript_full.jsonl`,
+      `${BRAIN}/${SESSION}/${LOGS}/transcript.jsonl`,
+      `${BRAIN}/${SESSION}/transcript_full.jsonl`,
+      `${SESSION}/${LOGS}/transcript_full.jsonl`,
+    ])
+      assert.match(cantTellBecause(told(`${SESSION}\n${file}\n`)), /was not a session id/, file);
+  });
+
+  it("is in one with no message yet when it holds none, and in none that is known when that cannot be told", () => {
+    const empty = told(`can't tell\n${BRAIN}\nanother empty\n`);
+    assert.deepEqual([empty.kind === "cant-tell" && empty.mayBeEmpty, hasLeft(empty, SESSION)], [true, true]);
+    const untold = told("can't tell\n");
+    assert.deepEqual([untold.kind === "cant-tell" && untold.mayBeEmpty, hasLeft(untold, SESSION)], [undefined, false]);
   });
 });
 
