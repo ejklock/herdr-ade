@@ -1,0 +1,13 @@
+model = "gpt-5.4"
+model_provider = "fake"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+check_for_update_on_startup = false
+# A conversation left with /new stays open, as in the first minute after it, so two of one name can be told apart by nothing.
+thread_unload_delay_secs = 3600
+[model_providers.fake]
+name = "Fake"
+base_url = "http://127.0.0.1:8790/v1"
+wire_api = "responses"
+[projects."/work"]
+trust_level = "trusted"

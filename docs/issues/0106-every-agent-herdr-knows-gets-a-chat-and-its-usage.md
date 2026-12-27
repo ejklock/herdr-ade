@@ -33,10 +33,17 @@ The Herdr app names 23 agents in its program table. Claude Code, Pi and OpenCode
 
 One slice per agent or per family, each its own pull request, written in full when it starts. An agent whose format is closed starts with a session the real agent wrote.
 
-- H1: Codex, its usage and its plan limits | files: src/agents/codex/, src/plugins/agents/ | after: issue 0105 K1, K3
-- H2: Gemini | files: src/agents/gemini/, src/plugins/agents/ | after: H1
-- H3: Copilot, after a session it wrote was read | files: src/agents/ | after: H1
-- H4: Cursor, after a session it wrote was read | files: src/agents/, src/plugins/agents/helper/ | after: H1
-- H5: Antigravity, as issue 0064 has it | files: src/agents/antigravity/ | after: H1
-- H6: Grok, after a session it wrote was read | files: src/agents/ | after: H1
-- H7: the others: PiG, oh-my-pi, Prime and Command Code (Pi's format); goose, Crush and Hermes (databases); Kimi; Amp, Kiro, Qoder, Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1
+- H1a: a Codex session file is read as a conversation | files: src/agents/codex/ | after: issue 0105 K1 | proof: `node --test 'src/agents/codex/tests/**/*.test.ts'`
+- H1b: the reader helper tells which session a Codex process is in, by its report, its open files or its terminal's title, and lists a folder's sessions | files: src/plugins/agents/helper/ | after: none | proof: `cargo test --lib --test codex_session --test codex_sessions`
+- H1c: a Codex terminal gets the chat, the list to choose from, and its tokens, context and plan limits | files: src/plugins/agents/src/ | after: H1a, H1b, issue 0105 K3 | proof: `node --test src/plugins/agents/tests/{adapters,bind,usage}/*.test.ts` and `sh test/agents/run.sh codex-chat`
+- H1d: the chat reads what Codex asks in its terminal: an approval, a question, and the menu that `/new` opens in a git repository, which today takes the next message sent from the chat; and its list of commands | files: src/agents/codex/, src/plugins/agents/src/adapters/ | after: H1c
+- H1e: the pictures of a message to Codex, and the conversations of its sub-agents | files: src/agents/codex/, src/plugins/agents/ | after: H1c
+- H2a: the reader helper tells which conversation a Gemini process is in, which Gemini tells nobody: the one file of the folder opened since the process started, then the ones `/clear` led to, by `logs.json`, which keeps the id of the process's first conversation; and lists a folder's conversations | files: src/plugins/agents/helper/ | after: H1b
+- H2b: a Gemini conversation is read, whose messages are written again as they grow and can be taken back or shortened | files: src/agents/gemini/, src/agents/kit/ | after: issue 0105 K1
+- H2c: a Gemini terminal gets the chat and its tokens; the chat sends nothing while the title says `Action Required`, since Gemini reports no request to Herdr and the Enter of a message approves the command it asks about | files: src/plugins/agents/src/ | after: H2a, H2b
+- H2d: the Gemini chat runs in the Docker harness, Gemini 0.74.1 offline | files: test/agents/ | after: H2c
+- H3: Copilot, after a session it wrote was read | files: src/agents/ | after: H1c
+- H4: Cursor, after a session it wrote was read | files: src/agents/, src/plugins/agents/helper/ | after: H1c
+- H5: Antigravity, as issue 0064 has it | files: src/agents/antigravity/ | after: H1c
+- H6: Grok, after a session it wrote was read | files: src/agents/ | after: H1c
+- H7: the others: PiG, oh-my-pi, Prime and Command Code (Pi's format); goose, Crush and Hermes (databases); Kimi; Amp, Kiro, Qoder, Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1c

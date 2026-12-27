@@ -61,6 +61,12 @@
       "arguments": {
         "command": "echo fake-tool-ok"
       }
+    },
+    "codex": {
+      "name": "exec_command",
+      "arguments": {
+        "cmd": "echo fake-tool-ok"
+      }
     }
   },
   "titles": {
