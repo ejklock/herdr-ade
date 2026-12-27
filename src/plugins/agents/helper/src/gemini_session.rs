@@ -128,7 +128,8 @@ enum At<'a> {
     In(&'a Conversation),
     /// In a conversation without a file: not written yet, or removed while nobody had written in it.
     Unwritten,
-    Unknown,
+    /// In another one than it was in, since this time.
+    Another(u64),
 }
 
 /// Where a `/clear` typed at `at` went.
@@ -137,7 +138,7 @@ fn cleared_to(conversations: &[Conversation], at: u64) -> At<'_> {
     match (next.next(), next.next()) {
         (Some(only), None) => At::In(only),
         (None, _) => At::Unwritten,
-        _ => At::Unknown,
+        _ => At::Another(at),
     }
 }
 
@@ -187,7 +188,7 @@ fn gone_to<'a>(first: &'a Conversation, conversations: &'a [Conversation], typed
     match own.rev().map(|typed| (goes(&typed.text), typed.at)).find(|(goes, _)| !matches!(goes, Goes::Nowhere)) {
         None => At::In(first),
         Some((Goes::ToANewOne, at)) => cleared_to(conversations, at),
-        Some(_) => At::Unknown,
+        Some((_, at)) => At::Another(at),
     }
 }
 
@@ -215,18 +216,19 @@ fn told(processes: &[Gemini], project: &Project) -> Option<Told> {
     Some(Told::Among(ids_of(&at)))
 }
 
-/// The id of each conversation a process may be in, followed by ` empty` when nobody wrote in any of them.
+/// The id of each conversation a process may be in, followed by ` empty` when nobody wrote in any of them, and `another <time>`
+/// for one it went to that nothing tells.
 fn ids_of(at: &[At]) -> Vec<String> {
     let is_empty = !at.iter().any(|at| match at {
         At::In(conversation) => last_asked(&conversation.file).is_some(),
         At::Unwritten => false,
-        At::Unknown => true,
+        At::Another(_) => true,
     });
     let mark = if is_empty { " empty" } else { "" };
     let ids = at.iter().filter_map(|at| match at {
         At::In(conversation) => Some(format!("{}{mark}", conversation.id)),
-        At::Unwritten if is_empty => Some(format!("none{mark}")),
-        _ => None,
+        At::Unwritten => is_empty.then(|| format!("none{mark}")),
+        At::Another(since) => Some(format!("another {since}")),
     });
     let mut among: Vec<String> = ids.collect();
     among.sort_unstable();
@@ -236,7 +238,8 @@ fn ids_of(at: &[At]) -> Vec<String> {
 
 /// Prints the id and the file of the conversation the Gemini process `pid` is in, or "can't tell" and below it, where there
 /// is one, the folder the conversations are kept in, then the id of each that fits, followed by ` empty` when nobody wrote
-/// in any of them; `none empty` stands for one without a file.
+/// in any of them; `none empty` stands for one without a file, and `another <time>` for one that is not told, which the
+/// process went to then.
 ///
 /// # Errors
 /// Exit 2 for a refused argument.

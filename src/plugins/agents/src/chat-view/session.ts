@@ -2,7 +2,14 @@
 // conversation's transcript while the chat shows the terminal, and reports what the chat should draw. It names no agent:
 // the adapter for the terminal's program supplies the binder, the follower and the conversation. It imports nothing
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
-import { describeTerminal, type BindableTerminal, type Binding, type Described, type HcRun } from "#bind/bind.ts";
+import {
+  describeTerminal,
+  hasLeft,
+  type BindableTerminal,
+  type Binding,
+  type Described,
+  type HcRun,
+} from "#bind/bind.ts";
 import type { Candidate, Candidates } from "#bind/choice.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
@@ -625,11 +632,12 @@ export class ChatSession {
 
   /**
    * Holds the title a binding was told from, for a program bound by its title. Another title is another conversation, or none, so what the one before
-   * showed is dropped when the binding does not say which one it is.
+   * showed is dropped when the binding does not say which one it is. So is one the agent is known to have left.
    */
   private retitle(shown: ShownTerminal, described: { title?: string }, binding: Binding): void {
     const title = shown.title === undefined ? undefined : described.title;
-    if (binding.kind !== "bound" && title !== this.toldTitle) this.unfollow();
+    const left = this.sessionId !== undefined && hasLeft(binding, this.sessionId);
+    if (left || (binding.kind !== "bound" && title !== this.toldTitle)) this.unfollow();
     this.toldTitle = title;
   }
 

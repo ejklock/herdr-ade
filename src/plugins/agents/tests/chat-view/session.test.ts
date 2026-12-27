@@ -2034,6 +2034,25 @@ describe("choosing the conversation of a terminal", () => {
     assert.deepEqual(listOf(h.session), [SESSION_B]);
   });
 
+  it("takes the place of a conversation the agent left for one that nothing names", async () => {
+    const h = harness(undefined, { list: async () => ({ kind: "listed", candidates: BOTH }), choose: () => {} });
+    h.binding.answer = bound(SESSION_A);
+    h.session.observe(observation());
+    await settle();
+    const told = async (among: string): Promise<string> => {
+      h.binding.answer = { kind: "cant-tell", reason: "it is not said", store: STORE, among };
+      await h.clock.advance(30_000);
+      h.session.observe(observation());
+      await settle();
+      return kindOf(h.session);
+    };
+    assert.equal(await told(`${SESSION_A} ${SESSION_B}`), "conversation", "it may still be in it");
+    assert.equal(await told(`another 5 ${SESSION_A}`), "conversation", "this one still fits");
+    assert.equal(await told(""), "conversation", "nothing could be read");
+    assert.equal(await told("another 5"), "choosing");
+    assert.deepEqual(listOf(h.session), [SESSION_A, SESSION_B]);
+  });
+
   it("says why there is nothing to choose", async () => {
     const hintOf = ({ h }: { h: Harness }): unknown => {
       const state = h.session.state();

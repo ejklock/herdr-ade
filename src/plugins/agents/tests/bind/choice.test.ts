@@ -16,6 +16,7 @@ import type { HelperRun, HelperRunners } from "@herdr-ade/agent-port";
 import { TerminalBinder, type BindableTerminal, type BindHarness } from "../../src/bind/bind.ts";
 import { ChoiceBinder, type ChoiceHarness, type ChoiceMemory } from "../../src/bind/choice.ts";
 import { CODEX_BIND, CODEX_CHOICE } from "../../src/bind/codex.ts";
+import { GEMINI_BIND, GEMINI_CHOICE } from "../../src/bind/gemini.ts";
 import { OPENCODE_BIND, OPENCODE_CHOICE } from "../../src/bind/opencode.ts";
 
 const DATABASE = "/home/me/opencode.db";
@@ -135,6 +136,37 @@ describe("the conversations a person can choose from", () => {
     assert.deepEqual(await list(r), { kind: "unknown", reason: "no such database" });
     r.helper.run = { kind: "unsupported", message: "no binary" };
     assert.equal((await list(r)).kind, "unknown");
+  });
+});
+
+describe("the conversation chosen for a Gemini terminal", () => {
+  const STORE = "/home/me/.gemini/tmp";
+  const fileOf = (id: string): string => `${STORE}/work/chats/session-2026-12-27T16-31-${id.slice(0, 8)}.jsonl`;
+  const [A, B] = ["ae57e46f-1f0e-4b51-9c55-0d5c4d0f3a11", "my-work"] as const;
+  const gemini = () => rig(new Map(), [GEMINI_BIND, GEMINI_CHOICE]);
+
+  it("is listed with its file, whatever form its id has, and a line with another's file is not read", async () => {
+    const { binder, helper, says } = gemini();
+    const row = (id: string, file: string): string =>
+      JSON.stringify({ id, title: null, updated: 5, asked: "Run", file });
+    says(`${row(A, fileOf(A))}\n${row(B, fileOf(B))}\n`);
+    const listed = await binder.list(terminal(), STORE, "/work");
+    assert.deepEqual(listed.kind === "listed" && listed.candidates.map(({ transcript }) => transcript), [
+      fileOf(A),
+      fileOf(B),
+    ]);
+    assert.deepEqual(helper.asked, [["gemini-sessions", STORE, "/work", "20"]]);
+    says(`${row(A, fileOf(B))}\n`);
+    assert.equal((await binder.list(terminal(), STORE, "/work")).kind, "unknown");
+  });
+
+  it("stands while Gemini's title changes, and ends when another conversation fits", async () => {
+    const { binder, says } = gemini();
+    says(["can't tell", STORE, A, B, ""].join("\n"));
+    binder.choose(terminal(), STORE, { sessionId: A, transcript: fileOf(A) });
+    assert.equal((await binder.bindTerminal(terminal())).kind, "bound");
+    says(["can't tell", STORE, A, B, "new", ""].join("\n"));
+    assert.equal((await binder.bindTerminal(terminal())).kind, "cant-tell");
   });
 });
 

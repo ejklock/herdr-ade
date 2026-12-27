@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { CLAUDE_CODE_BIND } from "../../src/bind/claude-code.ts";
 import { CODEX_BIND } from "../../src/bind/codex.ts";
+import { GEMINI_BIND } from "../../src/bind/gemini.ts";
 import { PI_BIND } from "../../src/bind/pi.ts";
 import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
@@ -535,6 +536,59 @@ describe("binding a terminal to its Codex session", () => {
     const binding = await answering(ran("can't tell\n"));
     assert.match(cantTellBecause(binding), /more than one conversation/);
     assert.equal(binding.kind === "cant-tell" && binding.mayBeEmpty, undefined);
+  });
+});
+
+describe("binding a terminal to its Gemini conversation", () => {
+  const CHATS = "/home/me/.gemini/tmp/work/chats";
+  const GEMINI_FILE = `${CHATS}/session-2026-12-27T16-31-${SESSION.slice(0, 8)}.jsonl`;
+  const gemini = (): BindableTerminal => ({
+    ...claude(1304),
+    foreground: { pid: 1304, name: "node", argv: ["node", "/usr/bin/gemini"], cwd: "/work" },
+    title: "◇  Ready (work)",
+  });
+  const answering = (run: HelperRun) =>
+    new TerminalBinder(GEMINI_BIND, fakeRunners(run).runners).bindTerminal(gemini());
+
+  it("asks the helper of the foreground pid, without the title, and answers the conversation and its file", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, GEMINI_FILE));
+    assert.deepEqual(await new TerminalBinder(GEMINI_BIND, runners).bindTerminal(gemini()), {
+      kind: "bound",
+      agent: "gemini",
+      sessionId: SESSION,
+      transcript: GEMINI_FILE,
+      askedAt: NOW,
+    });
+    assert.deepEqual(asked[0]?.args, ["gemini-session", "1304"]);
+  });
+
+  it("takes an id a person gave, and the start of one where no more is known", async () => {
+    for (const id of ["my-work", SESSION.slice(0, 8)]) {
+      const file = `${CHATS}/session-2026-12-27T16-31-${id}.jsonl`;
+      const binding = await answering(bindAnswer(id, file));
+      assert.equal(binding.kind === "bound" && binding.transcript, file);
+    }
+  });
+
+  it("takes no file of another conversation and no id Gemini cannot give", async () => {
+    for (const [id, file] of [
+      [NEXT_SESSION, GEMINI_FILE],
+      ["../x", GEMINI_FILE],
+      [SESSION, GEMINI_FILE.slice(1)],
+    ] as const)
+      assert.match(cantTellBecause(await answering(bindAnswer(id, file))), /was not a session id/, id);
+  });
+
+  it("is an empty chat, with the others to choose from, while nobody wrote in any that fits", async () => {
+    const empty = await answering(ran("can't tell\n/home/me/.gemini/tmp\nnone empty\n"));
+    const written = await answering(ran(`can't tell\n/home/me/.gemini/tmp\n${SESSION}\n${NEXT_SESSION}\n`));
+    assert.deepEqual(
+      [empty, written].map((binding) => binding.kind === "cant-tell" && [binding.mayBeEmpty, binding.store]),
+      [
+        [true, "/home/me/.gemini/tmp"],
+        [undefined, "/home/me/.gemini/tmp"],
+      ],
+    );
   });
 });
 

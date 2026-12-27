@@ -40,6 +40,11 @@ describe("the terminal behind a chat pane", () => {
     assert.equal(status({ status: "error", turn: 3, labels: { "herdr.seen": "3" } }), "blocked");
   });
 
+  it("gives the status a title tells for an agent that reports none", () => {
+    const over = { status: null, title: "✦  Working… (work)", program: { ...program, name: "Gemini", key: "gemini" } };
+    assert.equal(chatTerminals([["p1", "t1"]], () => [{ ...row, ...over }]).get("p1")?.status, "working");
+  });
+
   it("gives nothing for a chat whose terminal is gone", () => {
     assert.equal(chatTerminals([["p1", "t9"]], () => [row]).size, 0);
   });

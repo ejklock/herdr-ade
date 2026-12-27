@@ -25,11 +25,28 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
  * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from; `among` names
- * the ones the evidence points at, for an agent that tells more than one.
+ * the ones the evidence points at, for an agent that tells more than one, and says whether the agent went on to one that
+ * nothing names (`hasLeft`).
  */
 export type Binding =
   | { kind: "bound"; agent: string; sessionId: string; transcript: string; askedAt?: number; chosenFrom?: string }
   | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string; among?: string };
+
+/** What stands among the ids for a conversation the agent went on to and that nothing names; the time it did so follows it. */
+const ANOTHER = "another";
+
+/**
+ * Whether the agent is surely no longer in a conversation, though what is told does not say which one it is in.
+ *
+ * @param {Binding} binding - What is told of the terminal.
+ * @param {string} sessionId - The conversation it was in.
+ * @returns {boolean} True when the agent went on to another one and this one is not among those that fit; false whenever the
+ *   ask failed or the evidence only became too little.
+ */
+export function hasLeft(binding: Binding, sessionId: string): boolean {
+  const among = binding.kind === "bound" ? [] : (binding.among ?? "").split(" ");
+  return among.includes(ANOTHER) && !among.includes(sessionId);
+}
 
 /** How long one ask may take once the helper is installed on a slow or distant machine. */
 const ASK_TIMEOUT_MS = 5000;
@@ -42,8 +59,10 @@ const WINDOWS_PID_MAX = 4_294_967_295;
 
 const CANT_TELL_ANSWER = "can't tell";
 const NO_TRANSCRIPT_YET_PREFIX = "no transcript yet ";
-const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTROL_CHARACTER = /\p{Cc}/u;
+
+const isUuid = (id: string): boolean => UUID.test(id);
 
 const cantTell = (reason: string): Binding => ({ kind: "cant-tell", reason });
 
@@ -64,6 +83,8 @@ export type FileHarness = {
   command: string;
   /** Whether a file's name, without its folder, is the one of the session's transcript. */
   names(sessionId: string, file: string): boolean;
+  /** Whether a text is the id of one of the harness's sessions; a UUID when absent. */
+  isSession?(id: string): boolean;
   /** What a person reads when the helper cannot tell the session. */
   cantTell: string;
   /** Whether the helper's "can't tell" is also its answer for a process that had no message yet. */
@@ -208,7 +229,7 @@ function boundOf(lines: string[], of: AskedOf): Answer {
     lines.length !== 2 ||
     sessionId === undefined ||
     transcript === undefined ||
-    !SESSION_ID.test(sessionId) ||
+    !(of.harness.isSession ?? isUuid)(sessionId) ||
     !isTranscriptOf(sessionId, transcript, of)
   ) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
@@ -225,8 +246,7 @@ function boundOf(lines: string[], of: AskedOf): Answer {
  *   answer was malformed.
  */
 function noTranscriptYetOf(sessionId: string): Answer {
-  if (!SESSION_ID.test(sessionId))
-    return temporary("the helper's answer was not a session id and the path of its transcript");
+  if (!isUuid(sessionId)) return temporary("the helper's answer was not a session id and the path of its transcript");
   return { binding: { kind: "cant-tell", reason: "the conversation has no transcript yet", sessionId }, keptForMs: 0 };
 }
 

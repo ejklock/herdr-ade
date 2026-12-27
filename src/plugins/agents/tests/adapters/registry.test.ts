@@ -42,7 +42,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode and Codex by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex and Gemini by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -52,6 +52,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("pi"), undefined);
     assert.notEqual(choose(OPENCODE_KEY), undefined);
     assert.notEqual(choose("codex"), undefined);
+    assert.notEqual(choose("gemini"), undefined);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 

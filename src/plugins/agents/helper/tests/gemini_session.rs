@@ -7,9 +7,9 @@
 //! | not this process's       | one opened before the start, or more than half a minute after it    | "can't tell"                 |
 //! | started twice over       | a `gemini` that started another, either one asked about        | the conversation             |
 //! | `/clear`, `/new`         | each typed, with the next conversation just after              | the next one                 |
-//! | `/clear` just typed      | no next conversation yet, or two at once                       | `empty`, the two                 |
+//! | `/clear` just typed      | no next conversation yet, or two at once                       | `empty`, the two, `another`  |
 //! | another one's `/clear`   | typed in a process with another first conversation             | the first one                |
-//! | `/resume`                | typed, then `/clear` after it                                  | "can't tell", the next one   |
+//! | `/resume`                | typed, then `/clear` after it                                  | `another`, the next one      |
 //! | two terminals            | one started later, with its own conversation                   | each its own                 |
 //! | a clear beside a start   | `/clear` in one terminal within half a minute of another     | each its own                 |
 //! | one that ended           | a second conversation of the same minute, no process for it    | "can't tell"                 |
@@ -206,7 +206,8 @@ fn a_clear_goes_on_to_the_conversation_opened_just_after_it() {
         let second = scratch.conversation(SECOND, gemini.at + 10_160, "");
         assert_eq!(gemini.asked(), answer(SECOND, &second), "{command}");
         scratch.conversation(THIRD, gemini.at + 11_000, "");
-        assert_eq!(gemini.asked(), scratch.cant_tell(&[THIRD, SECOND]), "{command}");
+        let another = format!("another {}", gemini.at + 10_000);
+        assert_eq!(gemini.asked(), scratch.cant_tell(&[THIRD, &another, SECOND]), "{command}");
     }
 }
 
@@ -226,7 +227,7 @@ fn a_conversation_picked_in_the_terminal_is_not_told_until_the_next_clear() {
     let gemini = scratch.gemini(&[]);
     scratch.conversation(FIRST, gemini.at + 100, "");
     scratch.typed(&[(FIRST, "/resume", gemini.at + 1000)]);
-    assert_eq!(gemini.asked(), scratch.cant_tell(&[]));
+    assert_eq!(gemini.asked(), scratch.cant_tell(&[&format!("another {}", gemini.at + 1000)]));
     let second = scratch.conversation(SECOND, gemini.at + 10_160, "");
     scratch.typed(&[(FIRST, "/resume", gemini.at + 1000), (FIRST, "/clear", gemini.at + 10_000)]);
     assert_eq!(gemini.asked(), answer(SECOND, &second));
