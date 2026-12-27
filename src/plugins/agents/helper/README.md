@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -23,6 +23,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `gemini-sessions ROOT FOLDER COUNT` | The Gemini conversations of a folder, the one changed last first, for a person to choose from. |
 | `copilot-session PID [TITLE]` | The session id and file of a Copilot CLI process, from what it told herdr-core, or the sessions it holds and the title of its terminal, or `no transcript yet <session id>`, or `can't tell`. |
 | `grok-session PID` | The session id and file of a Grok process, from the sessions Grok lists as open in it and its log, and the size of the model's context, or `no transcript yet <session id>`, or `can't tell`. |
+| `antigravity-session PID` | The id and file of the conversation an Antigravity CLI process is in, from the lock it has open, or `no transcript yet <id>`, or `can't tell`, with `another empty` below it for one nobody wrote in yet. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -214,6 +215,19 @@ until the next message.
 `<home>` is `GROK_HOME` of the process, else its `~/.grok`; the file is `<home>/sessions/<folder>/<id>/updates.jsonl`, made with
 the first message, where the folder is named after the path the session works in. The size is `contextWindowTokens` of the
 `signals.json` beside it, written at the end of a turn. The processes the one asked about started are asked about too.
+
+### antigravity-session
+
+Prints the conversation's id and its file's path on two lines, or `no transcript yet <id>`, or `can't tell` (exit 0 in each
+case). Antigravity CLI 1.6.4 (`agy`) tells herdr-core no conversation; the lock it has open tells it:
+`<app>/presence/<id>.lock`, held for the conversation on screen from its first message on, and changed at once for the
+next one's on `/clear`, which has no message yet, `/resume` and `/fork`. A lock that no process holds is left of an agy that
+ended and counts for nothing. The file is `<app>/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
+
+A process with no lock open is in a conversation nobody wrote in yet: below `can't tell` stand the folder
+`~/.gemini/antigravity-cli/brain`, of the process's `HOME`, and `another empty`. One that works through a shared server
+(started with `--server`, or with `sharedServer` in `<app>/settings.json`) is `can't tell` alone, since the server may hold the
+lock. That mode needs an account, so it was not measured. Two locks open at once are `can't tell` too.
 
 ### pi-session
 
