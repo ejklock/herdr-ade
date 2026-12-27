@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { CLAUDE_CODE_BIND, PI_BIND, TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
+import { CLAUDE_CODE_BIND } from "../../src/bind/claude-code.ts";
+import { PI_BIND } from "../../src/bind/pi.ts";
+import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";

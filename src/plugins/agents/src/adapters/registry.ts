@@ -1,219 +1,27 @@
-// The one place the plugin chooses an agent: the program key Herdr detects in a terminal picks the agent's adapter object,
-// which holds what the plugin has of the harness. A harness the chat has an adapter for (`chat-programs.ts` lists them)
-// has a `chat` part: how its prompt is read off the screen, how its questions, plans and permissions are read and
-// answered (either may be missing for a harness whose screen the chat cannot read yet), and the session adapter that binds the terminal, follows its transcript and turns the lines into the port's
-// conversation. A harness that only reads a conversation has none, and the chat offers nothing for it. A harness whose
-// usage is computed has a `usage` part: the watch of one terminal. A new harness joins the list below with its own
-// adapter; nothing else in the plugin names an agent.
-import {
-  ClaudeCodeConversation,
-  claudeCodeRequestKeys,
-  listSubAgentIds,
-  readClaudeCodeCommands,
-  readClaudeCodeLimits,
-  readClaudeCodePrompt,
-  readClaudeCodeRequest,
-  subAgentTranscript,
-} from "@herdr-ade/agent-claude-code";
-import { OpenCodeConversation } from "@herdr-ade/agent-opencode";
-import { PiConversation, piSessionRootOf, PiUsageTally } from "@herdr-ade/agent-pi";
-import type {
-  ConversationSource,
-  Exec,
-  HelperRunners,
-  ReadPrompt,
-  RequestAdapter,
-  UsageSnapshot,
-} from "@herdr-ade/agent-port";
-import { CLAUDE_CODE_KEY, hasChatAdapter, OPENCODE_KEY, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
-import { ChoiceBinder, type ChoiceMemory } from "#bind/choice.ts";
-import { CLAUDE_CODE_BIND, PI_BIND, TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
-import { OPENCODE_BIND, OPENCODE_CHOICE } from "#bind/opencode.ts";
+// The one place the plugin chooses an agent: the program key Herdr detects in a terminal picks the agent's adapter
+// object, which holds what the plugin has of the harness. A new harness joins the list below with a file of its own in
+// `harnesses/`; nothing else in the plugin names an agent, but the list of the programs the chat button shows on
+// (`chat-programs.ts`), which the type checker asks an entry of here for each.
+import type { Exec, HelperRunners, ReadPrompt, RequestAdapter } from "@herdr-ade/agent-port";
+import { CLAUDE_CODE_KEY, OPENCODE_KEY, PI_KEY, type ChatProgramKey } from "./chat-programs.ts";
+import type { HarnessAdapter, SessionWiring, TerminalWatcher, UsageWiring } from "./harness.ts";
+import { claudeCode } from "./harnesses/claude-code.ts";
+import { openCode } from "./harnesses/opencode.ts";
+import { pi } from "./harnesses/pi.ts";
+import type { ChoiceMemory } from "#bind/choice.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
-import { createFollowerBelow, createTranscriptFollower, type Clock } from "#follow/follow.ts";
-import { createRowsFollower } from "#follow/rows.ts";
-import type { StartWatch, UsageTarget, UsageWatch } from "#reader/read.ts";
-import { ClaudeUsage, type UsageHost } from "#usage/claude-usage.ts";
-import { ClaudeWatch } from "#usage/claude-watch.ts";
-import { RecordedUsageWatch } from "#usage/recorded-watch.ts";
-import { SharedLimits } from "#usage/shared-limits.ts";
+import type { Clock } from "#follow/follow.ts";
+import type { StartWatch } from "#reader/read.ts";
 
-/**
- * What a harness's session adapter is built from: the mod's helper runners, the clock, Herdr's `exec` and the conversations
- * people chose for their terminals.
- */
-export type SessionWiring = { runners: HelperRunners; clock: Clock; exec: Exec; choices: ChoiceMemory };
-
-/** What the chat has of a harness it can show. */
-export type ChatSupport = {
-  /** How the harness's prompt is read off its screen; undefined for a harness whose screen the chat cannot read yet. */
-  prompt: ReadPrompt | undefined;
-  /**
-   * How the harness's questions, plans and permissions are read off its screen and answered with keys; undefined for a
-   * harness whose requests the chat cannot read yet.
-   */
-  requests: RequestAdapter | undefined;
-  /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
-  session(wiring: SessionWiring): SessionAdapter;
+/** The harness of every program the chat button shows on, so that a program added there without one does not type-check. */
+const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
+  [CLAUDE_CODE_KEY]: claudeCode,
+  [PI_KEY]: pi,
+  [OPENCODE_KEY]: openCode,
 };
-
-/** One agent harness: the key of its program in Herdr's program table, its conversation and what the chat has of it. */
-export type HarnessAdapter = {
-  programKey: string;
-  newConversation(): ConversationSource;
-  /** Absent for a harness whose conversation is read but which the chat cannot show yet. */
-  chat: ChatSupport | undefined;
-  /** Absent for a harness whose usage the plugin does not compute yet. */
-  usage: UsageSupport | undefined;
-};
-
-/** What a harness's usage watch is built from: the helper runners, the clock, Herdr's `hc` and `exec`, and the app home. */
-export type UsageWiring = { runners: HelperRunners; clock: Clock; hc: HcRun; exec: Exec; host: UsageHost };
-
-/** The watch of one terminal of a harness: it publishes the terminal's usage snapshot each time it changes. */
-export type TerminalWatcher = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch;
-
-/** What the plugin has of a harness's usage. */
-export type UsageSupport = {
-  /** The watcher for a wiring; what the watches of its terminals share (the binder, the token totals, the limits read) is made once. */
-  watcher(wiring: UsageWiring): TerminalWatcher;
-};
-
-const newClaudeCodeConversation = (): ConversationSource => new ClaudeCodeConversation();
-
-const newPiConversation = (): ConversationSource => new PiConversation();
-
-const newOpenCodeConversation = (): ConversationSource => new OpenCodeConversation();
-
-/** The part of a session adapter that binds its terminals, through one binder of the harness's own. */
-function boundBy(harness: BindHarness, { runners, clock }: SessionWiring): Pick<SessionAdapter, "bind" | "forget"> {
-  const binder = new TerminalBinder(harness, runners, clock.now);
-  return { bind: (terminal) => binder.bindTerminal(terminal), forget: (terminal) => binder.forget(terminal) };
-}
-
-/** The part of OpenCode's session adapter that binds its terminals, to what a person chose where OpenCode does not tell. */
-function openCodeBound({ runners, clock, choices }: SessionWiring): Pick<SessionAdapter, "bind" | "forget" | "choice"> {
-  const evidence = new TerminalBinder(OPENCODE_BIND, runners, clock.now);
-  const binder = new ChoiceBinder(OPENCODE_CHOICE, evidence, runners, choices);
-  return {
-    bind: (terminal) => binder.bindTerminal(terminal),
-    forget: (terminal) => evidence.forget(terminal),
-    choice: {
-      list: (target, store, folder) => binder.list(target, store, folder),
-      choose: (terminal, store, sessionId) => binder.choose(terminal, store, sessionId),
-    },
-  };
-}
-
-const CLAUDE_USAGE: UsageSupport = {
-  watcher: ({ runners, clock, hc, exec, host }) => {
-    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, clock.now);
-    const usage = new ClaudeUsage(runners, host);
-    const limits = new SharedLimits((target) => readClaudeCodeLimits(exec, target), clock.now);
-    return (target, publish) =>
-      new ClaudeWatch(
-        {
-          hc,
-          bind: (terminal) => binder.bindTerminal(terminal),
-          follow: (followed, transcript, options) =>
-            createTranscriptFollower(runners, followed, transcript, { ...options, clock }),
-          totals: (counted, transcript) => usage.read(counted, transcript),
-          limits: (target) => limits.read(target),
-          clock,
-        },
-        target,
-        publish,
-      );
-  },
-};
-
-/** Pi's usage: the tokens and the cost its session file records, summed over the whole file. */
-const PI_USAGE: UsageSupport = {
-  watcher: ({ runners, clock, hc }) => {
-    const binder = new TerminalBinder(PI_BIND, runners, clock.now);
-    return (target, publish) =>
-      new RecordedUsageWatch(
-        {
-          agent: "pi",
-          hc,
-          bind: (terminal) => binder.bindTerminal(terminal),
-          follow: (followed, transcript) =>
-            createFollowerBelow(runners, followed, piSessionRootOf(transcript), transcript, { clock }),
-          newTally: () => new PiUsageTally(),
-          clock,
-        },
-        target,
-        publish,
-      );
-  },
-};
-
-/** What the chat has of each harness it has an adapter for; the type checker asks for an entry per program key listed. */
-const CHAT_SUPPORT: Record<ChatProgramKey, ChatSupport> = {
-  [CLAUDE_CODE_KEY]: {
-    prompt: readClaudeCodePrompt,
-    requests: { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys },
-    session: (wiring) => ({
-      ...boundBy(CLAUDE_CODE_BIND, wiring),
-      newConversation: newClaudeCodeConversation,
-      follow: (target, transcript) =>
-        createTranscriptFollower(wiring.runners, target, transcript, { clock: wiring.clock }),
-      commands: (target) => readClaudeCodeCommands(wiring.exec, target),
-      subAgents: {
-        list: (target, transcript) => listSubAgentIds(wiring.runners, target, transcript),
-        path: subAgentTranscript,
-        follow: (target, path) => createTranscriptFollower(wiring.runners, target, path, { clock: wiring.clock }),
-        newConversation: () => new ClaudeCodeConversation({ subAgent: true }),
-      },
-    }),
-  },
-  [PI_KEY]: {
-    prompt: undefined,
-    requests: undefined,
-    session: (wiring) => ({
-      ...boundBy(PI_BIND, wiring),
-      newConversation: newPiConversation,
-      follow: (target, transcript) =>
-        createFollowerBelow(wiring.runners, target, piSessionRootOf(transcript), transcript, { clock: wiring.clock }),
-      commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
-    }),
-  },
-  [OPENCODE_KEY]: {
-    prompt: undefined,
-    requests: undefined,
-    session: (wiring) => ({
-      ...openCodeBound(wiring),
-      newConversation: newOpenCodeConversation,
-      follow: (target, database, session) =>
-        createRowsFollower(wiring.runners, target, { database, session }, { clock: wiring.clock }),
-      commands: async () => ({ kind: "unknown", reason: "OpenCode's commands are not listed to the chat" }),
-    }),
-  },
-};
-
-/**
- * @param {string} programKey - The key of the harness's program in Herdr's program table.
- * @param {() => ConversationSource} newConversation - Makes the harness's conversation source.
- * @param {UsageSupport} [usage] - What the plugin has of the harness's usage; absent when it computes none.
- * @returns {HarnessAdapter} The harness's adapter, with a chat part when the program is one the chat has an adapter for.
- */
-function harness(programKey: string, newConversation: () => ConversationSource, usage?: UsageSupport): HarnessAdapter {
-  return {
-    programKey,
-    newConversation,
-    chat: hasChatAdapter(programKey) ? CHAT_SUPPORT[programKey] : undefined,
-    usage,
-  };
-}
-
-const claudeCode = harness(CLAUDE_CODE_KEY, newClaudeCodeConversation, CLAUDE_USAGE);
-const pi = harness(PI_KEY, newPiConversation, PI_USAGE);
-const openCode = harness(OPENCODE_KEY, newOpenCodeConversation);
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
-const HARNESSES: ReadonlyMap<string, HarnessAdapter> = new Map(
-  [claudeCode, pi, openCode].map((adapter) => [adapter.programKey, adapter]),
-);
+const HARNESSES: ReadonlyMap<string, HarnessAdapter> = new Map(Object.entries(CHAT_HARNESSES));
 
 /**
  * @param {string} programKey - The key of the program in Herdr's program table.

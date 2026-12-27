@@ -4,7 +4,7 @@
 // after another closed, knows them; it holds one small entry per terminal a person chose for.
 import { isFields } from "@herdr-ade/agent-kit";
 import type { HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
-import type { BindableTerminal, Binding, OtherHarnessBinding, TerminalBinder } from "./bind.ts";
+import type { BindableTerminal, Binding, TerminalBinder } from "./bind.ts";
 
 /** A conversation to choose, with what a person knows it by. */
 export type Candidate = {
@@ -24,7 +24,7 @@ export type Candidates =
 
 /** How the conversations of one harness are listed. */
 export type ChoiceHarness = {
-  agent: OtherHarnessBinding["agent"];
+  agent: string;
   /** The helper's command and arguments that list the conversations a store holds of a folder, at most so many. */
   asks(store: string, folder: string, most: number): string[];
   /** Whether a text is the id of one of the harness's sessions. */

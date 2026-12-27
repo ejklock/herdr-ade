@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isClaudeCode, type Foreground } from "#claude-code/recognize.ts";
+import type { Foreground } from "@herdr-ade/agent-port";
+import { isClaudeCode } from "#claude-code/recognize.ts";
 
 const foregroundOf = (name: string, argv: string[]): Foreground => ({ pid: 4242, name, argv, cwd: "/work" });
 

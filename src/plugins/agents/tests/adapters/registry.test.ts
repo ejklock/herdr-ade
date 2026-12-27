@@ -205,7 +205,6 @@ describe("the registry's adapter object per harness", () => {
   it("holds Claude Code's adapter under the program key Herdr detects, with a chat to offer (Proves: the five lookups for Claude Code)", () => {
     const adapter = harnessFor("claude");
     assert.notEqual(adapter, undefined);
-    assert.equal(adapter?.programKey, "claude");
     assert.deepEqual(adapter?.newConversation().turns(), []);
     assert.notEqual(adapter?.chat, undefined);
     assert.equal(hasChatAdapter("claude"), true);
@@ -217,7 +216,6 @@ describe("the registry's adapter object per harness", () => {
   it("holds Pi's adapter, with a chat to offer but no prompt or request reading yet (Proves: the five lookups for Pi)", () => {
     const adapter = harnessFor("pi");
     assert.notEqual(adapter, undefined);
-    assert.equal(adapter?.programKey, "pi");
     assert.deepEqual(adapter?.newConversation().turns(), []);
     assert.notEqual(adapter?.chat, undefined);
     assert.equal(hasChatAdapter("pi"), true);

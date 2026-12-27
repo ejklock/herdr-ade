@@ -2,8 +2,8 @@
 // with the agent's config root, no prompt and no saved session, given a few control requests as its whole input, and it
 // ends when its input does. It makes no model request and writes no transcript. The commands and the limits readers ask
 // through it.
-import { projectsRootOf, type Exec, type ExecResult } from "@herdr-ade/agent-port";
-import { isClaudeCode, type Foreground } from "./recognize.ts";
+import { projectsRootOf, type Exec, type ExecResult, type Foreground } from "@herdr-ade/agent-port";
+import { isClaudeCode } from "./recognize.ts";
 
 /** Where the agent runs and how to find it: its machine, its working folder, the program it runs and the transcript it writes. */
 export type AgentTarget = {

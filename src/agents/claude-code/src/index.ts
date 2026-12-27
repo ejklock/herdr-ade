@@ -4,7 +4,7 @@ export { readClaudeCodeLimits, readLimitsAnswer, type LimitsReading, type Limits
 export { contextWindowOf, type ContextWindow } from "./models.ts";
 export { costOfModelTokens, costOfSession, type ModelTokens, type PricedTokens } from "./pricing.ts";
 export { readClaudeCodePrompt } from "./prompt.ts";
-export { isClaudeCode, type Foreground } from "./recognize.ts";
+export { isClaudeCode } from "./recognize.ts";
 export { claudeCodeRequestKeys, readClaudeCodeRequest } from "./request.ts";
 export { listSubAgentIds, listSubAgents, subAgentTranscript, type ListedSubAgent } from "./subagents.ts";
 export { ClaudeCodeConversation } from "./transcript.ts";

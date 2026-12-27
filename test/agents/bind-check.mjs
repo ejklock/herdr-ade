@@ -23,7 +23,8 @@ const run = promisify(execFile);
 const repo = process.env.REPO_ROOT ?? new URL("../..", import.meta.url).pathname;
 const { createHelperRunners } = await import(`${repo}/src/plugins/agents/src/helper/runner.ts`);
 const { HELPER_VERSION } = await import(`${repo}/src/plugins/agents/src/helper/version.ts`);
-const { CLAUDE_CODE_BIND, TerminalBinder } = await import(`${repo}/src/plugins/agents/src/bind/bind.ts`);
+const { TerminalBinder } = await import(`${repo}/src/plugins/agents/src/bind/bind.ts`);
+const { CLAUDE_CODE_BIND } = await import(`${repo}/src/plugins/agents/src/bind/claude-code.ts`);
 
 /** Prints one line of what the check found. */
 const say = (text) => process.stdout.write(`${text}\n`);
