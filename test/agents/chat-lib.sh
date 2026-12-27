@@ -211,7 +211,8 @@ choose_conversations() {
 back_to_terminal() {
   app_do chat.toggle > /dev/null
   wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || { shot 10-not-back.png; check_fails "the pane did not go back to $1's terminal"; }
-  screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "$1's screen does not show its last answer"
+  # An agent draws its screen again for the size of the pane, so the answer may be off it for a moment.
+  wait_for "$1's last answer on its screen" 10 screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "$1's screen does not show its last answer"
   shot 10-terminal-again.png
   fact "the toggle gives the pane back to $1's terminal"
 }
