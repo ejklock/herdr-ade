@@ -9,7 +9,7 @@ import type {
   UsageSnapshot,
 } from "@herdr-ade/agent-port";
 import { TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
-import type { ChoiceMemory } from "#bind/choice.ts";
+import { ChoiceBinder, type ChoiceHarness, type ChoiceMemory } from "#bind/choice.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import type { Clock, TranscriptFollower } from "#follow/follow.ts";
 import type { UsageTarget, UsageWatch } from "#reader/read.ts";
@@ -63,6 +63,24 @@ export function boundBy(
 ): Pick<SessionAdapter, "bind" | "forget"> {
   const binder = new TerminalBinder(harness, runners, clock.now);
   return { bind: (terminal) => binder.bindTerminal(terminal), forget: (terminal) => binder.forget(terminal) };
+}
+
+/** The part of a session adapter that binds its terminals, to what a person chose where the harness does not tell. */
+export function boundByChoice(
+  harness: BindHarness,
+  listed: ChoiceHarness,
+  { runners, clock, choices }: SessionWiring,
+): Pick<SessionAdapter, "bind" | "forget" | "choice"> {
+  const evidence = new TerminalBinder(harness, runners, clock.now);
+  const binder = new ChoiceBinder(listed, evidence, runners, choices);
+  return {
+    bind: (terminal) => binder.bindTerminal(terminal),
+    forget: (terminal) => evidence.forget(terminal),
+    choice: {
+      list: (target, store, folder) => binder.list(target, store, folder),
+      choose: (terminal, store, chosen) => binder.choose(terminal, store, chosen),
+    },
+  };
 }
 
 /** A harness that records its usage in the transcript a terminal is bound to. */

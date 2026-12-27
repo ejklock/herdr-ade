@@ -6,6 +6,8 @@
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
+//! - `codex-session PID [TITLE]`: the session id and file of a Codex process, or "can't tell" (see `codex_session`);
+//! - `codex-sessions ROOT FOLDER COUNT`: the Codex sessions of a folder, newest first (see `codex_sessions`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
@@ -20,12 +22,18 @@
 
 pub mod args;
 pub mod bind;
+mod codex_names;
+pub mod codex_session;
+pub mod codex_sessions;
+mod core_record;
 pub mod elide;
 pub mod failure;
 pub mod follow;
 pub mod image;
 pub mod opencode;
 pub mod pi_session;
+mod processes;
+mod session_list;
 pub mod subagents;
 pub mod usage;
 
@@ -119,6 +127,22 @@ fn pi_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failu
     pi_session::run(pid, out)
 }
 
+fn codex_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let (pid, title) = match rest {
+        [pid] => (pid, ""),
+        [pid, title] => (pid, title.as_str()),
+        _ => return Err(Failure::refused("usage: codex-session PID [TITLE]")),
+    };
+    codex_session::run(pid, title, out)
+}
+
+fn codex_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [sessions, folder, most] = rest else {
+        return Err(Failure::refused("usage: codex-sessions ROOT FOLDER COUNT"));
+    };
+    codex_sessions::run(&args::root(sessions)?, folder, most, out)
+}
+
 fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [pid, title] = rest else {
         return Err(Failure::refused("usage: opencode-session PID TITLE"));
@@ -169,13 +193,15 @@ fn subagents_command(rest: &[String], out: &mut impl Write) -> Result<(), Failur
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((command, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|codex-session|codex-sessions|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
     };
     match command.as_str() {
         "follow" => follow_command(rest, out),
         "usage" => usage_command(rest, out),
         "bind" => bind_command(rest, out),
         "pi-session" => pi_session_command(rest, out),
+        "codex-session" => codex_session_command(rest, out),
+        "codex-sessions" => codex_sessions_command(rest, out),
         "image" => image_command(rest, out),
         "subagents" => subagents_command(rest, out),
         other => opencode_command(other, rest, out),

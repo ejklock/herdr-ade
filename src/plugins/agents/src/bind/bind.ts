@@ -9,6 +9,7 @@ import type {
   MachineSystem,
 } from "@herdr-ade/agent-port";
 import { isWindowsAbsolutePath } from "#helper/runner.ts";
+import { steadyTitle } from "./title.ts";
 
 /**
  * A Herdr terminal to bind: where its helper runs, what runs in its foreground, how many turns it has finished and the
@@ -19,15 +20,16 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
 /**
  * What the terminal's agent is in: its session and the file its conversation is written to, or the database it is one of
  * many in; or why that is not known. A bound session's `askedAt` is the time, by its binder's clock, the reading it comes
- * from was asked for, which an answer given again from memory keeps; one that is `chosen` was told by a person and not by
- * evidence.
+ * from was asked for, which an answer given again from memory keeps; one with a `chosenFrom` was told by a person and not
+ * by evidence, out of the conversations kept there.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
- * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from.
+ * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from; `among` names
+ * the ones the evidence points at, for an agent that tells more than one.
  */
 export type Binding =
-  | { kind: "bound"; agent: string; sessionId: string; transcript: string; askedAt?: number; chosen?: true }
-  | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string };
+  | { kind: "bound"; agent: string; sessionId: string; transcript: string; askedAt?: number; chosenFrom?: string }
+  | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string; among?: string };
 
 /** How long one ask may take once the helper is installed on a slow or distant machine. */
 const ASK_TIMEOUT_MS = 5000;
@@ -66,6 +68,8 @@ export type FileHarness = {
   cantTell: string;
   /** Whether the helper's "can't tell" is also its answer for a process that had no message yet. */
   tellsNoneBeforeAMessage: boolean;
+  /** Whether the title of the terminal, where there is one, helps to tell the session. */
+  readsTitle?: true;
 };
 
 /**
@@ -78,7 +82,11 @@ export type FileHarness = {
  */
 export const boundByFile = (harness: FileHarness, refuses: BindHarness["refuses"] = () => undefined): BindHarness => ({
   refuses,
-  asks: (_terminal, pid) => [harness.command, String(pid)],
+  asks: ({ title = "" }, pid) => [
+    harness.command,
+    String(pid),
+    ...(harness.readsTitle === true && title !== "" ? [title] : []),
+  ],
   answer: (stdout, system) => answerOf(stdout, { harness, system }),
 });
 
@@ -152,7 +160,7 @@ const isTranscriptOf = (sessionId: string, path: string, { harness, system }: As
 /**
  * The binding a helper's `bind` answer states.
  *
- * @param {string} stdout - The two lines the helper printed: the session id, then the transcript's path.
+ * @param {string} stdout - What the helper printed: the session id and below it the transcript's path, or why not.
  * @param {AskedOf} of - The harness asked about and the machine's system.
  * @returns {Answer} Bound when the answer is exactly those two lines and they agree, kept 20 s; can't tell, kept 5 s,
  *   when the helper says so; can't tell with the session id, asked again at the next ask, when the helper says that
@@ -160,17 +168,30 @@ const isTranscriptOf = (sessionId: string, path: string, { harness, system }: As
  */
 function answerOf(stdout: string, of: AskedOf): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
-  if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
-    const { cantTell: reason, tellsNoneBeforeAMessage } = of.harness;
-    const binding: Binding = tellsNoneBeforeAMessage
-      ? { kind: "cant-tell", reason, mayBeEmpty: true }
-      : cantTell(reason);
-    return { binding, keptForMs: CANT_TELL_KEPT_MS };
-  }
-  const [first] = lines;
+  const [first, ...rest] = lines;
+  if (first === CANT_TELL_ANSWER) return untoldOf(rest, of);
   if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true)
     return noTranscriptYetOf(first.slice(NO_TRANSCRIPT_YET_PREFIX.length));
   return boundOf(lines, of);
+}
+
+/**
+ * The can't tell a helper's answer states.
+ *
+ * @param {string[]} below - The lines below "can't tell": none, or the folder the harness's sessions are kept in and then
+ *   the id of each one the process has open, followed by ` empty` for one with no message yet. That one is likely the
+ *   conversation on screen, so the chat is an empty one, with the others to choose from.
+ * @param {AskedOf} of - The harness asked about and the machine's system.
+ * @returns {Answer} Can't tell, kept 5 s, with the folder and the ids where the helper gave them.
+ */
+function untoldOf([store, ...open]: string[], { harness, system }: AskedOf): Answer {
+  const binding: Binding = {
+    kind: "cant-tell",
+    reason: harness.cantTell,
+    ...(harness.tellsNoneBeforeAMessage || open.some((id) => id.endsWith(" empty")) ? { mayBeEmpty: true } : {}),
+    ...(store !== undefined && isAbsoluteOn(store, system) ? { store, among: open.join(" ") } : {}),
+  };
+  return { binding, keptForMs: CANT_TELL_KEPT_MS };
 }
 
 /**
@@ -281,7 +302,7 @@ export async function describeTerminal(hc: HcRun, terminal: string, turn: number
     kind: "described",
     foreground: foregroundOf(parsed["foreground"]),
     turn: typeof answered === "number" && Number.isInteger(answered) ? answered : turn,
-    ...(typeof title === "string" ? { title } : {}),
+    ...(typeof title === "string" ? { title: steadyTitle(title) } : {}),
   };
 }
 

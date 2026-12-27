@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@herdr-ade/agent-claude-code": "*",
+    "@herdr-ade/agent-codex": "*",
     "@herdr-ade/agent-kit": "*",
     "@herdr-ade/agent-opencode": "*",
     "@herdr-ade/agent-pi": "*",

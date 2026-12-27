@@ -21,6 +21,8 @@
 
 use crate::args::{self, is_uuid, number, plain_text};
 use crate::failure::Failure;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::processes;
 use serde::Deserialize;
 use serde_json::Value;
 use std::fs;
@@ -54,7 +56,7 @@ const LARGEST_JOB_ID: usize = 64;
 #[cfg(target_os = "linux")]
 const LARGEST_COMMAND_LINE: u64 = 1 << 16;
 pub(crate) const CANT_TELL: &str = "can't tell";
-const NO_TRANSCRIPT_YET: &str = "no transcript yet";
+pub(crate) const NO_TRANSCRIPT_YET: &str = "no transcript yet";
 
 /// Where the facts about a process are read from, and the user the helper runs as.
 #[derive(Debug)]
@@ -104,6 +106,43 @@ impl Proc {
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn runs_since(&self, _pid: u64, _start: u64) -> bool {
         true
+    }
+
+    /// The files process `pid` has open, when it belongs to the helper's own user.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn open_files(&self, pid: u64) -> Vec<PathBuf> {
+        let process = Process::open(self, pid).filter(|process| process.belongs_to(self.own_uid));
+        process.map(|process| processes::in_folder(&process.file("fd"))).unwrap_or_default()
+    }
+
+    /// The files process `pid` has open; the system tells them of the helper's own user's processes only.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn open_files(&self, pid: u64) -> Vec<PathBuf> {
+        processes::of(pid)
+    }
+
+    /// Where no system tells the open files of a process, none is known.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn open_files(&self, _pid: u64) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    /// The processes `pid` started that still run.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn started_by(&self, pid: u64) -> Vec<u64> {
+        Process::open(self, pid).map(|process| processes::started_in(&process.file("task"))).unwrap_or_default()
+    }
+
+    /// The processes `pid` started that still run.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn started_by(&self, pid: u64) -> Vec<u64> {
+        processes::started_by(pid)
+    }
+
+    /// Where no system tells what a process started, nothing is known.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn started_by(&self, _pid: u64) -> Vec<u64> {
+        Vec::new()
     }
 
     /// A folder laid out like `/proc`, for a user: how the tests stand in for another machine's processes.

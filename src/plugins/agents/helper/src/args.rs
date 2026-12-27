@@ -142,11 +142,33 @@ pub(crate) fn session_id_of(stem: &str) -> Option<&str> {
     is_uuid(id).then_some(id)
 }
 
+/// Whether three folder names are the year, month and day Codex keeps a day's session files below.
+pub(crate) fn is_day(year: &str, month: &str, day: &str) -> bool {
+    [(year, 4), (month, 2), (day, 2)].iter().all(|(name, length)| name.len() == *length && name.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// The session id in the name of a Codex session file: `rollout-<time>-<uuid>.jsonl`, where the time is written
+/// `2026-12-27T15-27-41`. A file that goes on from another one of the session has an id of its own after the session's,
+/// `<uuid>_<uuid>`.
+pub(crate) fn rollout_id_of(name: &str) -> Option<&str> {
+    let named = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let (time, ids) = named.split_at_checked("2026-12-27T15-27-41".len())?;
+    let (id, own) = ids.strip_prefix('-')?.split_at_checked("01a2b81d-5c86-76d0-8835-2b6d3c0e66c1".len())?;
+    let is_time = time.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-' || byte == b'T');
+    let is_plain = own.is_empty() || own.strip_prefix('_').is_some_and(is_uuid);
+    (is_time && is_plain && is_uuid(id)).then_some(id)
+}
+
+/// Whether the parts of a path are a day's folders and the name of a Codex session file.
+fn is_codex_layout(parts: &[&str]) -> bool {
+    matches!(parts, [year, month, day, file] if is_day(year, month, day) && rollout_id_of(file).is_some())
+}
+
 fn is_agent_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_AGENT_ID && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
-/// Checks that a path under the root, written with `separator` between its parts, is one of the three transcript
+/// Checks that a path under the root, written with `separator` between its parts, is one of the transcript
 /// layouts. The parts are told apart first, so that `..`, an extra part or a part holding the other system's
 /// separator never passes as a name.
 ///
@@ -156,7 +178,8 @@ fn is_agent_id(id: &str) -> bool {
 ///
 /// # Errors
 /// Exit 2 when the parts are not `<folder>/<uuid>.jsonl`, `<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
-/// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path.
+/// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path, or, as Codex names
+/// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
@@ -175,6 +198,7 @@ fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure
             let id = file.strip_prefix("agent-").and_then(|rest| rest.strip_suffix(".jsonl")).ok_or_else(refused)?;
             if is_agent_id(id) { Ok(()) } else { Err(Failure::refused(format!("agent id refused: {id}"))) }
         }
+        codex if is_codex_layout(codex) => Ok(()),
         _ => Err(refused()),
     }
 }
@@ -241,6 +265,11 @@ pub(crate) fn open_without_following(path: &Path) -> io::Result<File> {
 }
 
 impl Root {
+    /// Where the folder really is.
+    pub(crate) fn real(&self) -> &Path {
+        &self.real
+    }
+
     /// Opens the transcript after resolving it again: the resolved path must lie under the root in one of the
     /// transcript layouts and the opened file must be a regular file. Opening refuses a symlink (on Windows, a reparse
     /// point) as the last name and never waits on a named pipe.

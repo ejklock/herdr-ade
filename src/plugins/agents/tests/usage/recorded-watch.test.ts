@@ -132,6 +132,7 @@ class Rig {
   bindings: Binding[] = [bound];
   /** The followers the next follows get, each used once; the last one is used again. */
   followers: FakeFollower[] = [new FakeFollower([window("c")], [window("b"), window("a")])];
+  tally: () => CountingTally & UsageTally = () => new CountingTally();
   watch: RecordedUsageWatch | undefined;
 
   get follower(): FakeFollower | undefined {
@@ -157,7 +158,7 @@ class Rig {
         return follower;
       },
       newTally: () => {
-        const tally = new CountingTally();
+        const tally = this.tally();
         this.tallies.push(tally);
         return tally;
       },
@@ -202,6 +203,45 @@ describe("the usage watch of an agent that records its usage in its transcript",
     rig.watch?.close();
   });
 
+  it("publishes the context and the limits a harness records, and drops a window once its reset passed", async () => {
+    const rig = new Rig();
+    const resetsAt = new Date(START + 45_000).toISOString();
+    const five = { id: "primary", label: "5h", usedPercent: 40, resetsAt, minutes: 300 };
+    const open = { id: "secondary", label: "7d", usedPercent: 10, resetsAt: null, minutes: 10_080 };
+    rig.tally = () =>
+      Object.assign(new CountingTally(), {
+        usage: () => ({
+          model: "m",
+          tokens: null,
+          costUsd: null,
+          context: { used: 10, size: 100 },
+          windows: [five, open],
+        }),
+      });
+    rig.start();
+    await rig.clock.advance(0);
+    assert.deepEqual([rig.last?.context, rig.last?.windows], [{ used: 10, size: 100 }, [five, open]]);
+    await rig.clock.advance(60_000);
+    assert.deepEqual(rig.last?.windows, [open]);
+    rig.watch?.close();
+  });
+
+  it("reads no page before the one that told all there is to tell", async () => {
+    const rig = new Rig();
+    rig.tally = () => {
+      const tally = new CountingTally();
+      return Object.assign(tally, { isWhole: () => tally.texts.includes("b") });
+    };
+    rig.start();
+    await rig.clock.advance(0);
+    assert.deepEqual(rig.tallies[0]?.texts, ["c", "b"]);
+    assert.equal(rig.follower?.earliers, 1);
+    rig.follower?.say(more("d"));
+    await rig.clock.advance(0);
+    assert.deepEqual(rig.tallies[0]?.texts, ["c", "b", "d"]);
+    rig.watch?.close();
+  });
+
   it("binds through the terminal's description on its machine, and follows the bound file there", async () => {
     const rig = new Rig();
     rig.start("box");
@@ -216,6 +256,16 @@ describe("the usage watch of an agent that records its usage in its transcript",
     assert.deepEqual(rig.follows, [
       { target: { terminal: "box/t4", machine: "box", local: false }, transcript: TRANSCRIPT },
     ]);
+    rig.watch?.close();
+  });
+
+  it("binds with the title the terminal has, which tells some agents' sessions", async () => {
+    const rig = new Rig();
+    const stdout = JSON.stringify({ foreground: FOREGROUND, status: null, turn: 0, title: "⠙ Fix it | work" });
+    rig.hc = () => Promise.resolve({ code: 0, stdout, stderr: "" });
+    rig.start("box");
+    await rig.clock.advance(0);
+    assert.equal(rig.binds[0]?.title, "Fix it | work");
     rig.watch?.close();
   });
 
@@ -278,6 +328,25 @@ describe("the usage watch of an agent that records its usage in its transcript",
       { model: null, tokens: null, costUsd: null },
     );
     rig.watch?.close();
+  });
+
+  it("lets go of a session the terminal is known to have left, and keeps one while nothing is known", async () => {
+    const said = (more: object): Binding => ({ kind: "cant-tell", reason: "none", ...more });
+    for (const [answer, leaves] of [
+      [said({ sessionId: OTHER_SESSION }), true],
+      [said({ store: "/home/me/.codex/sessions" }), true],
+      [said({ sessionId: SESSION }), false],
+      [said({}), false],
+    ] as const) {
+      const rig = new Rig();
+      rig.bindings = [bound, answer];
+      rig.start();
+      await rig.clock.advance(0);
+      assert.notEqual(rig.last?.tokens, null);
+      await rig.clock.advance(30_000);
+      assert.deepEqual([rig.last?.tokens === null, rig.follower?.closed], [leaves, leaves], JSON.stringify(answer));
+      rig.watch?.close();
+    }
   });
 
   it("keeps the same session's follower when the terminal is asked about again", async () => {

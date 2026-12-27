@@ -24,72 +24,21 @@ set -uo pipefail
 # shellcheck source=report.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
 . /agents/report.sh
 V=0.1.21
-H=herdr-app-$V
-export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/xdg HERDR_APP_HOME=/tmp/herdr-home
-export HC_SOCKET=$XDG_RUNTIME_DIR/herdr-core/default.sock
-OUT=/out/opencode-chat
-SHOTS=$OUT/shots
 DATABASE=$HOME/.local/share/opencode/opencode.db
-# shellcheck disable=SC2034 # read by probe-lib.sh
-PROBE_LOG=/tmp/pane-probe.log
-# shellcheck source=probe-lib.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
-. /agents/probe-lib.sh
-rm -rf "$OUT"; mkdir -p "$SHOTS" "$XDG_RUNTIME_DIR" "$HERDR_APP_HOME"
-chmod 700 "$XDG_RUNTIME_DIR"
-exec > >(tee "$OUT/opencode-chat-proof.log") 2>&1
-finish() {
-  cp /tmp/app.log "$OUT/app.log" 2> /dev/null
-  cp /tmp/server-opencode2.log "$OUT/server.log" 2> /dev/null
-  cp "$PROBE_LOG" "$OUT/pane-probe.log" 2> /dev/null
-  cp /tmp/install-agents.log "$OUT/install-agents.log" 2> /dev/null
-  return 0
+# shellcheck disable=SC2034 # read by chat-lib.sh
+MODE=opencode-chat SERVER=opencode2
+prepare_agent() {
+  git init -q /work
+  mkdir -p /tmp/bin
+  ln -s /opt/opencode2/bin/opencode /tmp/bin/opencode
 }
-trap finish EXIT
-
-wait_for() {
-  local what=$1 seconds=$2
-  shift 2
-  for _ in $(seq "$seconds"); do
-    "$@" > /dev/null 2>&1 && return 0
-    sleep 1
-  done
-  echo "timed out after ${seconds}s waiting for $what" >&2
-  return 1
-}
-app_do() { "$H" "do" "$@"; }
-status_is() {
-  $H status | node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(eval(process.argv[1]) ? 0 : 1)' "$1"
-}
-harness_fails() { echo "harness: $1" >&2; exit 1; }
-check_fails() { echo "FAIL: $1" >&2; exit 1; }
-field() {
-  node -e 'const m = new RegExp("\"" + process.argv[1] + "\"\\s*:\\s*\"([^\"]*)\"").exec(require("fs").readFileSync(0, "utf8")); if (m) console.log(m[1])' "$1"
-}
-screen_has() { hc read "$1" 2> /dev/null | grep -qF -- "$2"; }
-row_box() { timeout $(($2 + 20)) python3 /agents/atspi.py find "$1" "$2" 2> /dev/null; }
-row_shown() { row_box "$1" 1 > /dev/null; }
-card_idle() { row_shown Send; }
-card_gone() { ! card_idle; }
-shot() {
-  sleep 1.2
-  $H shot "$SHOTS/$1" > /dev/null || harness_fails "no shot $1"
-  echo "shot: $1"
-}
+# shellcheck source=chat-lib.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
+. /agents/chat-lib.sh
 
 # rows <sql>: the rows of a query over OpenCode's database, opened read-only, their values separated by spaces.
 rows() {
   python3 -I -c 'import sqlite3, sys
 for row in sqlite3.connect("file:%s?mode=ro" % sys.argv[1], uri=True).execute(sys.argv[2]): print(*row)' "$DATABASE" "$1" 2> /dev/null
-}
-# press <name> <x> <y>: presses the one button whose name for a screen reader is this. The accessibility tree goes empty at
-# times, after a press above all; the button is then clicked at x, y, where the shots place it, and the log says so.
-press() {
-  timeout 30 python3 /agents/atspi.py press "$1" 15 > /dev/null 2>&1 && return 0
-  echo "the accessibility tree held no '$1', so the button was clicked"
-  eval "$(xdotool getwindowgeometry --shell "$WINDOW")"
-  xdotool mousemove $((X + $2)) $((Y + $3))
-  sleep 0.3
-  xdotool click 1
 }
 # choice_named <session>: the name of the session's row in the list: its title, when it last changed and what was last asked.
 choice_named() {
@@ -104,94 +53,15 @@ named_sessions() {
     && [ "$(rows "select type from session_message where session_id = '$(newest_session)' order by seq desc limit 1")" = idle ] \
     && title_is "OC | $2"
 }
-title_is() { probe_holds "d.terminals.some(t => t.address === \"$TERM_ID\" && t.title === \"$1\")"; }
 # followed: the sessions the reader helper follows now, one a line.
 followed() { pgrep -af 'reader-helper opencode-rows' | grep -oE 'ses_[0-9A-Za-z]+' | sort -u; }
-follows_only() { [ "$(followed)" = "$1" ]; }
-# say <text>: types a message in the chat's card and sends it.
-say() {
-  xdotool windowfocus "$WINDOW"
-  xdotool type --delay 40 -- "$1"
-  xdotool key Return
-}
-
-# Each section below is a check of the run's report, run in order; a section that waits on another is skipped when it fails.
-export REPORT_SHOT_DIR=$SHOTS
-report_shot() { "$H" shot "$1"; }
-report_start opencode-chat
-
-start_app() {
-  serve opencode2 || harness_fails "the fake model server did not start"
-  configure opencode2
-  git init -q /work
-  mkdir -p /tmp/bin
-  ln -s /opt/opencode2/bin/opencode /tmp/bin/opencode
-  Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
-  wait_for "the X display" 30 xdotool getdisplaygeometry || harness_fails "no X display"
-  install_pane_probe "$HERDR_APP_HOME"
-  printf '{ "frame.welcomed": "skipped" }\n' > "$HERDR_APP_HOME/shared.json"
-  timeout 30 python3 /agents/atspi.py enable
-  setsid nohup "$H" > /tmp/app.log 2>&1 &
-  wait_for "the app window" 60 "$H" status || harness_fails "the app did not start"
-  wait_for "a window with no dialog" 30 status_is 's.overlays.length === 0' || harness_fails "a dialog covers the window"
-  WINDOW=$(xdotool search --onlyvisible --name Herdr | head -1)
-  xdotool windowsize "$WINDOW" 1440 900
-}
-setup "the fake model server, the X display and the app start" start_app
-
-install_chat() {
-
-# The agents plugin is built from a copy of this checkout, which the container sees read-only.
-COPY=/tmp/repo-copy
-NODE_MODULES=/repo/node_modules
-[ -d "$NODE_MODULES" ] || harness_fails "no node_modules at /repo for the plugin's build"
-rm -rf "$COPY"; mkdir -p "$COPY"
-tar -C /repo --exclude=./.git --exclude=./node_modules --exclude=./src/plugins/agents/helper/target \
-  --exclude=./build/agents/helper-target -cf - . | tar -C "$COPY" -xf -
-ln -s "$NODE_MODULES" "$COPY/node_modules"
-sh "$COPY/bin/install" --without editor "$HERDR_APP_HOME" > /tmp/install-agents.log 2>&1 || { tail -20 /tmp/install-agents.log >&2; harness_fails "the agents plugin did not build or install"; }
-app_do layout.switch '{"name":"Workspaces"}' > /dev/null
-wait_for "the Workspaces layout with the chat" 30 status_is 's.layout === "Workspaces" && s.errors.length === 0' || { $H status >&2; harness_fails "the layout did not load"; }
-  return 0
-}
-setup "the agents plugin builds and installs, and the Workspaces layout loads with the chat" install_chat
-check_installed_mods "$HERDR_APP_HOME" "the agents plugin builds and installs, and the Workspaces layout loads with the chat"
-
 start_opencode() {
-  local answer
-  space() { answer=$(app_do space.new '{"name":"opencode","folder":"/work","argv":["/tmp/bin/opencode"]}' 2>&1) && echo "$answer" | grep -q '"terminal"'; }
-  wait_for "a space with OpenCode" 30 space || harness_fails "space.new answered: $answer"
-  TAB=$(echo "$answer" | field tab)
-  TERM_ID=$(echo "$answer" | field terminal)
-  [ -n "$TAB" ] && [ -n "$TERM_ID" ] || harness_fails "space.new answered no tab and terminal: $answer"
-  wait_for "OpenCode to take input in $TERM_ID" 60 screen_has "$TERM_ID" "Fake model" || { hc read "$TERM_ID" >&2; harness_fails "OpenCode did not take input"; }
-  app_do tab.new '{"mod":"pane-probe"}' > /dev/null
-  wait_for "the probe's first record" 30 grep -q '"what":"state"' "$PROBE_LOG" || harness_fails "the probe logged nothing"
-  app_do tab.select "{\"id\":\"$TAB\"}" > /dev/null
+  start_agent OpenCode opencode '["/tmp/bin/opencode"]' "Fake model"
   wait_for "the title of the start screen" 30 title_is OpenCode || harness_fails "the title is $(probe_now "JSON.stringify(d.terminals.map(t => t.title))")"
 }
 setup "OpenCode takes input in a terminal" start_opencode
-
-check_button() {
-  local pane
-  pane=$(pane_of "$TERM_ID")
-  [ -n "$pane" ] || harness_fails "no pane shows $TERM_ID"
-  wait_for "the chat button of pane $pane" 30 probe_holds "JSON.stringify(d.paneButtons).includes('\"$pane\"') && JSON.stringify(d.paneButtons).includes('chat')" || { shot 00-no-button.png; check_fails "no chat button on OpenCode's pane: $(probe_now "JSON.stringify([d.paneButtons, d.terminals.map(t => t.program)])")"; }
-  shot 01-terminal.png
-  fact "the header of OpenCode's pane $pane offers the chat button"
-}
-unit "the pane header offers the chat on an OpenCode terminal" check_button
-
-open_chat() {
-  app_do chat.toggle > /dev/null
-  wait_for "the chat in place of $TERM_ID" 30 chat_in_place_of "$TERM_ID" "$TAB" || { shot 02-no-chat.png; check_fails "the pane did not turn into the chat"; }
-  wait_for "the chat's Send button" 60 card_idle || { shot 02-no-card.png; check_fails "the chat shows no input card for OpenCode"; }
-  sleep 2
-  shot 02-start-screen.png
-  [ -z "$(followed)" ] || check_fails "the chat follows a session on the start screen: $(followed)"
-  fact "the chat opens on OpenCode's start screen, with its card, and follows nothing"
-}
-unit "the chat opens on an OpenCode that has no conversation yet" --needs "the pane header offers the chat on an OpenCode terminal" open_chat
+unit "the pane header offers the chat on an OpenCode terminal" check_button OpenCode
+unit "the chat opens on an OpenCode that has no conversation yet" --needs "the pane header offers the chat on an OpenCode terminal" open_chat OpenCode
 
 first_message() {
   local session
@@ -252,40 +122,11 @@ choose_session() {
   local third second
   third=$(newest_session)
   second=$(rows "select id from session_v2 order by time_created desc limit 1 offset 1")
-  press "$(choice_named "$third" "$PROMPT $AGAIN")" 700 435 || check_fails "the row of $third could not be pressed"
-  wait_for "the chat to follow $third" 15 follows_only "$third" || { shot 07-not-followed.png; check_fails "the chat follows '$(followed)', not the $third chosen"; }
-  wait_for "the card of the conversation chosen" 30 card_idle || check_fails "the conversation chosen shows no card"
-  shot 07-chosen.png
-  fact "the session pressed in the list is the one followed, $third"
-  app_do chat.toggle > /dev/null
-  wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || check_fails "the pane did not go back to OpenCode's terminal"
-  app_do chat.toggle > /dev/null
-  wait_for "the chat in place of $TERM_ID" 30 chat_in_place_of "$TERM_ID" "$TAB" || check_fails "the pane did not turn into the chat again"
-  wait_for "the button to choose another" 30 row_shown "Choose another" || { shot 08-forgotten.png; check_fails "the chat opened again does not show the conversation chosen before"; }
-  wait_for "the chat to follow $third again" 20 follows_only "$third" || check_fails "the chat opened again follows '$(followed)', not $third"
-  fact "the choice stays when the pane goes to the terminal and back"
-  press "Choose another" 1358 143 || check_fails "Choose another could not be pressed"
-  wait_for "the list over the conversation" 60 row_shown Back || { shot 08-no-list.png; check_fails "Choose another opened no list"; }
-  shot 08-choose-another.png
-  press Back 804 617 || check_fails "Back could not be pressed"
-  wait_for "the conversation behind the list" 60 card_idle || check_fails "Back did not show the conversation again"
-  press "Choose another" 1358 143 || check_fails "Choose another could not be pressed again"
-  wait_for "the row of $second" 60 row_shown "$(choice_named "$second" "$PROMPT")" || check_fails "the list has no row for $second"
-  press "$(choice_named "$second" "$PROMPT")" 700 497 || check_fails "the row of $second could not be pressed"
-  wait_for "the chat to follow $second" 20 follows_only "$second" || check_fails "the chat follows '$(followed)', not the $second chosen instead"
-  shot 09-another-chosen.png
-  fact "another session can be chosen in its place, and Back leaves the one followed"
+  choose_conversations OpenCode "$(choice_named "$third" "$PROMPT $AGAIN")" "$third" "$(choice_named "$second" "$PROMPT")" "$second"
 }
 unit "a person chooses the conversation OpenCode does not tell" --needs "two sessions of one title are not told apart" choose_session
 
-back_to_terminal() {
-  app_do chat.toggle > /dev/null
-  wait_for "the terminal back in its pane" 30 terminal_back_in "$TERM_ID" "$TAB" || { shot 10-not-back.png; check_fails "the pane did not go back to OpenCode's terminal"; }
-  screen_has "$TERM_ID" "Done: fake-tool-ok" || check_fails "OpenCode's screen does not show its last answer"
-  shot 10-terminal-again.png
-  fact "the toggle gives the pane back to OpenCode's terminal"
-}
-unit "the toggle gives the pane back to OpenCode's terminal" --needs "the chat opens on an OpenCode that has no conversation yet" back_to_terminal
+unit "the toggle gives the pane back to OpenCode's terminal" --needs "the chat opens on an OpenCode that has no conversation yet" back_to_terminal OpenCode
 
 echo "opencode-chat proof: done"
 report_end

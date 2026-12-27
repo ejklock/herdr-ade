@@ -1,13 +1,15 @@
 // The watch of one terminal whose agent records the usage of each call in its transcript, as Pi does: it finds the
 // terminal's session, reads the whole transcript once (its newest window, then every earlier page down to the
-// beginning), then what the agent writes next, hands every line to the harness's tally and publishes the usage snapshot
+// beginning, or to where the harness says they can tell nothing more), then what the agent writes next, hands every line to the harness's tally and publishes the usage snapshot
 // of what the tally holds. It asks for the terminal's session again every 30 s, so another session moves it to the new
 // transcript. It names no agent: the harness's adapter gives the tally and the agent's name. It is plain code over what
 // it is given (Herdr's `hc`, the binder, the follower, the tally and the clock), so every wait is the clock's.
 import {
   SNAPSHOT_VERSION,
+  type ContextUse,
   type FollowLine,
   type HelperTarget,
+  type LimitWindow,
   type TokenTally,
   type UsageSnapshot,
 } from "@herdr-ade/agent-port";
@@ -16,8 +18,15 @@ import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower }
 import type { UsageWatch } from "#reader/read.ts";
 import type { WatchedTerminal } from "./claude-watch.ts";
 
-/** What a harness's transcript says of its usage so far; each part is null until a line tells it. */
-export type RecordedUsage = { model: string | null; tokens: TokenTally | null; costUsd: number | null };
+/** What a harness's transcript says of its usage so far; each part is null until a line tells it, and the last two are absent for a harness that records none. */
+export type RecordedUsage = {
+  model: string | null;
+  tokens: TokenTally | null;
+  costUsd: number | null;
+  context?: ContextUse | null;
+  /** The account's limits when the line was written; the watch leaves out a window that was reset since. */
+  windows?: readonly LimitWindow[];
+};
 
 /** The sums a harness keeps of the usage its transcript's lines record; the lines come once each, in any order. */
 export type UsageTally = {
@@ -25,6 +34,11 @@ export type UsageTally = {
   /** Forgets every line, as for a file that was replaced. */
   clear(): void;
   usage(): RecordedUsage;
+  /**
+   * Whether no line before those given can change the usage, so the earlier pages are not read; absent for a harness
+   * whose usage is a sum over the whole file.
+   */
+  isWhole?(): boolean;
 };
 
 /** What a watch reaches outside the process through, and what the harness gives it. */
@@ -42,6 +56,8 @@ export type RecordedWatchDeps = {
   clock: Clock;
 };
 
+/** What is shown of a terminal whose conversation has no message yet. */
+const NO_USAGE: RecordedUsage = { model: null, tokens: null, costUsd: null };
 /** How long the watch waits before it asks again which session the terminal is in, whether or not it found one. */
 const ASK_AGAIN_MS = 30_000;
 
@@ -123,21 +139,40 @@ export class RecordedUsageWatch implements UsageWatch {
     while (!this.closed) {
       const binding = await this.findBinding(target);
       if (this.closed) return;
-      if (binding !== undefined) this.follow(target, binding);
+      if (binding?.kind === "bound") this.follow(target, binding);
+      else if (binding !== undefined && this.hasLeft(binding)) this.letGo();
+      // A window's reset passes with no line written.
+      this.emit();
       await this.deps.clock.sleep(ASK_AGAIN_MS);
     }
   }
 
-  /** The binding of the session the terminal is in; undefined when it cannot be described or told, or the watch closed meanwhile. */
-  private async findBinding(target: HelperTarget): Promise<Extract<Binding, { kind: "bound" }> | undefined> {
+  /** What is told of the session the terminal is in; undefined when it cannot be described, or the watch closed meanwhile. */
+  private async findBinding(target: HelperTarget): Promise<Binding | undefined> {
     const described = await describeTerminal(this.deps.hc, target.terminal, 0);
     if (this.closed || described.kind !== "described") return undefined;
     const binding = await this.deps.bind({
       ...target,
       foreground: described.foreground,
       turn: described.turn,
+      ...(described.title === undefined ? {} : { title: described.title }),
     });
-    return !this.closed && binding.kind === "bound" ? binding : undefined;
+    return this.closed ? undefined : binding;
+  }
+
+  /**
+   * Whether an answer that names no transcript still says the terminal is no longer in the session followed: it names
+   * another session, or the helper looked and found none that is it. A failure to ask says neither.
+   */
+  private hasLeft({ sessionId, store }: Extract<Binding, { kind: "cant-tell" }>): boolean {
+    return sessionId === undefined ? store !== undefined : sessionId !== this.session?.id;
+  }
+
+  /** Ends the following and shows no usage, as for a conversation with no message yet. */
+  private letGo(): void {
+    this.follower?.close();
+    this.follower = undefined;
+    this.session = undefined;
   }
 
   /** Follows the bound session: a new one starts afresh with a new tally, the one followed already is given another follower only when its follower refused. */
@@ -246,17 +281,20 @@ export class RecordedUsageWatch implements UsageWatch {
     if (call === "open" || reset) {
       tally.clear();
       this.paging = true;
-      this.upcoming = "page";
-    } else if (call === "next") this.upcoming = this.liveOrPage();
+    }
     tally.add(lines);
+    if (tally.isWhole?.() === true) this.paging = false;
+    this.upcoming = this.liveOrPage();
     this.emit();
   }
 
   /** Publishes the snapshot of the session's usage when it differs from the last one published; nothing while nothing was ever known. */
   private emit(): void {
-    if (this.closed || this.session === undefined) return;
-    const { model, tokens, costUsd } = this.session.tally.usage();
-    const key = JSON.stringify({ model, tokens, costUsd });
+    if (this.closed) return;
+    const now = this.deps.clock.now();
+    const { model, tokens, costUsd, context = null, windows: recorded = [] } = this.session?.tally.usage() ?? NO_USAGE;
+    const windows = recorded.filter(({ resetsAt }) => resetsAt === null || Date.parse(resetsAt) > now);
+    const key = JSON.stringify({ model, tokens, costUsd, context, windows });
     if (key === this.lastPublished) return;
     if (this.lastPublished === undefined && model === null && tokens === null && costUsd === null) return;
     this.lastPublished = key;
@@ -264,13 +302,13 @@ export class RecordedUsageWatch implements UsageWatch {
       version: SNAPSHOT_VERSION,
       agent: this.deps.agent,
       terminal: this.terminal.terminal,
-      at: new Date(this.deps.clock.now()).toISOString(),
+      at: new Date(now).toISOString(),
       model,
-      context: null,
+      context,
       tokens,
       costUsd,
       limitsNote: null,
-      windows: [],
+      windows,
     });
   }
 }
