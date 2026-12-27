@@ -5,6 +5,7 @@
 //! - `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...`: the whole new lines, filtered (see `follow`);
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
+//! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
 //! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`);
 //! - `subagents ROOT PATH`: the sub-agents a session started, from their meta files (see `subagents`).
 //!
@@ -20,6 +21,7 @@ pub mod elide;
 pub mod failure;
 pub mod follow;
 pub mod image;
+pub mod pi_session;
 pub mod subagents;
 pub mod usage;
 
@@ -92,6 +94,21 @@ fn usage_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     usage::run(&root, &path, offset, keys, out)
 }
 
+fn bind_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    match rest {
+        [pid] => bind::run(pid, None, out),
+        [pid, root] => bind::run(pid, Some(root), out),
+        _ => Err(Failure::refused("usage: bind PID [ROOT]")),
+    }
+}
+
+fn pi_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [pid] = rest else {
+        return Err(Failure::refused("usage: pi-session PID"));
+    };
+    pi_session::run(pid, out)
+}
+
 fn image_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [root, path, start, end] = rest else {
         return Err(Failure::refused("usage: image ROOT PATH START END"));
@@ -116,16 +133,13 @@ fn subagents_command(rest: &[String], out: &mut impl Write) -> Result<(), Failur
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((command, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|image|subagents ..."));
     };
     match command.as_str() {
         "follow" => follow_command(rest, out),
         "usage" => usage_command(rest, out),
-        "bind" => match rest {
-            [pid] => bind::run(pid, None, out),
-            [pid, root] => bind::run(pid, Some(root), out),
-            _ => Err(Failure::refused("usage: bind PID [ROOT]")),
-        },
+        "bind" => bind_command(rest, out),
+        "pi-session" => pi_session_command(rest, out),
         "image" => image_command(rest, out),
         "subagents" => subagents_command(rest, out),
         other => Err(Failure::refused(format!("unknown command: {other}"))),

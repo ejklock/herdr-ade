@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
+import { CLAUDE_CODE_BIND, PI_BIND, TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -61,7 +61,7 @@ const cantTellBecause = (binding: Binding): string => {
 describe("binding a terminal to its Claude Code session", () => {
   it("asks the helper for the foreground pid and answers the session and its transcript", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
-    const binding = await new TerminalBinder(runners).bindTerminal(claude(4242));
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude(4242));
     assert.deepEqual(binding, bound());
     assert.deepEqual(asked, [{ target: { terminal: "t7", machine: null, local: true }, args: ["bind", "4242"] }]);
   });
@@ -69,7 +69,7 @@ describe("binding a terminal to its Claude Code session", () => {
   it("asks on the terminal's own machine when the terminal is not on this computer", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
     const remote: BindableTerminal = { ...claude(), terminal: "build/t3", machine: "build", local: false };
-    assert.deepEqual(await new TerminalBinder(runners).bindTerminal(remote), bound());
+    assert.deepEqual(await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(remote), bound());
     assert.deepEqual(
       asked.map((entry) => entry.target),
       [{ terminal: "build/t3", machine: "build", local: false }],
@@ -78,7 +78,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("does not ask again for the same pid and turn", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     const first = await binder.bindTerminal(claude(4242, 3));
     const second = await binder.bindTerminal(claude(4242, 3));
     assert.deepEqual([first, second, asked.length], [bound(), bound(), 1]);
@@ -87,7 +87,7 @@ describe("binding a terminal to its Claude Code session", () => {
   it("shares one ask between calls made while it is still running", async () => {
     let release: (run: HelperRun) => void = () => {};
     const { runners, asked } = fakeRunners(() => new Promise<HelperRun>((resolve) => (release = resolve)));
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     const first = binder.bindTerminal(claude(4242, 3));
     const second = binder.bindTerminal(claude(4242, 3));
     release(bindAnswer());
@@ -97,7 +97,7 @@ describe("binding a terminal to its Claude Code session", () => {
   it("asks again, and answers the new session, when the turn is one higher: the conversation was cleared", async () => {
     let id = SESSION;
     const { runners, asked } = fakeRunners(() => bindAnswer(id));
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     const before = await binder.bindTerminal(claude(4242, 3));
     id = NEXT_SESSION;
     const after = await binder.bindTerminal(claude(4242, 4));
@@ -108,7 +108,7 @@ describe("binding a terminal to its Claude Code session", () => {
     let id = SESSION;
     let clock = 1_000;
     const { runners, asked } = fakeRunners(() => bindAnswer(id));
-    const binder = new TerminalBinder(runners, () => clock);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
     const first = await binder.bindTerminal(claude(4242, 3));
     id = NEXT_SESSION;
     clock += 20_000 - 1;
@@ -130,7 +130,7 @@ describe("binding a terminal to its Claude Code session", () => {
       clock += 50;
       return bindAnswer(id);
     });
-    const binder = new TerminalBinder(runners, () => clock);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
     clock = 50;
     const first = await binder.bindTerminal(claude(4242, 3));
     id = NEXT_SESSION;
@@ -141,7 +141,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("asks again when the foreground pid changed", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     await binder.bindTerminal(claude(4242, 3));
     await binder.bindTerminal(claude(4300, 3));
     assert.deepEqual(
@@ -155,7 +155,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("keeps each terminal's answer apart", async () => {
     const { runners, asked } = fakeRunners((args) => bindAnswer(args[1] === "4242" ? SESSION : NEXT_SESSION));
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     const other: BindableTerminal = { ...claude(4300, 3), terminal: "t8" };
     const results = [
       await binder.bindTerminal(claude(4242, 3)),
@@ -169,7 +169,7 @@ describe("binding a terminal to its Claude Code session", () => {
     it("answers from memory for 5 seconds on the same pid and turn", async () => {
       let clock = 1_000;
       const { runners, asked } = fakeRunners(ran("can't tell\n"));
-      const binder = new TerminalBinder(runners, () => clock);
+      const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
       const first = await binder.bindTerminal(claude(4242, 1));
       clock += 5_000 - 1;
       const justBefore = await binder.bindTerminal(claude(4242, 1));
@@ -180,7 +180,7 @@ describe("binding a terminal to its Claude Code session", () => {
       let answer = ran("can't tell\n");
       let clock = 1_000;
       const { runners, asked } = fakeRunners(() => answer);
-      const binder = new TerminalBinder(runners, () => clock);
+      const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
       const first = await binder.bindTerminal(claude(4242, 1));
       answer = bindAnswer();
       clock += 5_000;
@@ -191,7 +191,7 @@ describe("binding a terminal to its Claude Code session", () => {
     it("asks again at once when the turn is higher, before the 5 seconds have passed", async () => {
       let answer = ran("can't tell\n");
       const { runners, asked } = fakeRunners(() => answer);
-      const binder = new TerminalBinder(runners, () => 1_000);
+      const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => 1_000);
       const early = await binder.bindTerminal(claude(4242, 1));
       answer = bindAnswer();
       const nextTurn = await binder.bindTerminal(claude(4242, 2));
@@ -207,7 +207,7 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, foreground] of notClaudeCode) {
     it(`does not ask the helper when the foreground is ${title}`, async () => {
       const { runners, asked } = fakeRunners(bindAnswer());
-      const binding = await new TerminalBinder(runners).bindTerminal({ ...claude(), foreground });
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal({ ...claude(), foreground });
       assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0]);
       assert.match(cantTellBecause(binding), /not Claude Code/);
     });
@@ -222,7 +222,7 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, foreground] of malformedForegrounds) {
     it(`answers can't tell, without asking and without rejecting, when the foreground is ${title}`, async () => {
       const { runners, asked } = fakeRunners(bindAnswer());
-      const pending = new TerminalBinder(runners).bindTerminal({
+      const pending = new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal({
         ...claude(),
         foreground,
       } as unknown as BindableTerminal);
@@ -249,7 +249,7 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, pid] of invalidPids) {
     it(`never sends a pid that is ${title}`, async () => {
       const { runners, asked } = fakeRunners(bindAnswer());
-      const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude(pid));
       assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0]);
       assert.match(cantTellBecause(binding), /pid/);
     });
@@ -257,7 +257,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("sends the largest pid below the limit", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
-    await new TerminalBinder(runners).bindTerminal(claude(4_194_303));
+    await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude(4_194_303));
     assert.deepEqual(
       asked.map((entry) => entry.args),
       [["bind", "4194303"]],
@@ -267,7 +267,7 @@ describe("binding a terminal to its Claude Code session", () => {
   it("sends a pid past Linux's largest to a Windows machine, up to the largest 32-bit number, where a process id is that wide", async () => {
     for (const pid of [4_194_304, 4_194_305, 100_000_000, 4_294_967_295]) {
       const { runners, asked } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), "windows");
-      const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude(pid));
       assert.deepEqual(
         [binding.kind, asked.map((entry) => entry.args)],
         ["bound", [["bind", String(pid)]]],
@@ -287,7 +287,7 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, pid] of windowsInvalidPids) {
     it(`never sends a pid that is ${title} to a Windows machine`, async () => {
       const { runners, asked } = fakeRunners(bindAnswer(), "windows");
-      const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude(pid));
       assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0]);
       assert.match(cantTellBecause(binding), /pid/);
     });
@@ -300,7 +300,7 @@ describe("binding a terminal to its Claude Code session", () => {
     it(`never sends a pid past Linux's largest to ${title}`, async () => {
       for (const pid of [4_194_304, 4_194_305, 4_294_967_295]) {
         const { runners, asked } = fakeRunners(bindAnswer(), system);
-        const binding = await new TerminalBinder(runners).bindTerminal(claude(pid));
+        const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude(pid));
         assert.deepEqual([binding.kind, asked.length], ["cant-tell", 0], String(pid));
         assert.match(cantTellBecause(binding), /pid/);
       }
@@ -309,7 +309,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("can't tell, naming the machine's lack of a binary, when the runner says it is unsupported", async () => {
     const { runners } = fakeRunners({ kind: "unsupported", message: "can't read conversations on this machine" });
-    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
     assert.equal(cantTellBecause(binding), "can't read conversations on this machine");
   });
 
@@ -318,25 +318,25 @@ describe("binding a terminal to its Claude Code session", () => {
       kind: "failed",
       message: "the reader helper is not installed; run the installer",
     });
-    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
     assert.equal(cantTellBecause(binding), "the reader helper is not installed; run the installer");
   });
 
   it("can't tell, naming the exit code and the helper's complaint, when the helper exits non-zero", async () => {
     const { runners } = fakeRunners(ran("", 2, "pid refused: 0\n"));
-    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
     assert.equal(cantTellBecause(binding), "the reader helper exited with code 2: pid refused: 0");
   });
 
   it("can't tell, saying so, when the helper answers can't tell", async () => {
     const { runners } = fakeRunners(ran("can't tell\n"));
-    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
     assert.equal(cantTellBecause(binding), "the helper could not tell which session the terminal is in");
   });
 
   it("can't tell, saying the conversation has no transcript yet and naming its session, when the helper says so", async () => {
     const { runners } = fakeRunners(ran(`no transcript yet ${SESSION}\n`));
-    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
     assert.deepEqual(binding, {
       kind: "cant-tell",
       reason: "the conversation has no transcript yet",
@@ -347,7 +347,7 @@ describe("binding a terminal to its Claude Code session", () => {
   it("asks the helper again on the next ask for the same pid and turn after it said there is no transcript yet", async () => {
     let answer = ran(`no transcript yet ${SESSION}\n`);
     const { runners, asked } = fakeRunners(() => answer);
-    const binder = new TerminalBinder(runners, () => 1_000);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => 1_000);
     const early = await binder.bindTerminal(claude(4242, 3));
     answer = bindAnswer();
     const later = await binder.bindTerminal(claude(4242, 3));
@@ -368,7 +368,7 @@ describe("binding a terminal to its Claude Code session", () => {
       let clock = 0;
       let answer = ran(stdout);
       const { runners, asked } = fakeRunners(() => answer);
-      const binder = new TerminalBinder(runners, () => clock);
+      const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
       const binding = await binder.bindTerminal(claude(4242, 3));
       assert.equal(binding.kind, "cant-tell");
       assert.equal("sessionId" in binding, false);
@@ -400,7 +400,7 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, stdout] of malformed) {
     it(`can't tell when the helper's answer has ${title}`, async () => {
       const { runners } = fakeRunners(ran(stdout));
-      const binding = await new TerminalBinder(runners).bindTerminal(claude());
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
       assert.equal(binding.kind, "cant-tell");
       assert.match(cantTellBecause(binding), /answer/);
     });
@@ -408,7 +408,7 @@ describe("binding a terminal to its Claude Code session", () => {
 
   it("takes a Windows machine's transcript path, a drive path with backslashes", async () => {
     const { runners } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), "windows");
-    const binding = await new TerminalBinder(runners).bindTerminal(claude());
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
     assert.deepEqual(binding, { ...bound(), transcript: windowsTranscriptOf(SESSION) });
   });
 
@@ -424,7 +424,7 @@ describe("binding a terminal to its Claude Code session", () => {
   for (const [title, stdout] of malformedForWindows) {
     it(`can't tell when a Windows machine's answer has ${title}`, async () => {
       const { runners } = fakeRunners(ran(stdout), "windows");
-      const binding = await new TerminalBinder(runners).bindTerminal(claude());
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
       assert.equal(binding.kind, "cant-tell");
       assert.match(cantTellBecause(binding), /answer/);
     });
@@ -433,7 +433,7 @@ describe("binding a terminal to its Claude Code session", () => {
   it("can't tell when a Unix machine, or one of unknown system, answers a Windows path", async () => {
     for (const system of ["unix", undefined] as const) {
       const { runners } = fakeRunners(ran(`${SESSION}\n${windowsTranscriptOf(SESSION)}\n`), system);
-      const binding = await new TerminalBinder(runners).bindTerminal(claude());
+      const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
       assert.match(cantTellBecause(binding), /answer/, String(system));
     }
   });
@@ -441,7 +441,57 @@ describe("binding a terminal to its Claude Code session", () => {
   it("takes a path that holds spaces", async () => {
     const path = `/home/me/my config/projects/-work/${SESSION}.jsonl`;
     const { runners } = fakeRunners(ran(`${SESSION}\n${path}\n`));
-    assert.deepEqual(await new TerminalBinder(runners).bindTerminal(claude()), { ...bound(), transcript: path });
+    assert.deepEqual(await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude()), {
+      ...bound(),
+      transcript: path,
+    });
+  });
+});
+
+describe("binding a terminal to its Pi session", () => {
+  const PI_FILE = `/home/me/.pi/agent/sessions/--home-me-My Project--/2026-12-27T03-06-20-778Z_${SESSION}.jsonl`;
+  const pi = (turn = 1): BindableTerminal => ({
+    ...claude(1304, turn),
+    foreground: { pid: 1304, name: "pi", argv: ["pi"], cwd: "/work" },
+  });
+  const piBound = (transcript: string): Binding => ({
+    kind: "bound",
+    agent: "pi",
+    sessionId: SESSION,
+    transcript,
+    askedAt: NOW,
+  });
+
+  it("asks the helper what Pi told Herdr of the foreground pid, and answers the session and its file", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, PI_FILE));
+    assert.deepEqual(await new TerminalBinder(PI_BIND, runners).bindTerminal(pi()), piBound(PI_FILE));
+    assert.deepEqual(asked, [{ target: { terminal: "t7", machine: null, local: true }, args: ["pi-session", "1304"] }]);
+  });
+
+  it("takes a file named by the id alone, and no file of another session", async () => {
+    const plain = `/s/--work--/${SESSION}.jsonl`;
+    const answering = (path: string) =>
+      new TerminalBinder(PI_BIND, fakeRunners(bindAnswer(SESSION, path)).runners).bindTerminal(pi());
+    assert.deepEqual(await answering(plain), piBound(plain));
+    for (const path of [PI_FILE.replace(SESSION, NEXT_SESSION), PI_FILE.slice(1), "/s/--work--/x.jsonl"])
+      assert.match(cantTellBecause(await answering(path)), /was not a session id/, path);
+  });
+
+  it("can't tell before the first message, says what is missing, and asks again 5 s later", async () => {
+    let clock = 0;
+    const { runners, asked } = fakeRunners(ran("can't tell\n"));
+    const binder = new TerminalBinder(PI_BIND, runners, () => clock);
+    assert.match(cantTellBecause(await binder.bindTerminal(pi())), /first message/);
+    clock = 5_000;
+    await binder.bindTerminal(pi());
+    assert.equal(asked.length, 2);
+  });
+
+  it("asks nothing for a terminal whose foreground process is not known", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, PI_FILE));
+    const binding = await new TerminalBinder(PI_BIND, runners).bindTerminal({ ...pi(), foreground: null });
+    assert.match(cantTellBecause(binding), /which process/);
+    assert.deepEqual(asked, []);
   });
 });
 
@@ -458,7 +508,7 @@ describe("asking again after a temporary failure", () => {
       let clock = 1_000;
       let answer: HelperRun = failure;
       const { runners, asked } = fakeRunners(() => answer);
-      const binder = new TerminalBinder(runners, () => clock);
+      const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
       const first = await binder.bindTerminal(claude(4242, 3));
       clock += RETRY_AFTER_MS - 1;
       const justBefore = await binder.bindTerminal(claude(4242, 3));
@@ -476,7 +526,7 @@ describe("asking again after a temporary failure", () => {
   it("asks at once, however recently it failed, when the turn changes", async () => {
     const clock = 0;
     const { runners, asked } = fakeRunners({ kind: "failed", message: "the machine is unreachable" });
-    const binder = new TerminalBinder(runners, () => clock);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
     await binder.bindTerminal(claude(4242, 3));
     await binder.bindTerminal(claude(4242, 4));
     assert.equal(asked.length, 2);
@@ -490,14 +540,14 @@ describe("the time a binding says the helper was asked for its reading", () => {
       clock = 5_000;
       return bindAnswer();
     });
-    const binding = await new TerminalBinder(runners, () => clock).bindTerminal(claude(4242, 3));
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock).bindTerminal(claude(4242, 3));
     assert.deepEqual(binding, bound(SESSION, 1_000));
   });
 
   it("stays that of the first ask for an answer given again from memory", async () => {
     let clock = 1_000;
     const { runners, asked } = fakeRunners(bindAnswer());
-    const binder = new TerminalBinder(runners, () => clock);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, () => clock);
     await binder.bindTerminal(claude(4242, 3));
     clock = 11_000;
     assert.deepEqual([await binder.bindTerminal(claude(4242, 3)), asked.length], [bound(SESSION, 1_000), 1]);
@@ -507,7 +557,7 @@ describe("the time a binding says the helper was asked for its reading", () => {
 describe("forgetting a terminal", () => {
   it("asks again for a terminal that was forgotten, though its pid and turn are the same", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     await binder.bindTerminal(claude(4242, 3));
     binder.forget("t7");
     await binder.bindTerminal(claude(4242, 3));
@@ -516,7 +566,7 @@ describe("forgetting a terminal", () => {
 
   it("keeps the other terminals' answers when one is forgotten", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
-    const binder = new TerminalBinder(runners);
+    const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners);
     const other: BindableTerminal = { ...claude(4300, 3), terminal: "t8" };
     await binder.bindTerminal(claude(4242, 3));
     await binder.bindTerminal(other);

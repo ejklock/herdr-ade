@@ -2,7 +2,7 @@
 
 A small Rust binary that reads Claude Code transcripts on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the two commands that read values, `usage` and `bind`; `follow` and `image` keep the file's bytes as they are. It runs on
+the commands that read values (`usage`, `bind`, `pi-session`, `subagents`); `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
@@ -15,6 +15,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...` | The whole new lines of the transcripts, filtered, with their byte ranges. Waits for growth when every `WHERE` is an offset. |
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
+| `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
 | `image ROOT PATH START END` | The bytes of a range of a transcript, at most 4 MiB a call. |
 | `subagents ROOT PATH` | One JSON line per sub-agent of a session, `{"agentId","toolUseId","finished","size"}`, read from its `<session>/subagents/agent-<id>.meta.json` files, `size` being the bytes of the `agent-<id>.jsonl` beside it (left out when that is not a regular file), newest first (at most the 500 newest, each a regular file of at most 64 KiB with a plain `toolUseId`); nothing when the session has no such folder. |
 
@@ -96,6 +97,27 @@ entry per model, fast mode (`usage.speed` is `fast`) and long prompt (input, cac
 tokens together). `model` is empty for a line that names none or whose name is not a plain id, and for every model past
 the first 32 groups. A cache write counts as 1-hour as far as `usage.cache_creation` says so, and as 5-minute for the
 rest. A message without tokens adds no entry.
+
+### pi-session
+
+Prints the session id and then its file's path on two lines, or the single line `can't tell` (exit 0 in both cases), from
+what Pi itself told herdr-core. Pi 1.7 or newer reports the command that resumes its current session to its terminal
+(OSC 7577) when the first message is written, on `/new`, `/resume` and a fork, and takes it back on `/quit`; herdr-core
+0.1.23 keeps the last one of each process in `<state>/herdr-core/<core>/terminals.json`, at
+`terminals.<id>.resume.words.<pid>.record`. `<state>` is `XDG_STATE_HOME` when it is absolute, else `HOME` plus
+`/.local/state`, both the helper's own.
+
+- Every core's file is read (a regular file of at most 32 MiB, no symlink; one that is not of the shape known is passed
+  over). The record must name the pid as its `owner`, on Linux with the start time of `/proc/<pid>/stat` (field 22) and a
+  process of the helper's own user, and have no `gone_since`. How herdr-core writes a start time on macOS and Windows is
+  not known, so there it is not compared. Two records that differ are `can't tell`.
+- `resume` also holds a token that lets a program speak for the terminal. The helper reads no field but the ones named
+  here, and prints only the id and the path.
+- The command must be `pi [--agent-dir DIR] [--session-dir DIR] --session <id or file>`, and what follows is not read (Pi
+  repeats there the flags it was started with). A session named by its absolute path is that file. An id, which must be a
+  UUID, is the one file `<time>_<id>.jsonl` of `--session-dir`, else of `sessions/<project>` below `--agent-dir` or
+  `HOME/.pi/agent`, where `<project>` is the reported folder's path as Pi writes it (`/home/me/x` is `--home-me-x--`).
+  No such file, or two, is `can't tell`, and so is a file `follow` would refuse.
 
 ### bind
 
@@ -248,14 +270,15 @@ match, Windows binding answers `can't tell` for every process.
 
 ## Paths
 
-A transcript path must be `ROOT/<folder>/<uuid>.jsonl` or `ROOT/<folder>/<uuid>/subagents/agent-<id>.jsonl`, with no
+A transcript path must be `ROOT/<folder>/<uuid>.jsonl`, `ROOT/<folder>/<uuid>/subagents/agent-<id>.jsonl` or, as Pi names
+its sessions, `ROOT/<folder>/<time>_<uuid>.jsonl` (its `<folder>` may hold any character but `/`, `\` and `:`), with no
 control character, under an absolute `ROOT` that exists. A name that does not have that shape, including any path with
 `..`, is exit 2. The parts are told apart by the system's own separator, `/` on Unix and `\` on Windows, so the same check
 serves both: on Windows a path written with `/` is not under a root written with `\` and is exit 2, and a `\` on Unix is
 part of a name.
 
 The path is resolved again every time a file is opened, including every look while `follow` waits: it must still resolve
-under the root to a path of one of those two shapes (relative to the root's real path) and be a regular file, and the
+under the root to a path of one of those shapes (relative to the root's real path) and be a regular file, and the
 open refuses a symlink as the last name (`O_NOFOLLOW`) and never waits on a named pipe (`O_NONBLOCK`). On Windows the open
 refuses a reparse point as the last name (`FILE_FLAG_OPEN_REPARSE_POINT`, then `FILE_ATTRIBUTE_REPARSE_POINT` on the opened
 file), which covers a symlink and a junction, as exit 3; a folder on the way that is a reparse point is resolved first and

@@ -1,27 +1,19 @@
-// Binds a Herdr terminal running Claude Code to its session and transcript, asking the reader helper on the terminal's
-// own machine, which answers only when the process's own session file and its start time agree.
+// Binds a Herdr terminal to the session and transcript of the agent in it, asking the reader helper on the terminal's own
+// machine, which answers only from exact evidence: Claude Code's own session file, whose start time has to be the
+// process's; what Pi told herdr-core of its session, kept under the process that told it.
 import { isClaudeCode, type Foreground } from "@herdr-ade/agent-claude-code";
+import { piSessionIdOf } from "@herdr-ade/agent-pi";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 import { isWindowsAbsolutePath } from "#helper/runner.ts";
 
-/**
- * The process herdr-core started in a terminal: its pid (null when Herdr names none) and its whole argv. It differs from
- * the foreground when the program was typed into a shell herdr-core started, and its argv keeps the flags of a program
- * that rewrites its own process title.
- */
-export type Launch = { pid: number | null; argv: string[] };
-
-/**
- * A Herdr terminal to bind: where its helper runs, what runs in its foreground, how many turns it has finished and,
- * when Herdr names it, the process herdr-core started in it.
- */
-export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number; launch?: Launch };
+/** A Herdr terminal to bind: where its helper runs, what runs in its foreground and how many turns it has finished. */
+export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: number };
 
 /**
  * What the terminal's agent is in: its session and the file its conversation is written to; or why that is not known.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it.
  * A bound session's `askedAt` is the time, by its binder's clock, the reading it comes from was asked for, which an
- * answer given again from memory keeps; absent for a harness whose adapter does not say. Claude Code's says it.
+ * answer given again from memory keeps.
  */
 export type Binding =
   | { kind: "bound"; agent: "claude-code"; sessionId: string; transcript: string; askedAt?: number }
@@ -52,6 +44,41 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
 const cantTell = (reason: string): Binding => ({ kind: "cant-tell", reason });
+
+/** How the terminals of one harness are bound. */
+export type BindHarness = {
+  agent: Extract<Binding, { kind: "bound" }>["agent"];
+  /** The helper's command that tells the session of a process of the harness. */
+  command: "bind" | "pi-session";
+  /** Why a terminal is not asked about; undefined for a foreground process the helper can be asked about. */
+  refuses(foreground: Foreground): string | undefined;
+  /** Whether a file's name, without its folder, is the one of the session's transcript. */
+  names(sessionId: string, file: string): boolean;
+  /** What a person reads when the helper cannot tell the session. */
+  cantTell: string;
+};
+
+/** Claude Code's terminals, told from its own session files. */
+export const CLAUDE_CODE_BIND: BindHarness = {
+  agent: "claude-code",
+  command: "bind",
+  refuses: (foreground) =>
+    isClaudeCode(foreground) ? undefined : "the terminal's foreground program is not Claude Code",
+  names: (sessionId, file) => file === `${sessionId}.jsonl`,
+  cantTell: "the helper could not tell which session the terminal is in",
+};
+
+/**
+ * Pi's terminals, told from what Pi reports to herdr-core. Pi reports a conversation once its first message is written,
+ * from version 1.7 on. The foreground is not checked: Herdr named the program Pi, and the record is the process's own.
+ */
+export const PI_BIND: BindHarness = {
+  agent: "pi",
+  command: "pi-session",
+  refuses: () => undefined,
+  names: (sessionId, file) => piSessionIdOf(file) === sessionId,
+  cantTell: "Pi 1.7 or newer tells Herdr its conversation once the first message is sent, and none was told yet",
+};
 
 const isWholePid = (pid: number): boolean => Number.isInteger(pid) && pid >= 1 && pid <= WINDOWS_PID_MAX;
 
@@ -98,60 +125,60 @@ const complaintOf = (stderr: string): string => {
   return first === "" ? "" : `: ${first}`;
 };
 
+/** Where an answer comes from: the harness asked about, and the system of the machine the helper ran on, when it is known. */
+type AskedOf = { harness: BindHarness; system: MachineSystem | undefined };
+
 /**
- * Whether a path is absolute, holds no control character and names the session's own `<id>.jsonl`, written the way the
+ * Whether a path is absolute, holds no control character and names the session's own transcript, written the way the
  * machine's system writes paths: from a slash, with slashes, on a Unix machine or one whose system is not known; from a
  * drive, with backslashes, on a Windows machine.
  */
-const isTranscriptOf = (sessionId: string, path: string, system: MachineSystem | undefined): boolean => {
-  if (CONTROL_CHARACTER.test(path)) return false;
-  if (system === "windows") return isWindowsAbsolutePath(path) && path.endsWith(`\\${sessionId}.jsonl`);
-  return path.startsWith("/") && path.endsWith(`/${sessionId}.jsonl`);
+const isTranscriptOf = (sessionId: string, path: string, { harness, system }: AskedOf): boolean => {
+  const windows = system === "windows";
+  if (CONTROL_CHARACTER.test(path) || !(windows ? isWindowsAbsolutePath(path) : path.startsWith("/"))) return false;
+  return harness.names(sessionId, path.slice(path.lastIndexOf(windows ? "\\" : "/") + 1));
 };
 
 /**
  * The binding a helper's `bind` answer states.
  *
  * @param {string} stdout - The two lines the helper printed: the session id, then the transcript's path.
- * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
+ * @param {AskedOf} of - The harness asked about and the machine's system.
  * @returns {Answer} Bound when the answer is exactly those two lines and they agree, kept 20 s; can't tell, kept 5 s,
  *   when the helper says so; can't tell with the session id, asked again at the next ask, when the helper says that
  *   session has no transcript yet; any other answer is a temporary can't tell that says why.
  */
-function answerOf(stdout: string, system: MachineSystem | undefined): Answer {
+function answerOf(stdout: string, of: AskedOf): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
   if (lines.length === 1 && lines[0] === CANT_TELL_ANSWER) {
-    return {
-      binding: cantTell("the helper could not tell which session the terminal is in"),
-      keptForMs: CANT_TELL_KEPT_MS,
-    };
+    return { binding: cantTell(of.harness.cantTell), keptForMs: CANT_TELL_KEPT_MS };
   }
   const [first] = lines;
   if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true)
     return noTranscriptYetOf(first.slice(NO_TRANSCRIPT_YET_PREFIX.length));
-  return boundOf(lines, system);
+  return boundOf(lines, of);
 }
 
 /**
  * The binding a helper's two-line answer states.
  *
  * @param {string[]} lines - The answer's lines: the session id, then the transcript's path.
- * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
+ * @param {AskedOf} of - The harness asked about and the machine's system.
  * @returns {Answer} Bound, kept 20 s, when there are exactly those two lines and they agree; otherwise a temporary
  *   can't tell that says the answer was malformed.
  */
-function boundOf(lines: string[], system: MachineSystem | undefined): Answer {
+function boundOf(lines: string[], of: AskedOf): Answer {
   const [sessionId, transcript] = lines;
   if (
     lines.length !== 2 ||
     sessionId === undefined ||
     transcript === undefined ||
     !SESSION_ID.test(sessionId) ||
-    !isTranscriptOf(sessionId, transcript, system)
+    !isTranscriptOf(sessionId, transcript, of)
   ) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
   }
-  return { binding: { kind: "bound", agent: "claude-code", sessionId, transcript }, keptForMs: SESSION_KEPT_MS };
+  return { binding: { kind: "bound", agent: of.harness.agent, sessionId, transcript }, keptForMs: SESSION_KEPT_MS };
 }
 
 /**
@@ -172,14 +199,14 @@ function noTranscriptYetOf(sessionId: string): Answer {
  * What a helper run says about the terminal's session.
  *
  * @param {HelperRun} run - The runner's answer.
- * @param {MachineSystem | undefined} system - The system of the machine the helper ran on, when it is known.
+ * @param {AskedOf} of - The harness asked about and the machine's system.
  * @returns {Answer} The answer the run's output states; a run that did not happen or did not succeed is a temporary
  *   can't tell, since the machine may answer next time.
  */
-function answerOfRun(run: HelperRun, system: MachineSystem | undefined): Answer {
+function answerOfRun(run: HelperRun, of: AskedOf): Answer {
   if (run.kind !== "ran") return temporary(run.message);
   if (run.code !== 0) return temporary(`the reader helper exited with code ${run.code}${complaintOf(run.stderr)}`);
-  return answerOf(run.stdout, system);
+  return answerOf(run.stdout, of);
 }
 
 /** Runs `hc` with the arguments; may reject when it cannot run. */
@@ -187,7 +214,7 @@ export type HcRun = (args: string[]) => Promise<{ code: number; stdout: string; 
 
 /** What `hc get` says about a terminal, or why it could not. */
 export type Described =
-  | { kind: "described"; foreground: Foreground; turn: number; launch?: Launch }
+  | { kind: "described"; foreground: Foreground; turn: number }
   | { kind: "failed"; reason: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -208,23 +235,14 @@ function foregroundOf(value: unknown): Foreground {
   return typeof cwd === "string" || cwd === null ? { ...found, cwd } : found;
 }
 
-/** The process herdr-core started, from an `hc get --json` answer; undefined when the answer names no argv. */
-function launchOf(answer: Record<string, unknown>): Launch | undefined {
-  const { pid, argv } = answer;
-  if (!Array.isArray(argv) || !argv.every((item) => typeof item === "string")) return undefined;
-  return { pid: typeof pid === "number" ? pid : null, argv: argv.map(String) };
-}
-
 /**
- * Asks Herdr about a terminal with `hc get <terminal> --json`: the foreground process a binder needs, the turns the
- * terminal has finished and the process herdr-core started in it.
+ * Asks Herdr about a terminal with `hc get <terminal> --json`: the foreground process a binder needs and the turns
+ * the terminal has finished.
  *
  * @param {HcRun} hc - Runs `hc`.
  * @param {string} terminal - Herdr's id of the terminal.
  * @param {number} turn - The turn to give when the answer names none.
- * @returns {Promise<Described>} The foreground process (null when `hc` names none a binder can use), the turn and the
- *   started process (left out when `hc` names no argv for it); or
- *   why `hc` could not say (it could not run, exited with a failure, or answered something that is not a terminal).
+ * @returns {Promise<Described>} The foreground process (null when `hc` names none a binder can use) and the turn; or why `hc` could not say (it could not run, exited with a failure, or answered something that is not a terminal).
  *   Never rejects.
  */
 export async function describeTerminal(hc: HcRun, terminal: string, turn: number): Promise<Described> {
@@ -244,33 +262,34 @@ export async function describeTerminal(hc: HcRun, terminal: string, turn: number
   }
   if (!isRecord(parsed)) return { kind: "failed", reason: "its answer is not a terminal" };
   const answered = parsed["turn"];
-  const launch = launchOf(parsed);
   return {
     kind: "described",
     foreground: foregroundOf(parsed["foreground"]),
     turn: typeof answered === "number" && Number.isInteger(answered) ? answered : turn,
-    ...(launch === undefined ? {} : { launch }),
   };
 }
 
-/** Binds terminals to their Claude Code sessions, asking each terminal's helper once per pid and turn. */
+/** Binds the terminals of one harness to their sessions, asking each terminal's helper once per pid and turn. */
 export class TerminalBinder {
+  private readonly harness: BindHarness;
   private readonly runners: HelperRunners;
   private readonly now: () => number;
   private readonly remembered = new Map<string, Remembered>();
 
   /**
+   * @param {BindHarness} harness - How the harness's sessions are asked for and its transcripts named.
    * @param {HelperRunners} runners - The helper runner of each terminal's machine.
    * @param {() => number} now - The clock, in milliseconds: it gives the time the helper is asked, which a bound answer
    *   carries, and the time an answer is kept until.
    */
-  constructor(runners: HelperRunners, now: () => number = Date.now) {
+  constructor(harness: BindHarness, runners: HelperRunners, now: () => number = Date.now) {
+    this.harness = harness;
     this.runners = runners;
     this.now = now;
   }
 
   /**
-   * The session and transcript of the terminal's Claude Code. The helper is asked once for a foreground pid and turn,
+   * The session and transcript of the terminal's agent. The helper is asked once for a foreground pid and turn,
    * however many times this is called, and again when either changes: a higher turn is how a cleared conversation,
    * which starts a new session in the same process, is found. The helper's own "can't tell" is kept for 5 seconds, less
    * than the chat's 10 s ask while it shows "can't tell", so each of those asks reaches the helper; a
@@ -281,13 +300,14 @@ export class TerminalBinder {
    *
    * @param {BindableTerminal} terminal - The terminal, its machine and its foreground process and turn.
    * @returns {Promise<Binding>} Bound with the session id, the transcript's absolute path and the time the helper was
-   *   asked; or can't tell, with the reason (not Claude Code, an unusable pid, no helper on the machine, or the helper
+   *   asked; or can't tell, with the reason (another program, an unusable pid, no helper on the machine, or the helper
    *   could not tell), and the session id when the session has no transcript yet; never rejects.
    */
   async bindTerminal(terminal: BindableTerminal): Promise<Binding> {
     const { foreground } = terminal;
-    if (!isClaudeCode(foreground) || foreground === null)
-      return cantTell("the terminal's foreground program is not Claude Code");
+    const refusal = this.harness.refuses(foreground);
+    if (refusal !== undefined) return cantTell(refusal);
+    if (foreground === null) return cantTell("Herdr does not say which process runs in the terminal");
     const pid = foreground.pid;
     // Only a pid that Linux could not have given waits for the machine's system, so an ordinary pid is asked for at once.
     const refused = !isWholePid(pid) || (pid >= PID_LIMIT && (await this.runnerOf(terminal).system?.()) !== "windows");
@@ -335,8 +355,8 @@ export class TerminalBinder {
   private async ask(terminal: BindableTerminal, pid: number): Promise<Answer> {
     try {
       const runner = this.runnerOf(terminal);
-      const run = await runner.run(["bind", String(pid)], { timeout: ASK_TIMEOUT_MS });
-      return answerOfRun(run, await runner.system?.());
+      const run = await runner.run([this.harness.command, String(pid)], { timeout: ASK_TIMEOUT_MS });
+      return answerOfRun(run, { harness: this.harness, system: await runner.system?.() });
     } catch (error) {
       return temporary(`the reader helper could not be run: ${error instanceof Error ? error.message : String(error)}`);
     }

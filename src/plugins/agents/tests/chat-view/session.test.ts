@@ -8,7 +8,7 @@ import {
   type ShownTerminal,
 } from "../../src/chat-view/session.ts";
 import type { ImageSource } from "../../src/chat-view/images.ts";
-import { TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
+import { CLAUDE_CODE_BIND, TerminalBinder, type BindableTerminal, type Binding } from "../../src/bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "../../src/follow/follow.ts";
 import type { CommandsTarget } from "@herdr-ade/agent-claude-code";
 import type { SubAgentSource } from "../../src/chat-view/subagents.ts";
@@ -1630,6 +1630,7 @@ describe("the time a conversation state says the helper was asked for its sessio
     const h = harness();
     const helper = { id: SESSION_A, asks: 0 };
     const binder = new TerminalBinder(
+      CLAUDE_CODE_BIND,
       {
         runnerFor: () => ({
           run: async () => {
