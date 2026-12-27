@@ -5,24 +5,22 @@
 //! A session's folder stands in the first line of its file, so files are read from the one changed last on, until enough are
 //! of the folder. A session's title is the last name it was given (see `codex_names`).
 
-use crate::args::{Root, is_day, open_without_following, rollout_id_of};
+use crate::args::{Root, is_day, rollout_id_of};
 use crate::codex_names::names;
 use crate::codex_session::{Meta, first_line, session_file};
 use crate::failure::Failure;
-use crate::session_list::{Folder, Listed, count, start_of};
+use crate::session_list::{Folder, Listed, count, last_said, start_of};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The most files whose first line is read, so a folder with few sessions does not read those of every other.
 const MOST_READ: usize = 1000;
-/// How much of a file's end is searched for the person's last message: a little first, as most have it there.
-const ENDS: [u64; 2] = [64 << 10, 4 << 20];
 
 struct Session {
     file: PathBuf,
@@ -93,18 +91,6 @@ fn asked_in(line: &str) -> Option<String> {
     }
 }
 
-/// What the person last wrote in a session, looked for in the end of its file.
-fn last_asked(file: &Path) -> Option<String> {
-    let mut file = open_without_following(file).ok()?;
-    let length = file.metadata().ok()?.len();
-    ENDS.iter().find_map(|end| {
-        file.seek(SeekFrom::Start(length.saturating_sub(*end))).ok()?;
-        let mut bytes = Vec::new();
-        (&mut file).take(*end).read_to_end(&mut bytes).ok()?;
-        String::from_utf8_lossy(&bytes).lines().rev().find_map(asked_in)
-    })
-}
-
 /// The sessions of a folder below `sessions`, at most `most`; one that goes on in another file is told by the newest.
 fn of_folder(sessions: &Path, folder: &Folder, most: usize) -> Vec<Session> {
     let mut found: Vec<Session> = Vec::new();
@@ -140,7 +126,7 @@ pub fn run(sessions: &Root, folder: &str, most: &str, out: &mut impl Write) -> R
         let Some(session) = session_file(&file) else { continue };
         let id = session.session_id;
         let updated = changed.duration_since(UNIX_EPOCH).ok().and_then(|time| i64::try_from(time.as_millis()).ok()).unwrap_or_default();
-        Listed { title: names.remove(&id), updated, asked: last_asked(&file), file: file.to_str().map(str::to_string), id }.print(out)?;
+        Listed { title: names.remove(&id), updated, asked: last_said(&file, asked_in), file: file.to_str().map(str::to_string), id }.print(out)?;
     }
     Ok(())
 }

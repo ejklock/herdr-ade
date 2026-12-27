@@ -1,6 +1,6 @@
 #!/bin/bash
-# Sourced by the proofs of one agent's chat in a Herdr terminal (opencode-chat-proof.sh, codex-chat-proof.sh): the steps they
-# share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
+# Sourced by the proofs of one agent's chat in a Herdr terminal (opencode-chat-proof.sh, codex-chat-proof.sh,
+# gemini-chat-proof.sh): the steps they share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
 # conversation from the list and the way back to the terminal. The proof
 # sets MODE, the run's mode and the folder of its output, and SERVER, the fake server's name for the agent, and defines
 # prepare_agent, which sets the agent's project and program up before the app starts, and followed, which prints what the
@@ -162,23 +162,26 @@ check_button() {
   fact "the header of $1's pane $pane offers the chat button"
 }
 
-# open_chat <label>: the pane turns into the chat of an agent with no conversation yet, which shows its card.
+# open_chat <label> [<session>]: the pane turns into the chat of an agent nobody wrote to yet, which shows its card and
+# follows nothing, or the session of an agent that keeps one from its start.
 open_chat() {
+  local session=${2:-}
   app_do chat.toggle > /dev/null
   wait_for "the chat in place of $TERM_ID" 30 chat_in_place_of "$TERM_ID" "$TAB" || { shot 02-no-chat.png; check_fails "the pane did not turn into the chat"; }
   wait_for "the chat's Send button" 60 card_idle || { shot 02-no-card.png; check_fails "the chat shows no input card for $1"; }
   sleep 2
   shot 02-start-screen.png
-  [ -z "$(followed)" ] || check_fails "the chat follows a session on the start screen: $(followed)"
-  fact "the chat opens on $1's start screen, with its card, and follows nothing"
+  wait_for "the chat to follow '$session'" 20 follows_only "$session" || check_fails "on the start screen the chat follows '$(followed)', not '$session'"
+  fact "the chat opens on $1's start screen, with its card, and follows ${session:-nothing}"
 }
 
-# choose_conversations <label> <row> <session> <other row> <other session>: with the list on screen, each row, named as a
+# choose_conversations <label> <row> <session> <other row> <other session> [<rows>]: with the list on screen, each row, named as a
 # screen reader reads it, is the session followed once it is pressed; the first stays chosen while the terminal is shown.
-# The rows stand where the shots place the newest session and the one before it.
+# The rows stand where the shots place the newest session and the one before it in a list of three; the list is centered, so
+# one of another number of rows stands half a row higher or lower for each.
 choose_conversations() {
-  local label=$1 row=$2 session=$3 other_row=$4 other=$5
-  press "$row" 700 435 || check_fails "the row of $session could not be pressed"
+  local label=$1 row=$2 session=$3 other_row=$4 other=$5 lower=$(((3 - ${6:-3}) * 31))
+  press "$row" 700 $((435 + lower)) || check_fails "the row of $session could not be pressed"
   wait_for "the chat to follow $session" 15 follows_only "$session" || { shot 07-not-followed.png; check_fails "the chat follows '$(followed)', not the $session chosen"; }
   on_screen Send || check_fails "the conversation chosen shows no card"
   shot 07-chosen.png
@@ -193,12 +196,12 @@ choose_conversations() {
   press "Choose another" 1358 143 || check_fails "Choose another could not be pressed"
   on_screen Back || { shot 08-no-list.png; check_fails "Choose another opened no list"; }
   shot 08-choose-another.png
-  press Back 804 617 || check_fails "Back could not be pressed"
+  press Back 804 $((617 - lower)) || check_fails "Back could not be pressed"
   on_screen Send || check_fails "Back did not show the conversation again"
   press "Choose another" 1358 143 || check_fails "Choose another could not be pressed again"
   # Herdr's tree may be left without the row, which the shot shows: which session is followed after the press decides.
   wait_for "the row of $other" 20 shown_after_a_move "$other_row" || shot 08-row-not-told.png
-  press "$other_row" 700 497 || check_fails "the row of $other could not be pressed"
+  press "$other_row" 700 $((497 + lower)) || check_fails "the row of $other could not be pressed"
   wait_for "the chat to follow $other" 20 follows_only "$other" || check_fails "the chat follows '$(followed)', not the $other chosen instead"
   shot 09-another-chosen.png
   fact "another session can be chosen in its place, and Back leaves the one followed"

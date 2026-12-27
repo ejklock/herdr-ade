@@ -1,6 +1,7 @@
 // The terminal behind each chat pane. Herdr gives a mod's pane no terminal, so no program, title nor status; whoever draws a pane
 // or its tab reads them here from the terminal the chat stands in for. Pure: it imports nothing of Herdr or the kit.
 import { parseChatPanePairs, shownAgentStatus } from "@herdr-ade/kernel";
+import { statusWordOf } from "#adapters/status-word.ts";
 import { programOf, type Status, type TerminalProgram } from "#chat-view/state.ts";
 
 /** What a chat pane's terminal shows of itself. */
@@ -32,7 +33,9 @@ export function chatTerminals(
       if (row === undefined) return [];
       const title = typeof row["title"] === "string" ? row["title"] : "";
       const program = programOf({ address, program: row["program"] });
-      return [[pane, { address, title, status: shownAgentStatus(row), program }] as const];
+      return [
+        [pane, { address, title, status: shownAgentStatus({ ...row, status: statusWordOf(row) }), program }] as const,
+      ];
     }),
   );
 }

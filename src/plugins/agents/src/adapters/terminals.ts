@@ -14,6 +14,7 @@ import {
 } from "#chat-view/state.ts";
 import type { AppSeen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import { promptReaderFor, requestAdapterFor } from "./registry.ts";
+import { statusWordOf } from "./status-word.ts";
 
 /** What the readings take from the host. */
 export type TerminalHost = {
@@ -95,7 +96,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
     host.terminals().map((row) => ({
       address: String(row["address"]),
       turn: row["turn"],
-      status: row["status"],
+      status: statusWordOf(row),
       program: row["program"],
       labels: row["labels"],
       title: row["title"],

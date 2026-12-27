@@ -8,7 +8,7 @@
 //!   `LC_TIME`, `LANG` and `TZ`. `ps` runs by absolute path with an argument array and an environment of only those
 //!   variables, so one the process does not have is absent, never inherited from the helper.
 //! - `sysctl` `KERN_PROCARGS2`: the process's arguments and environment, of which only `CLAUDE_CONFIG_DIR`, `HOME`,
-//!   `TZ`, `LC_ALL`, `LC_TIME`, `LANG`, `XDG_DATA_HOME` and `OPENCODE_DB` are kept, never printed; the arguments are
+//!   `TZ`, `LC_ALL`, `LC_TIME`, `LANG`, `XDG_DATA_HOME`, `OPENCODE_DB` and `GEMINI_CLI_HOME` are kept, never printed; the arguments are
 //!   read only to find `<program> attach <job id>`, for a process with no session file, and OpenCode's `--server`.
 //! - `ps -A -o pid=,uid=`: the process table, whose lines of the helper's own user are the candidates for a background
 //!   job's worker.
@@ -21,7 +21,7 @@ use super::config_root;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 
-const WANTED: [&[u8]; 8] = [b"CLAUDE_CONFIG_DIR=", b"HOME=", b"TZ=", b"LC_ALL=", b"LC_TIME=", b"LANG=", b"XDG_DATA_HOME=", b"OPENCODE_DB="];
+const WANTED: [&[u8]; 9] = [b"CLAUDE_CONFIG_DIR=", b"HOME=", b"TZ=", b"LC_ALL=", b"LC_TIME=", b"LANG=", b"XDG_DATA_HOME=", b"OPENCODE_DB=", b"GEMINI_CLI_HOME="];
 /// How much of the environment is read, as on Linux: the first 1 MiB, an entry the cap cuts being dropped.
 const LARGEST_ENVIRONMENT: usize = 1 << 20;
 

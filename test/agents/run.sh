@@ -93,17 +93,22 @@
 # to, by its open files and then by the name in the terminal's title, that the usage is Codex's, and that two conversations
 # of one name are listed to choose from, with shots, to $AGENTS_OUT/codex-chat (codex-chat-proof.sh); it ends with the count
 # line.
+# `gemini-chat` starts Gemini CLI 0.74.1 on the fake server in a Herdr terminal with approvals on, turns its pane into the chat
+# before the first message, sends messages from the card, and checks that none goes out while Gemini asks for an approval, that
+# the chat follows the file Gemini writes to, also after `/clear`, that the usage is Gemini's, and that the folder's
+# conversations are listed to choose from after `/resume`, with shots, to $AGENTS_OUT/gemini-chat (gemini-chat-proof.sh); it
+# ends with the count line.
 # `idle` starts four Claude Codes on the fake server in Herdr tabs behind a fifth one, and reads the CPU time each process uses
 # over a minute with the four terminals hidden and then with their four chats hidden; with IDLE_TIMERS set it counts the chats'
 # repeating timers instead. It judges no reading: a run is compared with a run of another checkout (idle-proof.sh).
 # Every mode writes one report, $AGENTS_OUT/report.md, with a line per check: passed, failed with its message and the shot
 # it took, or skipped, naming the failed check it waits on. Its last line counts them, and it is also the last line of the
 # output. report.sh does this; the probe goes on past a failed check that the next checks do not wait on.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|idle>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|idle>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|idle) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|idle>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|idle) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|idle>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -164,7 +169,7 @@ fi
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
-  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|opencode-chat|codex-chat|idle)
+  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|idle)
     sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || host_fails "the reader helper did not build"
     ;;
 esac
@@ -172,7 +177,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|idle)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|opencode-chat|codex-chat|gemini-chat|idle)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
 # The editor's five mods are bundled the same way for the modes that install them.
@@ -226,6 +231,8 @@ elif [ "$mode" = opencode-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/opencode-chat-proof.sh || status=$?
 elif [ "$mode" = codex-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/codex-chat-proof.sh || status=$?
+elif [ "$mode" = gemini-chat ]; then
+  docker exec "$NAME" dbus-run-session -- bash /agents/gemini-chat-proof.sh || status=$?
 elif [ "$mode" = idle ]; then
   docker exec -e IDLE_SECONDS -e IDLE_TIMERS "$NAME" dbus-run-session -- bash /agents/idle-proof.sh || status=$?
 elif [ "$mode" = host-probe ]; then

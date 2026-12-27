@@ -25,11 +25,12 @@ sh test/agents/run.sh chat-remote  # Claude Code's pane turned into its chat and
 sh test/agents/run.sh pi-chat    # Pi 1.11.0 on a second core that runs as a user that is not root: its pane offers the chat, the chat opens on a Pi with no message yet, sends the first one, follows the file Pi writes and the next one after /new, shows Pi's usage and gives the pane back; pi-chat/
 sh test/agents/run.sh opencode-chat  # OpenCode 2.4.4: its pane offers the chat, the chat opens on the start screen, sends the first message, follows the session the terminal's title names and the next one after /new, lists the folder's sessions when two have one title, follows the one chosen, and gives the pane back; opencode-chat/
 sh test/agents/run.sh codex-chat  # Codex 0.180.0 from npm: its pane offers the chat, the chat opens before the first message, sends it, follows the file Codex writes and, after /new, the one of the name in the terminal's title, shows Codex's usage, lists the folder's sessions when two have one name, follows the one chosen, and gives the pane back; codex-chat/
+sh test/agents/run.sh gemini-chat  # Gemini CLI 0.74.1 from npm, approvals on: its pane offers the chat, the chat opens before the first message, sends it, sends nothing while Gemini asks for an approval, follows the file Gemini writes and the next one after /clear, shows Gemini's usage, lists the folder's conversations after /resume, follows the one chosen, and gives the pane back; gemini-chat/
 ```
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `opencode-chat/` for the `opencode-chat` mode, `codex-chat/` for the `codex-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `opencode-chat/` for the `opencode-chat` mode, `codex-chat/` for the `codex-chat` mode, `gemini-chat/` for the `gemini-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -79,14 +80,15 @@ Checks: 12 passed, 1 failed, 3 skipped
   A later layer adds Pi 1.11.0 with its own Node 22.24.0 under `/opt/pi` (`/opt/pi/bin/pi`), which tells its terminal
   the conversation it is in, and the user `tester` its core runs as in `pi-chat`: a core that runs as root gives a
   program no way to tell. Another adds OpenCode 2.4.4 from its GitHub release, checked by sha256, under `/opt/opencode2`:
-  npm has OpenCode 1.x only, which keeps its sessions otherwise. The last adds Codex 0.180.0 from npm under `/opt/codex`.
+  npm has OpenCode 1.x only, which keeps its sessions otherwise. The last two add Codex 0.180.0 and Gemini CLI 0.74.1 from npm under `/opt/codex`
+  and `/opt/gemini`.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
   snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
   fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
   newer versions of them.
 - The container runs with `--network none`: each agent reaches only its own fake server on the container's loopback
-  (Claude Code 8787, Pi 8788, OpenCode 8789, Codex 8790). The only key is the dummy `fake-key-for-the-fake-model-server`.
-- `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`) and the final
+  (Claude Code 8787, Pi 8788, OpenCode 8789, Codex 8790, Gemini 8791). The only key is the dummy `fake-key-for-the-fake-model-server`.
+- `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`; `printf` for Gemini, which runs `echo` without asking) and the final
   Markdown text with a list and a code block. `serve.mjs` answers the request that carries the prompt and no tool
   result with the tool call, and every other request (the one carrying the tool result, a title request) with the
   final text. It uses the server's rule API because the server's JSON script matches only the last user message, and
@@ -105,7 +107,9 @@ Checks: 12 passed, 1 failed, 3 skipped
 - Provider configs, each in the agent's documented place: `claude/settings.json` (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`, exact allow rules for the commands the fake model asks for and edits under `/work`); `pi/models.json` and `pi/settings.json` (a
   custom `openai-completions` provider); `opencode/opencode.json` (a custom `@ai-sdk/openai-compatible` provider,
-  bash allowed); `codex/config.toml` (a provider with no key, no approvals and `/work` trusted).
+  bash allowed); `codex/config.toml` (a provider with no key, no approvals and `/work` trusted);
+  `gemini/settings.json` and `gemini/trustedFolders.json` (signed in by key, no updates, `/work` trusted), with the server's
+  address and the key in `~/.gemini/.env`, as a terminal does not inherit the app's environment.
 - `claude/claude.json` is copied to `~/.claude.json` in the `herdr` and `send` modes only. Its keys (onboarding done, the dummy
   key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the
   interactive first run stops on a connectivity check against api.anthropic.com. `claude -p` needs none of them.

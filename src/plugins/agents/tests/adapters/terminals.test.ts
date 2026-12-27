@@ -103,6 +103,27 @@ describe("the usage the drawing shows", () => {
   });
 });
 
+describe("the status of an agent that reports none", () => {
+  const statusOf = (row: object) => {
+    const terminals = [{ address: "t1", program: { key: "gemini", name: "Gemini", agent: true }, ...row }];
+    const host = { agents: () => [], panes: () => [], terminals: () => terminals } as unknown as TerminalHost;
+    return statusOfTerminal("t1", terminalReads(host).statusLists());
+  };
+
+  it("is told from the title of a Gemini terminal, and a wait on the person when it has none", () => {
+    assert.equal(statusOf({ status: null, title: "✋  Action Required (work)" }), "blocked");
+    assert.equal(statusOf({ status: "", title: "✦  Working… (work)" }), "working");
+    assert.equal(statusOf({ title: "◇  Ready (work)" }), "idle");
+    assert.equal(statusOf({}), "blocked");
+  });
+
+  it("is what the agent reports once it does, and none for a program whose title tells none", () => {
+    assert.equal(statusOf({ status: "working", title: "◇  Ready (work)" }), "working");
+    assert.equal(statusOf({ status: null, title: "✦  x", program: { key: "codex", name: "Codex" } }), undefined);
+    assert.equal(statusOf({ status: null, title: "✦  x", program: null }), undefined);
+  });
+});
+
 describe("the lists a status is read from", () => {
   it("are only the agents for a terminal whose agent reports", () => {
     const { reads, read } = listed();

@@ -7,19 +7,22 @@
 // tells a background sub-agent ended settles the call that started it. OpenCode writes a message again while its step
 // runs, so a line of a position held already takes the place of the one before.
 import {
-  TurnDrafts,
+  PlacedTurns,
   addValue,
   callItems,
   compactionNotice,
+  firstFrom,
   interruptedNotice,
   isFields,
   isName,
   isWhole,
   nameOf,
+  putInPlace,
   recordOfLine,
   textItem,
   type Fields,
   type ParseLine,
+  type PlacedRow,
 } from "@herdr-ade/agent-kit";
 import type {
   AgentView,
@@ -42,16 +45,10 @@ export type ConversationOptions = {
 type AgentEnd = { agentId: string; state: "done" | "failed"; summary: string | null };
 
 /** What one message adds to the conversation, read once when it arrives. */
-type Row = {
-  seq: number;
-  at: number | null;
-  startsTurn: boolean;
-  /** True for the message that ends a turn, false for one that goes on with it, undefined for one that says neither. */
-  ends: boolean | undefined;
+type Row = PlacedRow & {
   /** The agent the person works with ("build", "plan") when the message names it. */
-  agent: string | undefined;
-  items: readonly TurnItem[];
-  agentEnd: AgentEnd | undefined;
+  readonly agent: string | undefined;
+  readonly agentEnd: AgentEnd | undefined;
 };
 
 /** The agent OpenCode starts with, which is its ordinary mode. */
@@ -137,49 +134,19 @@ function readRow(line: Fields, seq: number): Row | undefined {
 const agentViewOf = (item: TurnItem): AgentView | undefined =>
   item.kind === "tool-call" && item.view.kind === "agent" ? item.view : undefined;
 
-/** The index of the first of some positions in order that is not below one. */
-function firstFrom<Entry>(entries: readonly Entry[], seq: number, seqOf: (entry: Entry) => number): number {
-  let [low, high] = [0, entries.length];
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    const entry = entries[middle];
-    if (entry !== undefined && seqOf(entry) < seq) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
-/** Puts an entry in its place among entries in order, or in the place of the one with its position. */
-function put<Entry>(entries: Entry[], entry: Entry, seqOf: (entry: Entry) => number): void {
-  const index = firstFrom(entries, seqOf(entry), seqOf);
-  const held = entries[index];
-  entries.splice(index, held !== undefined && seqOf(held) === seqOf(entry) ? 1 : 0, entry);
-}
-
-const seqOfRow = ({ seq }: Row): number => seq;
-
 /** The position of a message that says something of a sub-agent: its end, or undefined where a call starts it. */
 type AgentMark = { seq: number; end: AgentEnd | undefined };
 
 const seqOfMark = ({ seq }: AgentMark): number => seq;
 
-/** A turn drawn and the position of its first message. */
-type Drawn = { from: number; turn: Turn };
-
 /**
  * OpenCode's conversation: holds what each message adds, in the order of their positions, and draws their turns.
  *
- * A message is read once each time it arrives. Drawing builds again only the turns that hold a message that arrived since
- * the last draw, found by a binary search; every other turn stays the same object. A message at the end, which is what a
- * running turn brings, costs that turn and no more, however long the conversation is.
+ * A message is read once each time it arrives, and only the turns that changed are drawn again (see `PlacedTurns`).
  */
 export class OpenCodeConversation implements ConversationSource {
   private readonly parse: ParseLine;
-  private rows: Row[] = [];
-  private drawn: Drawn[] = [];
-  private given: readonly Turn[] = [];
-  /** The positions the messages that arrived since the last draw lie between; undefined when none did. */
-  private changed: { from: number; to: number } | undefined;
+  private readonly placed = new PlacedTurns<Row>((item, seq) => this.settled(item, seq));
   /** The calls that started or took up again each sub-agent and the ends told of it, in order. */
   private readonly marks = new Map<string, AgentMark[]>();
   /** OpenCode runs a line the person starts with an exclamation mark as a shell command. */
@@ -191,11 +158,8 @@ export class OpenCodeConversation implements ConversationSource {
   }
 
   reset(lines: readonly FollowLine[]): void {
-    this.rows = [];
-    this.drawn = [];
+    this.placed.reset([]);
     this.marks.clear();
-    this.changed = undefined;
-    this.given = [];
     this.take(lines);
   }
 
@@ -208,17 +172,14 @@ export class OpenCodeConversation implements ConversationSource {
   }
 
   turns(): readonly Turn[] {
-    if (this.changed === undefined) return this.given;
-    this.redraw(this.changed);
-    this.changed = undefined;
-    this.given = this.drawn.map(({ turn }) => turn);
-    return this.given;
+    return this.placed.turns();
   }
 
   /** The agent the person works with, when it is not the one OpenCode starts with. */
   permissionLabel(): string | undefined {
-    for (let index = this.rows.length - 1; index >= 0; index -= 1) {
-      const agent = this.rows[index]?.agent;
+    const rows = this.placed.rows();
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const agent = rows[index]?.agent;
       if (agent !== undefined) return agent === ORDINARY_AGENT ? undefined : agent;
     }
     return undefined;
@@ -226,9 +187,7 @@ export class OpenCodeConversation implements ConversationSource {
 
   private take(lines: readonly FollowLine[]): void {
     const read = lines.flatMap((line) => this.read(line) ?? []);
-    // A page that lies wholly before what is held goes in front in one step.
-    if ((read.at(-1)?.seq ?? 0) < (this.rows[0]?.seq ?? 0)) this.rows = [...read, ...this.rows];
-    else for (const row of read) put(this.rows, row, seqOfRow);
+    this.placed.put(read);
     for (const row of read) this.note(row);
   }
 
@@ -237,9 +196,8 @@ export class OpenCodeConversation implements ConversationSource {
     return record === undefined ? undefined : readRow(record, line.start);
   }
 
-  /** Marks what a message changes: its own turn and, for a sub-agent's end, the turn of the call it settles. */
+  /** Marks what a message says of a sub-agent: that a call starts it, or its end, which settles that call. */
   private note(row: Row): void {
-    this.touch(row.seq);
     for (const agentId of row.items.flatMap((item) => agentViewOf(item)?.agentId ?? []))
       this.mark(agentId, { seq: row.seq, end: undefined });
     if (row.agentEnd !== undefined) this.mark(row.agentEnd.agentId, { seq: row.seq, end: row.agentEnd });
@@ -249,11 +207,11 @@ export class OpenCodeConversation implements ConversationSource {
   private mark(agentId: string, mark: AgentMark): void {
     const marks = this.marks.get(agentId) ?? [];
     this.marks.set(agentId, marks);
-    put(marks, mark, seqOfMark);
+    putInPlace(marks, mark, seqOfMark);
     for (let index = firstFrom(marks, mark.seq, seqOfMark) - 1; index >= 0; index -= 1) {
       const before = marks[index];
       if (before === undefined || before.end !== undefined) continue;
-      this.touch(before.seq);
+      this.placed.touch(before.seq);
       return;
     }
   }
@@ -268,50 +226,6 @@ export class OpenCodeConversation implements ConversationSource {
       end = mark.end;
     }
     return end;
-  }
-
-  private touch(seq: number): void {
-    const { from, to } = this.changed ?? { from: seq, to: seq };
-    this.changed = { from: Math.min(from, seq), to: Math.max(to, seq) };
-  }
-
-  /** Draws again the turns that hold a position of the range, or come to hold it; the others stay. */
-  private redraw({ from, to }: { from: number; to: number }): void {
-    const seqOf = ({ from: seq }: Drawn): number => seq;
-    const first = firstFrom(this.drawn, from + 1, seqOf) - 1;
-    let after = firstFrom(this.drawn, to + 1, seqOf);
-    // A turn that has no message of the person's yet is joined by what comes in front of it.
-    const next = this.drawn[after];
-    if (first < 0 && next !== undefined && !this.startsTurn(next.from)) after += 1;
-    const [begin, end] = [this.drawn[first], this.drawn[after]];
-    const rows = this.rows.slice(
-      begin === undefined ? 0 : this.indexOf(begin.from),
-      end === undefined ? this.rows.length : this.indexOf(end.from),
-    );
-    const kept = Math.max(first, 0);
-    this.drawn.splice(kept, after - kept, ...this.draw(rows, end === undefined));
-  }
-
-  private indexOf(seq: number): number {
-    return firstFrom(this.rows, seq, seqOfRow);
-  }
-
-  private startsTurn(seq: number): boolean {
-    return this.rows[this.indexOf(seq)]?.startsTurn === true;
-  }
-
-  /** The turns of some messages; `last` when nothing follows them, so the last turn may still run. */
-  private draw(rows: readonly Row[], last: boolean): Drawn[] {
-    const drafts = new TurnDrafts(({ ended }) => ended || !last);
-    const starts: number[] = [];
-    for (const row of rows) {
-      for (const item of row.items) {
-        if (starts.length === 0 || item.kind === "person") starts.push(row.seq);
-        drafts.add(this.settled(item, row.seq), row.at);
-      }
-      drafts.touch(row.at, row.ends);
-    }
-    return drafts.turns().map((turn, index) => ({ from: starts[index] ?? 0, turn }));
   }
 
   /** A sub-agent's call with the end that was told after it; any other item as it is. */
