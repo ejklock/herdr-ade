@@ -220,7 +220,10 @@ export type Turn = {
 export interface ConversationSource {
   /** Replaces everything with these lines: the follower's `open()` lines, or a `reset` answer of `next()`. */
   reset(lines: readonly FollowLine[]): void;
-  /** Adds the lines after the last one held: a `next()` answer. A line held already is left as it is. */
+  /**
+   * Adds the lines after the last one held: a `next()` answer. A line held already is left as it is, or replaced where the
+   * agent writes a message again.
+   */
   append(lines: readonly FollowLine[]): void;
   /** Adds the lines before the earliest one held: an `earlier()` answer. A line held already is left as it is. */
   prepend(lines: readonly FollowLine[]): void;
