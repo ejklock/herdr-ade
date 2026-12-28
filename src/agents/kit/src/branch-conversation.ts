@@ -4,6 +4,7 @@
 import type { ConversationSource, FollowLine, ToolCallItem, Turn, TurnItem } from "@herdr-ade/agent-port";
 import { AnsweredCalls } from "./answered-calls.ts";
 import { recordOfLine, type Fields, type ParseLine } from "./record-fields.ts";
+import type { AgentEnd } from "./told-conversation.ts";
 import { TurnDrafts, type ItemPlace } from "./turn-drafts.ts";
 
 /** What one entry adds to the conversation, kept so its line is never read again. */
@@ -21,6 +22,8 @@ export type BranchEntry<Answer extends object> = {
   readonly items: readonly TurnItem[];
   /** What it tells of the calls asked before it. */
   readonly answers: readonly { readonly callId: string; readonly answer: Answer }[];
+  /** How sub-agents that worked on after their call was answered ended; absent when it tells of none. */
+  readonly agentEnds?: readonly { readonly agentId: string; readonly end: AgentEnd }[];
 };
 
 /** How an agent's entries are read. */
@@ -29,6 +32,8 @@ export type EntryReader<Answer extends object> = {
   entryOf(record: Fields): BranchEntry<Answer> | undefined;
   /** A call with what answered it. */
   settle(call: ToolCallItem, answer: Answer): ToolCallItem;
+  /** The sub-agent a call left at work, by the name its end is told with; absent for an agent that tells of none. */
+  startedBy?(answer: Answer): string | undefined;
 };
 
 /** What such a conversation can be given in place of its defaults. */
@@ -50,19 +55,27 @@ const continues = (node: Node<object>, tip: Node<object>): boolean =>
 const hasPendingCall = (items: readonly TurnItem[]): boolean =>
   items.some((item) => item.kind === "tool-call" && item.result === null);
 
+/** A call with where it lies. */
+type HeldCall = { readonly call: ToolCallItem; readonly place: ItemPlace };
+
 /** The turns of the entries of a branch, added in the order they were written. */
 class DrawnTurns<Answer extends object> {
   private readonly calls: AnsweredCalls<Answer>;
   private readonly drafts = new TurnDrafts(({ ended, items }) => ended && !hasPendingCall(items));
   /** The calls that have no result yet, by id, each with where it lies. */
-  private readonly waiting = new Map<string, { call: ToolCallItem; place: ItemPlace }>();
+  private readonly waiting = new Map<string, HeldCall>();
+  /** The calls whose sub-agent is still at work, by the sub-agent's id. */
+  private readonly working = new Map<string, HeldCall>();
+  private readonly startedBy: (answer: Answer) => string | undefined;
 
   /**
    * @param {readonly Node<Answer>[]} branch - The entries, in the order they were written.
    * @param {AnsweredCalls<Answer>} calls - The calls read so far, shared by every drawing of the conversation.
+   * @param {EntryReader<Answer>} reader - Tells the sub-agent a call left at work.
    */
-  constructor(branch: readonly Node<Answer>[], calls: AnsweredCalls<Answer>) {
+  constructor(branch: readonly Node<Answer>[], calls: AnsweredCalls<Answer>, reader: EntryReader<Answer>) {
     this.calls = calls;
+    this.startedBy = (answer) => reader.startedBy?.(answer);
     for (const node of branch) this.add(node);
   }
 
@@ -72,12 +85,13 @@ class DrawnTurns<Answer extends object> {
   }
 
   /** Adds the entry that continues the last one. */
-  add({ items, answers, at, ends }: Node<Answer>): void {
+  add({ items, answers, agentEnds = [], at, ends }: Node<Answer>): void {
     for (const item of items) {
       const place = this.drafts.add(item, at);
       if (item.kind === "tool-call") this.waiting.set(item.callId, { call: item, place });
     }
     for (const { callId, answer } of answers) this.settle(callId, answer);
+    for (const { agentId, end } of agentEnds) this.endAgent(agentId, end);
     if (items.length > 0 || answers.length > 0 || ends !== undefined) this.drafts.touch(at, ends);
   }
 
@@ -86,7 +100,18 @@ class DrawnTurns<Answer extends object> {
     const held = this.waiting.get(callId);
     if (held === undefined) return;
     this.waiting.delete(callId);
-    this.drafts.replace(held.place, this.calls.of(held.call, answer));
+    const call = this.calls.of(held.call, answer);
+    this.drafts.replace(held.place, call);
+    const agentId = this.startedBy(answer);
+    if (agentId !== undefined) this.working.set(agentId, { call, place: held.place });
+  }
+
+  /** Has the call that left a sub-agent at work tell how it ended; the end of one not held is left out. */
+  private endAgent(agentId: string, end: AgentEnd): void {
+    const held = this.working.get(agentId);
+    if (held?.call.view.kind !== "agent") return;
+    this.working.delete(agentId);
+    this.drafts.replace(held.place, { ...held.call, view: { ...held.call.view, ...end } });
   }
 }
 
@@ -142,7 +167,7 @@ export class BranchConversation<Answer extends object> implements ConversationSo
   }
 
   turns(): readonly Turn[] {
-    this.drawn ??= new DrawnTurns(this.chain(), this.calls);
+    this.drawn ??= new DrawnTurns(this.chain(), this.calls, this.reader);
     return this.drawn.turns();
   }
 
