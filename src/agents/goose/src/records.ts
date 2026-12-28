@@ -13,21 +13,15 @@ import {
   nameOf,
   personItems,
   textItem,
+  type AgentEnd,
   type Fields,
-  type PlacedRow,
+  type ToldRow,
 } from "@herdr-ade/agent-kit";
 import type { TextPart, TurnItem } from "@herdr-ade/agent-port";
 import { toolViewOf, wasStopped, type Outcome } from "./tool-views.ts";
 
-/** How a sub-agent ended, and what it said last. */
-export type AgentEnd = { readonly state: "done" | "failed"; readonly summary: string | null };
-
 /** What a message adds to the conversation. */
-export type Entry = PlacedRow & {
-  /** What it tells of the calls asked before it. */
-  readonly told: readonly { readonly callId: string; readonly outcome: Outcome }[];
-  readonly agentEnds: readonly { readonly agentId: string; readonly end: AgentEnd }[];
-};
+type Entry = ToldRow<Outcome>;
 
 type Added = Partial<Omit<Entry, "seq" | "at">>;
 
