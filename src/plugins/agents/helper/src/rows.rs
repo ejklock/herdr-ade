@@ -1,5 +1,5 @@
 //! The messages of a session an agent keeps in a database, each printed as a line of JSON, and where to go on from. What the
-//! agent's own commands (`opencode-rows`, `goose-rows`) share: which messages are asked for, the form of the answer and the
+//! agent's own commands (`opencode-rows`, `goose-rows`, `crush-rows`, `hermes-rows`) share: which messages are asked for, the form of the answer and the
 //! wait. What a message is and when one changed is the agent's, told by its [`Talk`].
 
 use crate::args::number;
@@ -86,6 +86,13 @@ pub(crate) fn raw(data: &str) -> &str {
 
 pub(crate) fn quoted(text: &str) -> String {
     serde_json::Value::from(text).to_string()
+}
+
+/// A sum in which another number, or another order of the same ones, gives another sum (FNV-1a), of 49 bits, which fit in the
+/// fifteen digits a position may have.
+pub(crate) fn sum(numbers: impl Iterator<Item = i64>) -> i64 {
+    let hash = numbers.flat_map(i64::to_le_bytes).fold(0xcbf2_9ce4_8422_2325_u64, |sum, byte| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    i64::try_from(hash >> 15).unwrap_or(0)
 }
 
 /// One message, ready to be printed.

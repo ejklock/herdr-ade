@@ -13,6 +13,7 @@
       },
       "kimi": { "name": "Bash", "arguments": { "command": "sleep 600" } },
       "crush": { "name": "bash", "arguments": { "command": "sleep 600", "description": "Wait" } },
+      "hermes": { "name": "terminal", "arguments": { "command": "sleep 600" } },
       "goose": { "name": "shell", "arguments": { "command": "sleep 600" } },
       "opencode2": {
         "name": "shell",
@@ -89,6 +90,7 @@
       "name": "bash",
       "arguments": { "command": "echo fake-tool-ok | tee said.txt", "description": "Say it" }
     },
+    "hermes": { "name": "terminal", "arguments": { "command": "echo fake-tool-ok | tee said.txt" } },
     "prime": { "name": "python_repl", "arguments": { "code": "print('fake-tool-ok')" } },
     "claude": {
       "name": "Bash",

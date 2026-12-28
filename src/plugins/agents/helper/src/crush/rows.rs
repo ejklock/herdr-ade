@@ -13,7 +13,7 @@
 use super::files::pasted_text;
 use super::store::{self, sql};
 use crate::failure::Failure;
-use crate::rows::{self, Bounds, Change, Cursor, Line, MOST_MESSAGES, Page, Talk, Wanted, quoted};
+use crate::rows::{self, Bounds, Change, Cursor, Line, MOST_MESSAGES, Page, Talk, Wanted, quoted, sum};
 use crate::sqlite::Opened;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -83,13 +83,6 @@ struct Spent {
 struct Session<'a> {
     database: &'a Connection,
     id: &'a str,
-}
-
-/// A sum in which another number, or another order of the same ones, gives another sum (FNV-1a), of 49 bits, which fit in the
-/// fifteen digits a position may have.
-fn sum(numbers: impl Iterator<Item = i64>) -> i64 {
-    let hash = numbers.flat_map(i64::to_le_bytes).fold(0xcbf2_9ce4_8422_2325_u64, |sum, byte| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
-    i64::try_from(hash >> 15).unwrap_or(0)
 }
 
 impl Session<'_> {

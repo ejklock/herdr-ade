@@ -1,7 +1,7 @@
 #!/bin/bash
-# Runs in the chat's Docker harness (run.sh pi-chat, pig-chat, omp-chat, prime-chat, kimi-chat, crush-chat): the chat on a terminal
-# whose agent tells Herdr its conversation: Pi, one of Pi's format (PiG, oh-my-pi, Prime), Kimi Code or Crush.
-# usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush>
+# Runs in the chat's Docker harness (run.sh pi-chat, pig-chat, omp-chat, prime-chat, kimi-chat, crush-chat, hermes-chat): the chat on a terminal
+# whose agent tells Herdr its conversation: Pi, one of Pi's format (PiG, oh-my-pi, Prime), Kimi Code, Crush or Hermes.
+# usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush|hermes>
 # The machine is a second herdr-core reached through `hc machine add --via`, as in paste-proof.sh, but it runs as the user
 # `tester`: a core that runs as root gives its programs no way to tell. The agent runs in a terminal on it, on the fake
 # model server. The accessibility tree names no text of the conversation, so what the chat follows is read from the
@@ -14,12 +14,14 @@
 #   3. The first message, typed in the card, reaches the agent, which calls its tool and answers; the chat then follows the
 #      file the agent writes to, and the usage shared for the terminal is the agent's own, with tokens, or the cost for Crush.
 #   4. After `/new` typed in the card, the next message starts another file, and the chat follows that one. Crush keeps its
-#      sessions in one database and takes ctrl+n in its terminal: the chat then empties before the next message.
+#      sessions in one database and takes ctrl+n in its terminal: the chat then empties before the next message. Hermes
+#      asks in its terminal whether the conversation may be left, and keeps its sessions in one database too.
 #   5. Stop in the card ends a turn that waits for a long command (Prime, whose Python does not start offline, has none).
 #   6. Kimi Code and Crush ask before they run the tool: a message typed in the card meanwhile is not sent, and the command stays
 #      unanswered until it is allowed in the terminal. A line after an exclamation mark runs as a shell command, and once
 #      the first session is chosen in the agent's own list the chat follows it again.
-#   7. The toggle gives the pane back to the agent's terminal, whose screen shows the last answer.
+#   7. `/resume` in Hermes, typed in the card, brings the first conversation back, and the chat follows it.
+#   8. The toggle gives the pane back to the agent's terminal, whose screen shows the last answer.
 # Shots go to /out/<agent>-chat/shots, the log to /out/<agent>-chat/<agent>-chat-proof.log. The report ends with the count of passed,
 # failed and skipped checks.
 # shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
@@ -41,10 +43,11 @@ case $AGENT in
   prime) NAME=Prime SOURCE=prime PROGRAM=/opt/prime/prime-agent READY=subagents ;;
   kimi) NAME='Kimi Code' SOURCE=kimi PROGRAM='env KIMI_DISABLE_TELEMETRY=1 KIMI_CODE_NO_AUTO_UPDATE=1 /opt/kimi/kimi' READY=fake-model ;;
   crush) NAME=Crush SOURCE=crush PROGRAM=/opt/crush/crush READY=Ready ;;
-  *) echo "usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush>" >&2; exit 2 ;;
+  hermes) NAME=Hermes SOURCE=hermes PROGRAM=/opt/hermes/.venv/bin/hermes READY=fake-model ;;
+  *) echo "usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush|hermes>" >&2; exit 2 ;;
 esac
 SERVER=pi
-case $AGENT in prime | kimi | crush) SERVER=$AGENT ;; esac
+case $AGENT in prime | kimi | crush | hermes) SERVER=$AGENT ;; esac
 OUT=/out/$AGENT-chat
 SHOTS=$OUT/shots
 MACHINE=other
@@ -54,6 +57,7 @@ MACHINE_RUNTIME=/tmp/xdg-b
 CONFIG=$MACHINE_HOME/.$AGENT/agent
 [ "$AGENT" != kimi ] || CONFIG=$MACHINE_HOME/.kimi-code
 [ "$AGENT" != crush ] || CONFIG=$MACHINE_HOME/.config/crush
+[ "$AGENT" != hermes ] || CONFIG=$MACHINE_HOME/.hermes
 SESSIONS=$CONFIG/sessions
 # shellcheck disable=SC2034 # read by probe-lib.sh
 PROBE_LOG=/tmp/pane-probe.log
@@ -122,6 +126,20 @@ for row in sqlite3.connect("file:/work/.crush/crush.db?mode=ro", uri=True).execu
   session_holds() { [ "$(rows "select count(*) from messages where session_id = ? and instr(parts, ?) > 0" "$1" "$2")" -gt 0 ]; }
   followed() { pgrep -u "$MACHINE_USER" -af 'reader-helper crush-rows' | grep -oE 'crush[.]db [0-9a-f-]+' | cut -d' ' -f2 | sort -u; }
 fi
+if [ "$AGENT" = hermes ]; then
+  # Hermes keeps every session in one database, those of its sub-agents among them.
+  rows() {
+    python3 -I -c 'import sqlite3, sys
+for row in sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).execute(sys.argv[2], sys.argv[3:]): print(*row)' "$CONFIG/state.db" "$@" 2> /dev/null
+  }
+  newest_session() { rows "select session_id from messages order by id desc limit 1"; }
+  oldest_session() { rows "select session_id from messages order by id limit 1"; }
+  session_count() { rows "select count(distinct session_id) from messages"; }
+  session_holds() {
+    [ "$(rows "select count(*) from messages where session_id = ? and instr(coalesce(content, '') || coalesce(tool_calls, '') || coalesce(finish_reason, ''), ?) > 0" "$1" "$2")" -gt 0 ]
+  }
+  followed() { pgrep -u "$MACHINE_USER" -af 'reader-helper hermes-rows' | grep -oE 'state[.]db [A-Za-z0-9_-]+' | cut -d' ' -f2 | sort -u; }
+fi
 follows_only() { [ "$(followed)" = "$1" ]; }
 # say <text>: types a message in the chat's card and sends it.
 say() {
@@ -146,6 +164,10 @@ configure_agent() {
     mkdir -p /work/.crush
     touch /work/.crush/init
     cp /agents/crush/crush.json "$CONFIG/"
+    return
+  fi
+  if [ "$AGENT" = hermes ]; then
+    cp /agents/hermes/config.yaml "$CONFIG/"
     return
   fi
   if [ "$AGENT" = omp ]; then
@@ -214,7 +236,7 @@ start_agent() {
     wait_for "Kimi Code to ask whether it may trust /work" 60 screen_has "$TERM_ID" 'Trust and continue' || { hc read "$TERM_ID" >&2; harness_fails "Kimi Code did not ask whether it may trust /work"; }
     hc keys "$TERM_ID" enter > /dev/null
   fi
-  wait_for "$NAME to take input in $TERM_ID" 60 screen_has "$TERM_ID" "$READY" || { hc read "$TERM_ID" >&2; harness_fails "$NAME did not take input on the machine"; }
+  wait_for "$NAME to take input in $TERM_ID" 120 screen_has "$TERM_ID" "$READY" || { hc read "$TERM_ID" >&2; harness_fails "$NAME did not take input on the machine"; }
   app_do tab.new '{"mod":"pane-probe"}' > /dev/null
   wait_for "the probe's first record" 30 grep -q '"what":"state"' "$PROBE_LOG" || harness_fails "the probe logged nothing"
   app_do tab.select "{\"id\":\"$TAB\"}" > /dev/null
@@ -242,7 +264,8 @@ open_chat() {
     fact "the chat opens on a Prime with no message yet, with its card, and follows the file it started with"
     return
   fi
-  [ -z "$(followed)" ] || check_fails "the chat follows a transcript before $NAME wrote one: $(followed)"
+  # Hermes tells its session as it starts, so the chat may follow one that holds nothing yet.
+  [ -z "$(followed)" ] || { [ "$AGENT" = hermes ] && sessions_are 0; } || check_fails "the chat follows a transcript before $NAME wrote one: $(followed)"
   fact "the chat opens on $NAME with no message yet, with its card, and follows nothing"
 }
 unit "the chat opens on $NAME that has no conversation yet" --needs "the pane header offers the chat on a terminal of $NAME" open_chat
@@ -299,7 +322,15 @@ after_new() {
   local first file
   first=$(newest_session)
   if [ "$AGENT" = crush ]; then hc keys "$TERM_ID" ctrl+n > /dev/null; else say "/new"; fi
-  wait_for "$NAME's empty conversation" 30 bash -c "! hc read $TERM_ID | grep -qF 'Done: fake-tool-ok'" || check_fails "$NAME did not start a new conversation"
+  if [ "$AGENT" = hermes ]; then
+    wait_for "Hermes to ask whether to leave the conversation" 30 state_is blocked || { hc read "$TERM_ID" >&2; shot 04-not-asked.png; check_fails "Hermes did not ask about /new"; }
+    shot 04-asks.png
+    hc keys "$TERM_ID" enter > /dev/null
+    left() { screen_has "$TERM_ID" 'New session started'; }
+  else
+    left() { ! screen_has "$TERM_ID" 'Done: fake-tool-ok'; }
+  fi
+  wait_for "$NAME's empty conversation" 30 left || check_fails "$NAME did not start a new conversation"
   if [ "$AGENT" = crush ]; then
     wait_for "the chat to follow nothing" 50 follows_only "" || { shot 04-still-followed.png; check_fails "after ctrl+n the chat follows '$(followed)'"; }
   fi
@@ -322,6 +353,7 @@ HELD=$(node -p 'require("/agents/replies.json").held.prompt')
 STOPPED='"stopReason":"aborted"'
 [ "$AGENT" != kimi ] || STOPPED='"reason":"cancelled"'
 [ "$AGENT" != crush ] || STOPPED='"reason":"canceled"'
+[ "$AGENT" != hermes ] || STOPPED=interrupted
 stopped_in_file() { session_holds "$(newest_session)" "$STOPPED"; }
 stop_turn() {
   say "$HELD"
@@ -365,6 +397,17 @@ if asks; then
   unit "a shell command typed in the card runs in $NAME" --needs "Stop in the card ends a turn of $NAME" by_hand
   unit "the chat follows $NAME back to its first session" --needs "a shell command typed in the card runs in $NAME" first_again
 fi
+
+resumed() {
+  local first
+  first=$(oldest_session)
+  say "/resume 1"
+  wait_for "the chat to follow $first" 45 follows_only "$first" || { hc read "$TERM_ID" >&2; shot 05-not-followed-back.png; check_fails "the chat follows '$(followed)', not $first"; }
+  sleep 2
+  shot 05-first-again.png
+  fact "/resume in the card brings the first conversation back, and the chat follows it"
+}
+[ "$AGENT" != hermes ] || unit "the chat follows $NAME back to its first session" --needs "Stop in the card ends a turn of $NAME" resumed
 
 back_to_terminal() {
   app_do chat.toggle > /dev/null

@@ -36,6 +36,8 @@ export type ChatSupport = {
    * Ctrl+C for a harness that reports no status.
    */
   stopKeys?: readonly string[];
+  /** Those keys close the harness when it is in no turn, so the chat asks whether it is in one just before it presses them. */
+  stopKeysClose?: true;
   /**
    * The keys that have the harness take the next line as a shell command, as `hc keys` names them; empty for one that no key
    * has take it, so that the chat refuses the command; absent for one that takes a line pasted with its prefix before it.

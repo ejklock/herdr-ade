@@ -45,7 +45,7 @@ type Setup = {
   /** The reading of the prompt for the terminals' program; undefined for a program with no prompt reading. */
   prompt: { reader: ReadPrompt | undefined };
   /** The keys that stop the terminals' program; undefined for one that Herdr's own stop key stops. */
-  stop: { keys: readonly string[] | undefined };
+  stop: { keys: readonly string[] | undefined; close: boolean };
   /** The keys that have the terminals' program take a shell command; undefined for one that takes it with its prefix. */
   shell: { keys: readonly string[] | undefined };
   /** What the person chose Enter to do while the agent works. */
@@ -65,7 +65,7 @@ function setup(runTimers = false): Setup {
   const picker: Setup["picker"] = { next: null };
   const clock: Setup["clock"] = { now: 1000 };
   const prompt: Setup["prompt"] = { reader: undefined };
-  const stop: Setup["stop"] = { keys: undefined };
+  const stop: Setup["stop"] = { keys: undefined, close: false };
   const shell: Setup["shell"] = { keys: undefined };
   const chosen: Setup["chosen"] = { mode: "steer" };
   const holds: Setup["holds"] = { messages: false };
@@ -73,6 +73,7 @@ function setup(runTimers = false): Setup {
     sendMode: () => chosen.mode,
     promptReader: () => prompt.reader,
     stopKeys: () => stop.keys,
+    stopKeysClose: () => stop.close,
     shellKeys: () => shell.keys,
     holdsMessages: () => holds.messages,
     now: () => clock.now,
@@ -252,6 +253,41 @@ describe("what a press runs", () => {
       ["keys", "t1", "esc", "esc"],
       ["keys", "t2", "esc", "esc"],
     ]);
+  });
+
+  it("asks whether the agent still works before it presses stop keys that close an idle one, and presses none when it does not", async () => {
+    const { composer, calls, stop, answer } = setup();
+    [stop.keys, stop.close] = [["ctrl+c"], true];
+    const says = (status: unknown) => {
+      answer.next = async () => ({ code: 0, stdout: JSON.stringify({ address: "t1", status }), stderr: "" });
+    };
+    for (const status of [{ state: "idle" }, { state: "done" }, null]) {
+      says(status);
+      await composer.press("t1", composer.draft("t1"), "stop", "working", BANG);
+    }
+    assert.deepEqual(calls, Array(3).fill(["get", "t1", "--json"]));
+    assert.equal(composer.card("t1", "working").error, undefined);
+    says({ state: "working" });
+    await composer.interrupt("t1", "working");
+    assert.deepEqual(calls.slice(3), [
+      ["get", "t1", "--json"],
+      ["keys", "t1", "ctrl+c"],
+    ]);
+  });
+
+  it("presses no stop keys that close an idle agent, and says so, when Herdr does not tell whether it works", async () => {
+    for (const next of [
+      { code: 1, stdout: "", stderr: "no such terminal" },
+      { code: 0, stdout: "not json", stderr: "" },
+      new Error("no hc"),
+    ]) {
+      const { composer, calls, stop, answer } = setup();
+      [stop.keys, stop.close] = [["ctrl+c"], true];
+      answer.next = next;
+      await composer.press("t1", composer.draft("t1"), "stop", "working", BANG);
+      assert.deepEqual(calls, [["get", "t1", "--json"]]);
+      assert.notEqual(composer.card("t1", "working").error, undefined);
+    }
   });
 
   it("interrupts the working agent's turn for Esc as Stop does, keeping a draft the field holds", async () => {

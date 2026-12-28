@@ -39,6 +39,7 @@
     "@herdr-ade/agent-copilot": "*",
     "@herdr-ade/agent-crush": "*",
     "@herdr-ade/agent-grok": "*",
+    "@herdr-ade/agent-hermes": "*",
     "@herdr-ade/agent-gemini": "*",
     "@herdr-ade/agent-goose": "*",
     "@herdr-ade/agent-kimi": "*",

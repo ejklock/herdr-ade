@@ -40,6 +40,12 @@ describe("the keys pressed in a terminal", () => {
     assert.equal(listed().reads.stopKeys("gone"), undefined);
   });
 
+  it("are asked for only in a turn, to stop it, for a program they would close", () => {
+    assert.equal(readsOf("goose").stopKeysClose("t1"), true);
+    assert.equal(readsOf("grok").stopKeysClose("t1"), false);
+    assert.equal(listed().reads.stopKeysClose("gone"), false);
+  });
+
   it("are, before a shell command, those of the program it runs, an empty list for one that takes none and nothing for one that takes it pasted", () => {
     assert.deepEqual(readsOf("grok").shellKeys("t1"), ["shift+1"]);
     assert.deepEqual(readsOf("antigravity").shellKeys("t1"), []);

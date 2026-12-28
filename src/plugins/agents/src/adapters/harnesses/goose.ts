@@ -24,6 +24,8 @@ export const goose: HarnessAdapter = {
     prompt: undefined,
     requests: undefined,
     stopKeys: STOP_KEYS,
+    // At its prompt the same key ends goose.
+    stopKeysClose: true,
     shellKeys: [],
     // Measured on 1.64.0: what is typed during a turn becomes one message of the next, a command among it too, and is lost
     // when the turn is stopped.
