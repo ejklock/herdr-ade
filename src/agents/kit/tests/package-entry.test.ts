@@ -21,6 +21,7 @@ describe("the agent kit", () => {
         "antigravity",
         "kimi",
         "goose",
+        "crush",
         "toolUse",
         "tool_use",
       ])

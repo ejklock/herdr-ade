@@ -37,6 +37,7 @@
     "@herdr-ade/agent-claude-code": "*",
     "@herdr-ade/agent-codex": "*",
     "@herdr-ade/agent-copilot": "*",
+    "@herdr-ade/agent-crush": "*",
     "@herdr-ade/agent-grok": "*",
     "@herdr-ade/agent-gemini": "*",
     "@herdr-ade/agent-goose": "*",
