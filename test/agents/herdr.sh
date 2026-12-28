@@ -1712,6 +1712,20 @@ press_card_button() {
   fi
 }
 
+# press_until <seconds> <what> <label> <button name> <x> <y> <command...>: presses a card's button and waits for the command
+# to hold. The app can take a press through the tree and do nothing with it, when it draws the button anew meanwhile, so a
+# press with no effect is made once more, and the log says so. For a button that is safe to press twice.
+press_until() {
+  local seconds=$1 what=$2
+  local -a button=("${@:3:4}")
+  shift 6
+  press_card_button "${button[@]}"
+  wait_for "$what" "$seconds" "$@" && return 0
+  echo "${button[0]}: the press had no effect, so it is made again"
+  press_card_button "${button[@]}"
+  wait_for "$what" "$seconds" "$@"
+}
+
 check_shell_mark() {
 # --- The request card. The fake model answers the questions prompt with an AskUserQuestion call of two questions, the
 # first of which takes several options, and the single prompt with one question. While Claude Code waits, the chat
@@ -2062,8 +2076,7 @@ picker_asked_again() {
 attach_through_card() {
   local asked
   asked=$(picker_requests)
-  press_card_button "attach" "Attach files" "$ATTACH_X" "$ATTACH_Y"
-  wait_for "the picker to ask the portal for a file chooser" 30 picker_asked_again "$asked" || { echo "the picker never asked the portal to open a file chooser; the stand-in logged:" >&2; cat /tmp/portal.log >&2; exit 1; }
+  press_until 30 "the picker to ask the portal for a file chooser" "attach" "Attach files" "$ATTACH_X" "$ATTACH_Y" picker_asked_again "$asked" || { echo "the picker never asked the portal to open a file chooser; the stand-in logged:" >&2; cat /tmp/portal.log >&2; exit 1; }
   echo "portal: $(grep '^OpenFile' /tmp/portal.log | tail -n 1)"
   sleep 3
   at_chat $((WINDOW_W / 2)) 300
@@ -2173,7 +2186,8 @@ attach_through_card "$SHOTS/card-attached.png"
 # right end of the chip's first row). The card reads as it did before the file was attached, and nothing was sent.
 REMOVE_X=514
 REMOVE_Y=736
-press_card_button "remove chip" "Remove $ATTACH_NAME" "$REMOVE_X" "$REMOVE_Y"
+chip_gone() { ! timeout 20 python3 /agents/atspi.py find "Remove $ATTACH_NAME" 1; }
+press_until 5 "the chip to go" "remove chip" "Remove $ATTACH_NAME" "$REMOVE_X" "$REMOVE_Y" chip_gone || true
 sleep 1
 at_chat $((WINDOW_W / 2)) 300
 card_shot "$SHOTS/card-detached.png"

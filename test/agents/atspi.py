@@ -23,13 +23,14 @@ ACCESSIBLE = "org.a11y.atspi.Accessible"
 ACTION = "org.a11y.atspi.Action"
 COMPONENT = "org.a11y.atspi.Component"
 PROPERTIES = "org.freedesktop.DBus.Properties"
+UNKNOWN_OBJECT = "org.freedesktop.DBus.Error.UnknownObject"
 ROOT = ("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root")
 WINDOW_COORDINATES = 1
 MAX_DEPTH = 60
 FIND_SECONDS = 15
 # Every D-Bus call carries this deadline, so one unresponsive application cannot hold a poll past the wait it serves.
 CALL_SECONDS = 2
-# How many times `find` looks a button up again when it vanished before its extents were read.
+# How many times `find` and `press` look a button up again when it vanished before it was asked or pressed.
 FIND_TRIES = 5
 POLL_SECONDS = 0.5
 
@@ -176,6 +177,39 @@ def find_extents(connection, name, seconds):
     return 1
 
 
+def press_button(connection, name, seconds):
+    """Runs the first action of the one button of that name.
+
+    The button is looked up again, up to `FIND_TRIES` times, when the bus names an object it no longer has, as in
+    `find_extents`: nothing was pressed then. Any other failure ends it, since the action may have run.
+
+    :param connection: The accessibility bus connection.
+    :param str name: The accessible name of the button.
+    :param float seconds: How long each lookup waits for the first match.
+    :returns: 0 once the application took the action, 1 when no one button of that name is found, it keeps vanishing or it
+        refused.
+    :raises dbus.DBusException: When the application answered with another failure, or not in time.
+    """
+    for attempt in range(FIND_TRIES):
+        button = find_one_button(connection, name, seconds)
+        if button is None:
+            return 1
+        action = dbus.Interface(connection.get_object(button[0], button[1], introspect=False), ACTION)
+        try:
+            taken = action.DoAction(0, timeout=CALL_SECONDS)
+        except dbus.DBusException as error:
+            if error.get_dbus_name() != UNKNOWN_OBJECT:
+                raise
+            print(f"the button {name!r} vanished before it was pressed (try {attempt + 1}): {error}", file=sys.stderr)
+            time.sleep(POLL_SECONDS)
+            continue
+        if taken:
+            return 0
+        print(f"the button {name!r} refused its action {action.GetName(0, timeout=CALL_SECONDS)!r}", file=sys.stderr)
+        return 1
+    return 1
+
+
 def wait_for_name(connection, name, seconds):
     """Waits for the tree to hold a node of any role with that accessible name.
 
@@ -232,15 +266,7 @@ def main(argv):
             return 0 if wait_for_name(connection, argv[1], seconds) else 1
         if command == "find":
             return find_extents(connection, argv[1], seconds)
-        button = find_one_button(connection, argv[1], seconds)
-        if button is None:
-            return 1
-        obj = connection.get_object(button[0], button[1], introspect=False)
-        action = dbus.Interface(obj, ACTION)
-        if not action.DoAction(0, timeout=CALL_SECONDS):
-            print(f"the button {argv[1]!r} refused its action {action.GetName(0, timeout=CALL_SECONDS)!r}", file=sys.stderr)
-            return 1
-        return 0
+        return press_button(connection, argv[1], seconds)
     finally:
         connection.close()
 
