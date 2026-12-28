@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi and Prime, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime and Kimi Code, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -164,5 +164,13 @@ RUN mkdir -p /opt/prime \
  && echo "${PRIME_SHA256}  /tmp/prime.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/prime.tar.gz -C /opt/prime \
  && rm /tmp/prime.tar.gz && chmod -R a+rX /opt/prime
+
+# Kimi Code from the address its installer reads, with the sum its manifest gives. npm's needs a newer Node than the image has.
+ARG KIMI_VERSION=2.11.1
+ARG KIMI_SHA256=1b428052374b7f1c2b5753bccdc4f7a2d07837982f83213664a3ae798126b218
+RUN mkdir -p /opt/kimi \
+ && curl -fsSL "https://code.kimi.com/kimi-code/binaries/${KIMI_VERSION}/kimi-code-linux-x64" -o /opt/kimi/kimi \
+ && echo "${KIMI_SHA256}  /opt/kimi/kimi" | sha256sum -c - \
+ && chmod 755 /opt/kimi/kimi
 
 COPY serve.mjs /opt/fake-server/serve.mjs

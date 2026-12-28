@@ -1,7 +1,7 @@
 #!/bin/bash
-# Runs in the chat's Docker harness (run.sh pi-chat, pig-chat, omp-chat, prime-chat): the chat on a terminal whose Pi, or
-# whose agent of Pi's format (PiG, oh-my-pi, Prime), tells Herdr its conversation.
-# usage: pi-chat-proof.sh <pi|pig|omp|prime>
+# Runs in the chat's Docker harness (run.sh pi-chat, pig-chat, omp-chat, prime-chat, kimi-chat): the chat on a terminal
+# whose agent tells Herdr its conversation: Pi, one of Pi's format (PiG, oh-my-pi, Prime) or Kimi Code.
+# usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi>
 # The machine is a second herdr-core reached through `hc machine add --via`, as in paste-proof.sh, but it runs as the user
 # `tester`: a core that runs as root gives its programs no way to tell. The agent runs in a terminal on it, on the fake
 # model server. The accessibility tree names no text of the conversation, so what the chat follows is read from the
@@ -15,7 +15,10 @@
 #      file the agent writes to, and the usage shared for the terminal is the agent's own, with tokens.
 #   4. After `/new` typed in the card, the next message starts another file, and the chat follows that one.
 #   5. Stop in the card ends a turn that waits for a long command (Prime, whose Python does not start offline, has none).
-#   6. The toggle gives the pane back to the agent's terminal, whose screen shows the last answer.
+#   6. Kimi Code asks before it runs its tool: a message typed in the card meanwhile is not sent, and the command stays
+#      unanswered until it is allowed in the terminal. A line after an exclamation mark runs as a shell command, and once
+#      the first session is chosen in Kimi's own list the chat follows it again.
+#   7. The toggle gives the pane back to the agent's terminal, whose screen shows the last answer.
 # Shots go to /out/<agent>-chat/shots, the log to /out/<agent>-chat/<agent>-chat-proof.log. The report ends with the count of passed,
 # failed and skipped checks.
 # shellcheck disable=SC2329 # each check and its helpers run through unit and wait_for, which shellcheck cannot follow
@@ -35,10 +38,11 @@ case $AGENT in
   pig) NAME=PiG SOURCE=pig PROGRAM=/opt/pig/pig READY=128k ;;
   omp) NAME=oh-my-pi SOURCE=oh-my-pi PROGRAM=/opt/omp/omp READY='Fake model' ;;
   prime) NAME=Prime SOURCE=prime PROGRAM=/opt/prime/prime-agent READY=subagents ;;
-  *) echo "usage: pi-chat-proof.sh <pi|pig|omp|prime>" >&2; exit 2 ;;
+  kimi) NAME='Kimi Code' SOURCE=kimi PROGRAM='env KIMI_DISABLE_TELEMETRY=1 KIMI_CODE_NO_AUTO_UPDATE=1 /opt/kimi/kimi' READY=fake-model ;;
+  *) echo "usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi>" >&2; exit 2 ;;
 esac
 SERVER=pi
-[ "$AGENT" != prime ] || SERVER=prime
+case $AGENT in prime | kimi) SERVER=$AGENT ;; esac
 OUT=/out/$AGENT-chat
 SHOTS=$OUT/shots
 MACHINE=other
@@ -46,6 +50,7 @@ MACHINE_USER=tester
 MACHINE_HOME=/home/tester
 MACHINE_RUNTIME=/tmp/xdg-b
 CONFIG=$MACHINE_HOME/.$AGENT/agent
+[ "$AGENT" != kimi ] || CONFIG=$MACHINE_HOME/.kimi-code
 SESSIONS=$CONFIG/sessions
 # shellcheck disable=SC2034 # read by probe-lib.sh
 PROBE_LOG=/tmp/pane-probe.log
@@ -92,7 +97,7 @@ shot() {
   echo "shot: $1"
 }
 
-# newest_session: the Pi session file written last on the machine.
+# newest_session: the agent's session file written last on the machine.
 newest_session() { find "$SESSIONS" -name '*.jsonl' -type f -printf '%T@ %p\n' 2> /dev/null | sort -rn | head -1 | cut -d' ' -f2-; }
 session_count() { find "$SESSIONS" -name '*.jsonl' -type f 2> /dev/null | wc -l; }
 sessions_are() { [ "$(session_count)" = "$1" ]; }
@@ -114,6 +119,10 @@ report_start "$AGENT-chat"
 
 # configure_agent: the agent's provider in its documented place, with the questions of its first run answered.
 configure_agent() {
+  if [ "$AGENT" = kimi ]; then
+    cp /agents/kimi/config.toml "$CONFIG/"
+    return
+  fi
   if [ "$AGENT" = omp ]; then
     cp /agents/pi/models.json "$CONFIG/models.yml"
     printf 'setupVersion: 3\nmodelRoles:\n  default: fake/fake-model\n' > "$CONFIG/config.yml"
@@ -176,6 +185,10 @@ start_agent() {
   TAB=$(echo "$answer" | field tab)
   TERM_ID=$(echo "$answer" | field terminal)
   [ -n "$TAB" ] && [ -n "$TERM_ID" ] || harness_fails "space.new answered no tab and terminal: $answer"
+  if [ "$AGENT" = kimi ]; then
+    wait_for "Kimi Code to ask whether it may trust /work" 60 screen_has "$TERM_ID" 'Trust and continue' || { hc read "$TERM_ID" >&2; harness_fails "Kimi Code did not ask whether it may trust /work"; }
+    hc keys "$TERM_ID" enter > /dev/null
+  fi
   wait_for "$NAME to take input in $TERM_ID" 60 screen_has "$TERM_ID" "$READY" || { hc read "$TERM_ID" >&2; harness_fails "$NAME did not take input on the machine"; }
   app_do tab.new '{"mod":"pane-probe"}' > /dev/null
   wait_for "the probe's first record" 30 grep -q '"what":"state"' "$PROBE_LOG" || harness_fails "the probe logged nothing"
@@ -209,9 +222,34 @@ open_chat() {
 }
 unit "the chat opens on $NAME that has no conversation yet" --needs "the pane header offers the chat on a terminal of $NAME" open_chat
 
+# allow_tool: allows the command of Kimi Code in its terminal, which no other of these agents asks about.
+state_is() { probe_holds "d.terminals.some(t => t.address === \"$TERM_ID\" && JSON.stringify(t.status ?? '').includes('$1'))"; }
+allow_tool() {
+  [ "$AGENT" = kimi ] || return 0
+  wait_for "Kimi Code to ask" 30 state_is blocked || { hc read "$TERM_ID" >&2; check_fails "Kimi Code did not ask to run its command"; }
+  sleep 1
+  hc keys "$TERM_ID" enter > /dev/null
+}
+
+UNSENT="Not while it asks"
+asks_first() {
+  say "$PROMPT"
+  wait_for "Kimi Code to ask" 60 state_is blocked || { hc read "$TERM_ID" >&2; check_fails "Kimi Code did not ask to run its command"; }
+  sleep 2
+  shot 03-asks.png
+  say "$UNSENT"
+  sleep 3
+  shot 03-not-sent.png
+  state_is blocked || { hc read "$TERM_ID" >&2; check_fails "a message typed while Kimi Code asks answered it"; }
+  if screen_has "$TERM_ID" "$UNSENT"; then check_fails "a message typed while Kimi Code asks reached its terminal"; fi
+  fact "a message typed while Kimi Code asks is not sent, and the command stays unanswered"
+  xdotool key ctrl+a BackSpace
+}
+
 first_message() {
   local file
-  say "$PROMPT"
+  if [ "$AGENT" = kimi ]; then asks_first; else say "$PROMPT"; fi
+  allow_tool
   wait_for "$NAME's answer in its session file" 60 session_answered || { hc read "$TERM_ID" >&2; check_fails "$NAME did not answer the message typed in the card"; }
   file=$(newest_session)
   grep -qF "$PROMPT" "$file" || check_fails "$NAME's session file $file does not hold the typed message"
@@ -237,6 +275,7 @@ after_new() {
   shot 04-after-new.png
   wait_for "the card to be idle" 30 card_idle || check_fails "the card did not go back to Send after /new"
   say "$PROMPT"
+  allow_tool
   wait_for "a second session file" 60 sessions_are 2 || { hc read "$TERM_ID" >&2; check_fails "$NAME wrote $(session_count) session files, not 2"; }
   wait_for "$NAME's second answer" 60 session_answered || check_fails "$NAME did not answer in its new conversation"
   file=$(newest_session)
@@ -249,9 +288,12 @@ after_new() {
 unit "the chat follows $NAME to a new conversation" --needs "the first message goes to $NAME and its conversation is shown" after_new
 
 HELD=$(node -p 'require("/agents/replies.json").held.prompt')
-stopped_in_file() { grep -qF '"stopReason":"aborted"' "$(newest_session)"; }
+STOPPED='"stopReason":"aborted"'
+[ "$AGENT" != kimi ] || STOPPED='"reason":"cancelled"'
+stopped_in_file() { grep -qF "$STOPPED" "$(newest_session)"; }
 stop_turn() {
   say "$HELD"
+  allow_tool
   wait_for "the card's Stop" 30 row_shown Stop || { shot 05-no-stop.png; check_fails "the card shows no Stop while $NAME works"; }
   wait_for "the call of the long command" 30 grep -qF 'sleep 600' "$(newest_session)" || check_fails "$NAME did not call the long command"
   sleep 1
@@ -263,6 +305,32 @@ stop_turn() {
   fact "Stop in the card ends $NAME's turn, and the card takes messages again"
 }
 [ "$AGENT" = prime ] || unit "Stop in the card ends a turn of $NAME" --needs "the chat follows $NAME to a new conversation" stop_turn
+
+by_hand() {
+  local file
+  file=$(newest_session)
+  say "!echo by-hand | tr a-z A-Z"
+  wait_for "what the command printed in $file" 20 grep -qF 'BY-HAND' "$file" || { hc read "$TERM_ID" >&2; shot 05-not-run.png; check_fails "the line did not run as a shell command"; }
+  wait_for "the card to be idle" 30 card_idle || check_fails "the card did not go back to Send"
+  sleep 2
+  shot 05-by-hand.png
+  fact "a line after an exclamation mark runs as a shell command, and the session holds what it printed"
+}
+first_again() {
+  local first
+  first=$(find "$SESSIONS" -name '*.jsonl' -type f -printf '%T@ %p\n' | sort -n | head -1 | cut -d' ' -f2-)
+  say "/sessions"
+  wait_for "Kimi Code's list" 20 screen_has "$TERM_ID" "type to search" || { hc read "$TERM_ID" >&2; check_fails "Kimi Code shows no list of its sessions"; }
+  hc keys "$TERM_ID" down enter > /dev/null
+  wait_for "the chat to follow $first" 45 follows_only "$first" || { hc read "$TERM_ID" >&2; shot 05-not-followed-back.png; check_fails "the chat follows '$(followed)', not $first"; }
+  sleep 2
+  shot 05-first-again.png
+  fact "once the first session is chosen in Kimi Code's list the chat follows it, before any message"
+}
+if [ "$AGENT" = kimi ]; then
+  unit "a shell command typed in the card runs in Kimi Code" --needs "Stop in the card ends a turn of $NAME" by_hand
+  unit "the chat follows Kimi Code back to its first session" --needs "a shell command typed in the card runs in Kimi Code" first_again
+fi
 
 back_to_terminal() {
   app_do chat.toggle > /dev/null
