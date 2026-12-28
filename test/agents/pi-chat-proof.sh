@@ -1,7 +1,8 @@
 #!/bin/bash
-# Runs in the chat's Docker harness (run.sh pi-chat, pig-chat, omp-chat, prime-chat, kimi-chat, crush-chat, hermes-chat): the chat on a terminal
-# whose agent tells Herdr its conversation: Pi, one of Pi's format (PiG, oh-my-pi, Prime), Kimi Code, Crush or Hermes.
-# usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush|hermes>
+# Runs in the chat's Docker harness (run.sh pi-chat, pig-chat, omp-chat, prime-chat, kimi-chat, crush-chat, hermes-chat, command-code-chat): the chat on a terminal
+# whose agent tells Herdr its conversation: Pi, one of Pi's format (PiG, oh-my-pi, Prime), Kimi Code, Crush or Hermes; or
+# keeps a record of it for its own use: Command Code.
+# usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush|hermes|command-code>
 # The machine is a second herdr-core reached through `hc machine add --via`, as in paste-proof.sh, but it runs as the user
 # `tester`: a core that runs as root gives its programs no way to tell. The agent runs in a terminal on it, on the fake
 # model server. The accessibility tree names no text of the conversation, so what the chat follows is read from the
@@ -20,7 +21,9 @@
 #   6. Kimi Code and Crush ask before they run the tool: a message typed in the card meanwhile is not sent, and the command stays
 #      unanswered until it is allowed in the terminal. A line after an exclamation mark runs as a shell command, and once
 #      the first session is chosen in the agent's own list the chat follows it again.
-#   7. `/resume` in Hermes, typed in the card, brings the first conversation back, and the chat follows it.
+#   7. `/resume` in Hermes and Command Code, typed in the card, brings the first conversation back, the latter by a list in its
+#      terminal, and the chat follows it. Command Code writes no step before it is over, so the message whose command runs on
+#      is in no file, and stays shown in the chat past 30 s (seen in the shot).
 #   8. The toggle gives the pane back to the agent's terminal, whose screen shows the last answer.
 # Shots go to /out/<agent>-chat/shots, the log to /out/<agent>-chat/<agent>-chat-proof.log. The report ends with the count of passed,
 # failed and skipped checks.
@@ -44,10 +47,14 @@ case $AGENT in
   kimi) NAME='Kimi Code' SOURCE=kimi PROGRAM='env KIMI_DISABLE_TELEMETRY=1 KIMI_CODE_NO_AUTO_UPDATE=1 /opt/kimi/kimi' READY=fake-model ;;
   crush) NAME=Crush SOURCE=crush PROGRAM=/opt/crush/crush READY=Ready ;;
   hermes) NAME=Hermes SOURCE=hermes PROGRAM=/opt/hermes/.venv/bin/hermes READY=fake-model ;;
-  *) echo "usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush|hermes>" >&2; exit 2 ;;
+  command-code)
+    NAME='Command Code' SOURCE=command-code READY=fake-model OPTIONS=' --local-only --trust --yolo -m fake/fake-model'
+    PROGRAM='env COMMANDCODE_SKIP_UPDATES=1 /opt/command-code/node_modules/.bin/command-code'
+    ;;
+  *) echo "usage: pi-chat-proof.sh <pi|pig|omp|prime|kimi|crush|hermes|command-code>" >&2; exit 2 ;;
 esac
 SERVER=pi
-case $AGENT in prime | kimi | crush | hermes) SERVER=$AGENT ;; esac
+case $AGENT in prime | kimi | crush | hermes | command-code) SERVER=$AGENT ;; esac
 OUT=/out/$AGENT-chat
 SHOTS=$OUT/shots
 MACHINE=other
@@ -58,7 +65,9 @@ CONFIG=$MACHINE_HOME/.$AGENT/agent
 [ "$AGENT" != kimi ] || CONFIG=$MACHINE_HOME/.kimi-code
 [ "$AGENT" != crush ] || CONFIG=$MACHINE_HOME/.config/crush
 [ "$AGENT" != hermes ] || CONFIG=$MACHINE_HOME/.hermes
+[ "$AGENT" != command-code ] || CONFIG=$MACHINE_HOME/.commandcode
 SESSIONS=$CONFIG/sessions
+[ "$AGENT" != command-code ] || SESSIONS=$CONFIG/projects
 # shellcheck disable=SC2034 # read by probe-lib.sh
 PROBE_LOG=/tmp/pane-probe.log
 # shellcheck source=probe-lib.sh disable=SC1091 # followed with shellcheck -x; the container path is not on the host
@@ -104,11 +113,13 @@ shot() {
   echo "shot: $1"
 }
 
+# session_files: each session file on the machine after the time it was written, without what Command Code keeps beside its own.
+session_files() { find "$SESSIONS" -name '*.jsonl' ! -name '*.checkpoints.jsonl' -type f -printf '%T@ %p\n' 2> /dev/null; }
 # newest_session: the agent's session file written last on the machine.
-newest_session() { find "$SESSIONS" -name '*.jsonl' -type f -printf '%T@ %p\n' 2> /dev/null | sort -rn | head -1 | cut -d' ' -f2-; }
-session_count() { find "$SESSIONS" -name '*.jsonl' -type f 2> /dev/null | wc -l; }
+newest_session() { session_files | sort -rn | head -1 | cut -d' ' -f2-; }
+session_count() { session_files | wc -l; }
 sessions_are() { [ "$(session_count)" = "$1" ]; }
-oldest_session() { find "$SESSIONS" -name '*.jsonl' -type f -printf '%T@ %p\n' | sort -n | head -1 | cut -d' ' -f2-; }
+oldest_session() { session_files | sort -n | head -1 | cut -d' ' -f2-; }
 # session_holds <session> <text>: whether what the agent wrote of the session holds the text.
 session_holds() { [ -n "$1" ] && grep -qF -- "$2" "$1"; }
 session_answered() { session_holds "$(newest_session)" 'Done: fake-tool-ok'; }
@@ -168,6 +179,10 @@ configure_agent() {
   fi
   if [ "$AGENT" = hermes ]; then
     cp /agents/hermes/config.yaml "$CONFIG/"
+    return
+  fi
+  if [ "$AGENT" = command-code ]; then
+    cp /agents/command-code/config.json /agents/command-code/providers.json "$CONFIG/"
     return
   fi
   if [ "$AGENT" = omp ]; then
@@ -354,14 +369,24 @@ STOPPED='"stopReason":"aborted"'
 [ "$AGENT" != kimi ] || STOPPED='"reason":"cancelled"'
 [ "$AGENT" != crush ] || STOPPED='"reason":"canceled"'
 [ "$AGENT" != hermes ] || STOPPED=interrupted
+[ "$AGENT" != command-code ] || STOPPED='Command aborted'
+held_runs() {
+  if [ "$AGENT" = command-code ]; then screen_has "$TERM_ID" 'sleep 600'; else session_holds "$(newest_session)" 'sleep 600'; fi
+}
 stopped_in_file() { session_holds "$(newest_session)" "$STOPPED"; }
 stop_turn() {
   say "$HELD"
   allow_tool
   wait_for "the card's Stop" 30 row_shown Stop || { shot 05-no-stop.png; check_fails "the card shows no Stop while $NAME works"; }
-  wait_for "the call of the long command" 30 session_holds "$(newest_session)" 'sleep 600' || check_fails "$NAME did not call the long command"
+  wait_for "the call of the long command" 30 held_runs || check_fails "$NAME did not call the long command"
   sleep 1
   shot 05-working.png
+  if [ "$AGENT" = command-code ]; then
+    sleep 32
+    shot 05-still-shown.png
+    if session_holds "$(newest_session)" "$HELD"; then check_fails "Command Code wrote the message before its command was over, so the shot does not show one it has yet to write"; fi
+    fact "Command Code has written nothing of a message sent over 30 s ago, whose command still runs"
+  fi
   timeout 60 python3 /agents/atspi.py press Stop 30 || check_fails "Stop could not be pressed"
   wait_for "the turn to end as stopped" 30 stopped_in_file || { hc read "$TERM_ID" >&2; check_fails "$NAME's file does not say the turn was stopped"; }
   wait_for "the card to be idle" 30 card_idle || { shot 05-not-stopped.png; check_fails "the card did not go back to Send after Stop"; }
@@ -401,13 +426,22 @@ fi
 resumed() {
   local first
   first=$(oldest_session)
-  say "/resume 1"
+  if [ "$AGENT" = command-code ]; then
+    say "/resume"
+    wait_for "Command Code's list" 20 screen_has "$TERM_ID" 'Resume Session' || { hc read "$TERM_ID" >&2; check_fails "Command Code shows no list of its sessions"; }
+    sleep 1
+    hc keys "$TERM_ID" down enter > /dev/null
+  else
+    say "/resume 1"
+  fi
   wait_for "the chat to follow $first" 45 follows_only "$first" || { hc read "$TERM_ID" >&2; shot 05-not-followed-back.png; check_fails "the chat follows '$(followed)', not $first"; }
   sleep 2
   shot 05-first-again.png
   fact "/resume in the card brings the first conversation back, and the chat follows it"
 }
-[ "$AGENT" != hermes ] || unit "the chat follows $NAME back to its first session" --needs "Stop in the card ends a turn of $NAME" resumed
+case $AGENT in
+  hermes | command-code) unit "the chat follows $NAME back to its first session" --needs "Stop in the card ends a turn of $NAME" resumed ;;
+esac
 
 back_to_terminal() {
   app_do chat.toggle > /dev/null

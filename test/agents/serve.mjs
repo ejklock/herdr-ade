@@ -1,7 +1,7 @@
 // Starts mock-llm-server for one agent on the canned replies of a replies file, through the server's documented rule
 // API. Its JSON script can only match the last user message, and Claude Code ends each request with a system message,
 // so the rule here looks at the whole conversation instead.
-// usage: node serve.mjs <claude|pi|prime|kimi|crush|hermes|goose|opencode|opencode2|codex|gemini|copilot|grok|antigravity> <port> <replies.json>
+// usage: node serve.mjs <claude|pi|prime|kimi|crush|hermes|command-code|goose|opencode|opencode2|codex|gemini|copilot|grok|antigravity> <port> <replies.json>
 import { readFileSync } from "node:fs";
 import { startMockLLM } from "mock-llm-server";
 

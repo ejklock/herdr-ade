@@ -1,0 +1,11 @@
+{
+  "provider": {
+    "fake": {
+      "name": "Fake",
+      "api": "openai-completions",
+      "baseURL": "http://127.0.0.1:8788/v1",
+      "apiKey": false,
+      "models": { "fake-model": { "name": "Fake model", "contextWindow": 128000 } }
+    }
+  }
+}
