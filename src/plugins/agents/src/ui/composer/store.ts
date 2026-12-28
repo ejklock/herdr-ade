@@ -8,6 +8,7 @@ import type { SendMode } from "#kernel/options.ts";
 import { PendingMessages, type PendingMessage, type Shown } from "#chat-view/pending.ts";
 import { MessageQueue, type QueuedMessage } from "./queue.ts";
 import type { Status } from "#chat-view/state.ts";
+import { isInTurn } from "./turn-state.ts";
 
 /** What `hc` answered: its exit code and what it printed. */
 export type HcAnswer = { code: number; stdout: string; stderr: string };
@@ -57,6 +58,8 @@ export type ComposerDeps = {
   promptReader(terminal: string): ReadPrompt | undefined;
   /** The keys that stop the turn of the program in the terminal; none, or absent, for one that Herdr's own stop key stops. */
   stopKeys?(terminal: string): readonly string[] | undefined;
+  /** Whether those keys close the program in the terminal when it is in no turn; not so when absent. */
+  stopKeysClose?(terminal: string): boolean;
   /** The keys that have the program in the terminal take the next line as a shell command; empty for one that takes none from here, undefined, or absent, for one that takes it with its prefix before it. */
   shellKeys?(terminal: string): readonly string[] | undefined;
   /** Whether the program in the terminal takes no message while it works, so each waits for the turn to end; not so when absent. */
@@ -198,6 +201,7 @@ const STATE_WORDS: Record<Status, string> = {
 const BLOCKED_HINT = "Answer in the terminal.";
 const SHELL_FILES_HINT = "Shell mode sends a command; delete the ! to send files";
 const LOCATION_UNKNOWN = "it is not known whether the terminal runs on this computer";
+const TURN_UNKNOWN = "Herdr did not say whether the agent still works";
 
 /**
  * What one terminal's card keeps while the window lives. `noticeId` tells a notice from an earlier one of the same
@@ -1299,8 +1303,20 @@ export class Composer {
     for (const terminal of this.stopped) if (!open.has(terminal)) this.stopped.delete(terminal);
   }
 
+  /** Whether the program is in a turn at this moment: the status a card was drawn with may be older than the turn's end. */
+  private async turnNow(terminal: string): Promise<"on" | "over" | { failure: string }> {
+    const asked = await this.ask(["get", terminal, "--json"]);
+    if ("failure" in asked) return asked;
+    if (asked.answer.code !== 0) return { failure: reasonOf(asked.answer) };
+    const isOn = isInTurn(asked.answer.stdout);
+    if (isOn === undefined) return { failure: TURN_UNKNOWN };
+    return isOn ? "on" : "over";
+  }
+
   /** What the Stop button and Esc run: the stop, remembered once it succeeded so that no second Stop or Esc repeats it before the agent's status changes. */
   private async stopTurn(terminal: string): Promise<string | undefined> {
+    const turn = this.deps.stopKeysClose?.(terminal) === true ? await this.turnNow(terminal) : "on";
+    if (turn !== "on") return turn === "over" ? undefined : turn.failure;
     const keys = this.deps.stopKeys?.(terminal);
     const failure = await this.run(keys === undefined ? ["interrupt", terminal] : ["keys", terminal, ...keys]);
     if (failure === undefined) this.stopped.add(terminal);

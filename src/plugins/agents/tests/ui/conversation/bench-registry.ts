@@ -120,6 +120,8 @@ export const requests: { adapter: RequestAdapter | undefined } = { adapter: unde
 export const requestAdapterFor = (): RequestAdapter | undefined => requests.adapter;
 /** The bench's program is stopped by Herdr's own stop key. */
 export const stopKeysFor = (): readonly string[] | undefined => undefined;
+/** The bench's program stays open whatever stops it. */
+export const stopKeysCloseFor = (): boolean => false;
 /** The bench's program takes a shell command with its prefix before it. */
 export const shellKeysFor = (): readonly string[] | undefined => undefined;
 /** The bench's program takes a message while it works. */

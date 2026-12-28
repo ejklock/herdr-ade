@@ -95,6 +95,14 @@ export function stopKeysFor(programKey: string): readonly string[] | undefined {
 
 /**
  * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {boolean} Whether the keys that stop the program's turn close it when it is in none.
+ */
+export function stopKeysCloseFor(programKey: string): boolean {
+  return harnessFor(programKey)?.chat?.stopKeysClose === true;
+}
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
  * @returns {readonly string[] | undefined} The keys that have the program take the next line as a shell command; none for
  *   a program that no key has take one, undefined for one that takes it with its prefix before it.
  */

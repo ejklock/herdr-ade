@@ -13,7 +13,14 @@ import {
   type TerminalRow,
 } from "#chat-view/state.ts";
 import type { AppSeen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
-import { holdsMessagesFor, promptReaderFor, requestAdapterFor, shellKeysFor, stopKeysFor } from "./registry.ts";
+import {
+  holdsMessagesFor,
+  promptReaderFor,
+  requestAdapterFor,
+  shellKeysFor,
+  stopKeysCloseFor,
+  stopKeysFor,
+} from "./registry.ts";
 import { statusWordOf } from "./status-word.ts";
 
 /** What the readings take from the host. */
@@ -50,6 +57,8 @@ export type TerminalReads = {
   readonly requestAdapter: (terminal: string) => ReturnType<typeof requestAdapterFor>;
   /** The keys that stop the turn of the program in the terminal; undefined for one that Herdr's own stop key stops. */
   readonly stopKeys: (terminal: string) => ReturnType<typeof stopKeysFor>;
+  /** Whether those keys close the program in the terminal when it is in no turn. */
+  readonly stopKeysClose: (terminal: string) => boolean;
   /** The keys that have the program in the terminal take a shell command; empty for one that takes none from the chat, undefined for one that takes it with its prefix. */
   readonly shellKeys: (terminal: string) => ReturnType<typeof shellKeysFor>;
   /** Whether the program in the terminal takes no message while it works. */
@@ -162,6 +171,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
     promptReader: (terminal) => ofProgram(terminal, promptReaderFor),
     requestAdapter: (terminal) => ofProgram(terminal, requestAdapterFor),
     stopKeys: (terminal) => ofProgram(terminal, stopKeysFor),
+    stopKeysClose: (terminal) => ofProgram(terminal, stopKeysCloseFor) === true,
     shellKeys: (terminal) => ofProgram(terminal, shellKeysFor),
     holdsMessages: (terminal) => ofProgram(terminal, holdsMessagesFor) === true,
   };

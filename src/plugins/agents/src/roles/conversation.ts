@@ -181,6 +181,7 @@ function sharedComposer(): SharedComposer {
     isLocal: (terminal) => shownTerminalOf({ terminal, terminals: reads.rows(), local: localHere })?.local,
     promptReader: reads.promptReader,
     stopKeys: reads.stopKeys,
+    stopKeysClose: reads.stopKeysClose,
     shellKeys: reads.shellKeys,
     holdsMessages: reads.holdsMessages,
     sendMode: () => sendMode(layoutOptions()),
