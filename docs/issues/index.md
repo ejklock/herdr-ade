@@ -27,7 +27,6 @@
 * [0103 — The + of an unplaced terminal picks the space of the folder it works in now](0103-the-of-an-unplaced-terminal-picks-the-space-of-the-folder-it-works-in-now.md) - open
 * [0105 — Every agent adapter is built from one kit of shared parts](0105-every-agent-adapter-is-built-from-one-kit-of-shared-parts.md) - open
 * [0106 — Every agent Herdr knows gets a chat and its usage](0106-every-agent-herdr-knows-gets-a-chat-and-its-usage.md) - open
-* [0108 — A command run after a stopped turn is hidden in the chat](0108-a-command-run-after-a-stopped-turn-is-hidden-in-the-chat.md) - open
 
 ## Closed
 
@@ -113,3 +112,4 @@
 * [0100 — A chat whose link was lost finds its agent again](0100-a-chat-whose-link-was-lost-finds-its-agent-again.md) - closed
 * [0104 — The agents of the project in focus can be made taller or shorter](0104-the-agents-of-the-project-in-focus-can-be-made-taller-or-shorter.md) - closed
 * [0107 — Stop in the chat does not stop OpenCode](0107-stop-in-the-chat-does-not-stop-opencode.md) - closed
+* [0108 — A command run after a stopped turn is hidden in the chat](0108-a-command-run-after-a-stopped-turn-is-hidden-in-the-chat.md) - closed

@@ -31,6 +31,7 @@ The Herdr app names 23 agents in its program table. Claude Code, Pi and OpenCode
 
 ### Plan
 
+
 One slice per agent or per family, each its own pull request, written in full when it starts. An agent whose format is closed starts with a session the real agent wrote.
 
 - H1a: a Codex session file is read as a conversation | files: src/agents/codex/ | after: issue 0105 K1 | proof: `node --test 'src/agents/codex/tests/**/*.test.ts'`
@@ -66,5 +67,10 @@ One slice per agent or per family, each its own pull request, written in full wh
 - H9c: a Kimi Code terminal gets the chat and its tokens | files: src/plugins/agents/src/ | after: H9a, H9b | proof: `node --test src/plugins/agents/tests/{adapters,bind}/*.test.ts`
 - H9d: the Kimi Code chat runs in the Docker harness, Kimi Code 2.11.1 offline | files: test/agents/ | after: H9c | proof: `sh test/agents/run.sh kimi-chat`, 47/47, 2026-12-27
 - H9e: the chat answers what Kimi Code asks in its terminal, and shows a sub-agent's own conversation, which Kimi keeps in a file of its own | files: src/agents/kimi/, src/plugins/agents/src/adapters/ | after: H9c
-- H8: the others: Command Code (Pi's format, tells Herdr no session); goose, Crush and Hermes (databases); Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1c
+- H11a: the reader helper tells which session a goose process is in, or which fit, reads its messages and lists a folder's sessions | files: src/plugins/agents/helper/ | after: none | proof: `cargo test --lib --test goose --test opencode`
+- H11b: goose's messages are read as a conversation and its usage | files: src/agents/goose/, src/agents/kit/ | after: H11a | proof: `node --test 'src/agents/{goose,kit,opencode}/tests/**/*.test.ts'`
+- H11c: a goose terminal gets the chat, its tokens and its cost, and a message typed while goose works waits for the turn to end | files: src/plugins/agents/src/ | after: H11b | proof: `node --test 'src/plugins/agents/tests/**/*.test.ts'`
+- H11d: the goose chat runs in the Docker harness, goose 1.64.0 offline | files: test/agents/ | after: H11c | proof: `sh test/agents/run.sh goose-chat`, 50 checks, 2026-12-28
+- H11e: after `/new` the goose chat follows the new session by itself, the chat answers what goose asks in its terminal, and shows a sub-agent's own conversation, which goose keeps as a session | files: src/agents/goose/, src/plugins/agents/ | after: H11c
+- H8: the others: Command Code (Pi's format, tells Herdr no session); Crush and Hermes (databases, on the helper's `sqlite.rs` and `rows.rs`); Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1c
 - H10: Amp, Kiro and Qoder, which run only signed in: each after a session was recorded with an account the owner lends for it. Amp keeps its threads on its server, so its chat may have nothing to read | files: src/agents/ | after: H1c
