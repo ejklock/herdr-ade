@@ -111,6 +111,7 @@ describe("the view of a change", () => {
         [view.change, view.hunks[0]?.lines.length, view.hunks[0]?.newStart, view.added, view.omitted],
         ["create", shown, 1, count, omitted],
       );
+      assert.deepEqual(view.written, { kind: "text", text: linesOf(count) });
     });
 
   it("has no hunk for an empty file, one line for a content left out, and is other without a content", () => {

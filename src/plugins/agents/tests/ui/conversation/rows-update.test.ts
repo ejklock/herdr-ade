@@ -1,5 +1,5 @@
 // The root program's table for the rows of the conversation: which are open, by the person's presses over each row's own
-// default.
+// default, and which copy button says it copied.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { initialModel, type Model, type Msg } from "#ui/conversation/model.ts";
@@ -40,5 +40,26 @@ describe("a press on a row that opens", () => {
     const once = after(initialModel, toggled(FOLD));
     assert.notStrictEqual(once, initialModel);
     assert.notStrictEqual(after(once, toggled(FOLD)), once);
+  });
+});
+
+describe("a press on a copy button", () => {
+  const copied = (id: string): Msg => ({ type: "rows", msg: { type: "copied", id } });
+  const told = (press: number): Msg => ({ type: "rows", msg: { type: "copyTold", press } });
+
+  it("has the button say it copied until its wait ends", () => {
+    const [pressed, commands] = update(initialModel, copied("c1-copy"));
+    assert.equal(pressed.copied?.id, "c1-copy");
+    assert.deepEqual(commands, [{ type: "app.tellCopy", press: 1 }]);
+    assert.equal(after(pressed, told(1)).copied, undefined);
+  });
+
+  it("is said by the button pressed last alone, for its own whole wait", () => {
+    const [first] = update(initialModel, copied("c1-copy"));
+    const [second, commands] = update(first, copied("c2-copy"));
+    assert.deepEqual(commands, [{ type: "app.tellCopy", press: 2 }]);
+    assert.strictEqual(after(second, told(1)), second);
+    assert.equal(second.copied?.id, "c2-copy");
+    assert.equal(after(second, told(2)).copied, undefined);
   });
 });

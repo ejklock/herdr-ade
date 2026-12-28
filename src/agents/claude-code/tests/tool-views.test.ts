@@ -231,6 +231,7 @@ describe("a Write", () => {
       added: 3,
       removed: 0,
       omitted: 0,
+      written: { kind: "text", text: content },
     } satisfies ToolView);
   });
 
@@ -245,6 +246,7 @@ describe("a Write", () => {
       added: 500,
       removed: 0,
       omitted: 490,
+      written: { kind: "text", text: `${lines.join("\n")}\n` },
     } satisfies ToolView);
   });
 
@@ -301,6 +303,7 @@ describe("a Write", () => {
       added: 1,
       removed: 0,
       omitted: 0,
+      written: elided(98_000),
     } satisfies ToolView);
   });
 });

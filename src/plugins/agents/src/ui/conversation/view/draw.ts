@@ -52,7 +52,8 @@ import {
   groupCard,
 } from "./draw-cards.ts";
 import { fenceBlock, outputFold } from "./draw-shell.ts";
-import { shellFences } from "#chat-view/shell-syntax.ts";
+import { copiedIn, copyMark, type CopyEnv } from "./copy-mark.ts";
+import { answerParts, type MarkdownPart } from "#chat-view/shell-syntax.ts";
 import { asTyped } from "#chat-view/typed-text.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
@@ -73,6 +74,8 @@ const TOOL_ROW_HEIGHT = 32;
 const WORKED_ROW_HEIGHT = 28;
 const TOOL_INDENT = 22;
 const DOT = 7;
+const CODE_STRIP_HEIGHT = 28;
+const CODE_RADIUS = 8;
 
 /**
  * What sits beside a picture, which an opened picture leaves room for: a message's bubble (the free side and the
@@ -82,7 +85,7 @@ const BUBBLE_INSET = BUBBLE_FREE_SIDE + 2 * (SPACE.large - SPACE.hair);
 const RESULT_INSET = TOOL_INDENT + RESULT_IMAGE_INDENT;
 
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
-export type DrawEnv = {
+export type DrawEnv = CopyEnv & {
   palette: Palette;
   /** The look the person chose for the conversation: the terminal's, or rounded cards. */
   look: ConversationLook;
@@ -295,8 +298,39 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
   ];
 }
 
+/**
+ * A block of code under a strip with its language and the button that copies all of it. The block is the kit's, which can
+ * be selected; its own label of the language stands where the button goes, so the strip says it instead.
+ */
+function codeBlock(env: DrawEnv, id: string, { language, code: text }: CodePart, block: Element): Element {
+  const color = env.palette.get("muted");
+  const strip = h_flex()
+    .w_full()
+    .h(CODE_STRIP_HEIGHT)
+    .pl(SPACE.medium + SPACE.hair)
+    .pr(SPACE.small)
+    .gap(SPACE.small)
+    .items_center()
+    .rounded_t(CODE_RADIUS)
+    .border_t(1)
+    .border_l(1)
+    .border_r(1)
+    .border_color(env.palette.get("border"))
+    .child(
+      code(env, language === "" ? "code" : language, "muted")
+        .text_size(SMALL_TEXT)
+        .flex_1()
+        .min_w(0)
+        .truncate(),
+    )
+    .child(copyMark(env, id, { what: "code", text: () => text, color }));
+  return v_flex().w_full().child(strip).child(block);
+}
+
+type CodePart = Extract<MarkdownPart, { kind: "code" }>;
+
 function agentText(env: DrawEnv, row: AgentTextRow): Element {
-  const parts = shellFences(row.markdown);
+  const parts = answerParts(row.markdown);
   const markdown = (text: string, index: number): Element =>
     TextView.markdown(`text-${row.id}${index === 0 ? "" : `-${index}`}`, text)
       .raw_html(false)
@@ -311,9 +345,11 @@ function agentText(env: DrawEnv, row: AgentTextRow): Element {
     .children(
       parts.flatMap((part, index) => {
         if (part.kind === "markdown") return [markdown(part.text, index)];
+        if (part.kind === "code")
+          return [codeBlock(env, `text-${row.id}-code-${index}`, part, markdown(part.text, index))];
         const id = `text-${row.id}-shell-${index}`;
         // An agent's text only grows while it is written, so its length tells two apart.
-        const stamp = [env.column, part.console, part.code.length];
+        const stamp = [env.column, part.console, part.code.length, copiedIn(env, id)];
         return blockOf(env, id, stamp, () => fenceBlock(env, id, part));
       }),
     );
@@ -418,6 +454,7 @@ function call(env: DrawEnv, row: ToolCallRow): Element {
     env.disclosure.isOpen(outputFold(row)),
     env.disclosure.isOpen(callFold(row)),
     env.disclosure.isOpen(codeFold(row)),
+    copiedIn(env, row.id),
     drawnToWidth(env, row) ? env.column : "",
   ];
   const drawn = blockOf(env, `call-${row.id}`, stamp, (scrolls) => drawCall({ ...env, scrolls }, row));
@@ -536,7 +573,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow, within: NearList | undefined
 /** A change to a file, in a box of the column's width, which its view takes the width from. */
 function edit(env: DrawEnv, row: EditRow): Element {
   const drawEditRow = env.look === "cards" ? drawCardsEdit : drawEdit;
-  const stamp = [resultStamp(row.result), env.disclosure.isOpen(moreFold(row))];
+  const stamp = [resultStamp(row.result), env.disclosure.isOpen(moreFold(row)), copiedIn(env, row.id)];
   return v_flex()
     .w_full()
     .children(blockOf(env, `edit-${row.id}`, stamp, (scrolls) => drawEditRow({ ...env, scrolls }, row)));

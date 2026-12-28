@@ -299,6 +299,7 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
       added: 4,
       removed: 0,
       omitted: 0,
+      written: { kind: "text", text: '# Notes\ncount = [3]\nname = "alpha"\ndone = false\n' },
     });
   });
 

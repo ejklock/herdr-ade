@@ -30,6 +30,8 @@ const env = (scrolls?: Scrolls): ShellEnv => ({
   column: 900,
   disclosure: new Disclosure(),
   toggle: nothing,
+  copied: undefined,
+  copy: nothing,
   ...(scrolls === undefined ? {} : { scrolls }),
 });
 
@@ -49,7 +51,7 @@ const shell = (scrolls?: Scrolls) =>
     env(scrolls),
     "c1",
     "cat log",
-    { lines: LINES, failed: false, fold: { id: "c1#output", defaultOpen: false }, more: 0 },
+    { lines: LINES, whole: undefined, failed: false, fold: { id: "c1#output", defaultOpen: false }, more: 0 },
     0,
   );
 

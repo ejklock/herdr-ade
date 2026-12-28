@@ -49,7 +49,8 @@ export type DiffHunk = { oldStart: number | null; newStart: number | null; lines
 
 /**
  * A change to a file. `added` and `removed` count every added and removed line, those left out of `hunks` too;
- * `omitted` counts the lines of a long change that `hunks` leaves out.
+ * `omitted` counts the lines of a long change that `hunks` leaves out. `written` is all of a file written whole, and absent
+ * for any other change.
  */
 export type EditView = {
   kind: "edit";
@@ -60,6 +61,7 @@ export type EditView = {
   added: number;
   removed: number;
   omitted: number;
+  written?: TextPart;
 };
 
 /**

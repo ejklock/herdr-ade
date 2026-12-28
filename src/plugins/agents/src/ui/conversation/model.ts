@@ -122,6 +122,8 @@ export type Model = {
   readonly keyboardLanding: KeyboardLanding | undefined;
   /** Which rows the person opened or closed, of the conversation and of its sub-agents' alike. */
   readonly disclosure: Disclosure;
+  /** The copy button that says it copied; undefined while none does. */
+  readonly copied: CopiedMark | undefined;
   /** The terminal the pane's props name; undefined for a pane that names none. */
   readonly terminal: string | undefined;
   /** The last reading of what the drawing shows of the app, without the branch and the machines, which are held apart. */
@@ -218,11 +220,17 @@ export type AgentNow = {
   readonly at: number;
 };
 
-/** What the person does on the rows: a press on one that opens, or closes once open. */
-export type RowsMsg = {
-  readonly type: "toggled";
-  readonly row: { readonly id: string; readonly defaultOpen: boolean };
-};
+/** The copy button pressed last, which says so for a moment, and the number of that press. */
+export type CopiedMark = { readonly id: string; readonly press: number };
+
+/**
+ * What the person does on the rows: a press on one that opens, or closes once open, and one on a copy button, which copied
+ * its text; and that the moment a press of that number is told for is over.
+ */
+export type RowsMsg =
+  | { readonly type: "toggled"; readonly row: { readonly id: string; readonly defaultOpen: boolean } }
+  | { readonly type: "copied"; readonly id: string }
+  | { readonly type: "copyTold"; readonly press: number };
 
 /** Makes the small views of the words that move with the clock which the last draw has none for, and lets go of those it does not draw. */
 export type ClocksCommand = { readonly type: "clocks.settle" };
@@ -241,12 +249,14 @@ export type AppMsg =
   | { readonly type: "back" };
 
 /**
- * What the program asks of the app: the wait before the content's entrance, the agent programs Herdr knows, the machines
+ * What the program asks of the app: the wait before the content's entrance and that of a copy button, the agent programs Herdr knows, the machines
  * that run on this computer, the mark on a turn the person looked at, and the chat toggle to turn this chat pane back into its terminal, which the command names
  * since the pane that has the focus when the click lands is not always this one.
  */
 export type AppCommand =
   | { readonly type: "app.enter" }
+  /** Waits for as long as a copy button says it copied, for the press of a number. */
+  | { readonly type: "app.tellCopy"; readonly press: number }
   | { readonly type: "app.programs" }
   | { readonly type: "app.machines" }
   /** Marks a turn of the terminal's agent as looked at, for every client of its core. */
@@ -359,6 +369,7 @@ export const initialModel: Model = {
   keyboard: { asks: 1, due: 1, picked: false, endsAtAnotherPane: false },
   keyboardLanding: undefined,
   disclosure: new Disclosure(),
+  copied: undefined,
   terminal: undefined,
   app: {
     options: {},

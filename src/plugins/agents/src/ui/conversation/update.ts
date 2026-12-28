@@ -13,7 +13,7 @@
 // says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
 // the local machines. The chat is laid out once and enters once, the agent programs read change the model only when their
-// set did. A press opens or closes a row.
+// set did. A press opens or closes a row, and one on a copy button has it say so for a moment.
 import { subAgentsOf } from "@herdr-ade/agent-port";
 import type { SessionState, ShownTerminal } from "#chat-view/session.ts";
 import { statusOfTerminal, type TerminalProgram } from "#chat-view/state.ts";
@@ -32,6 +32,7 @@ import type {
   KeyboardMsg,
   Model,
   Msg,
+  RowsMsg,
   Seen,
   SeenAgent,
   SeenRow,
@@ -394,6 +395,20 @@ function unnamedSubAgentStep(model: Model): Step {
   return subAgentStep(model, { type: "choose", callId: undefined });
 }
 
+/** A press on a row, or on a copy button, which says it copied until the wait of the newest press ends. */
+function rowsStep(model: Model, msg: RowsMsg): Step {
+  switch (msg.type) {
+    case "toggled":
+      return [{ ...model, disclosure: model.disclosure.toggled(msg.row) }, []];
+    case "copied": {
+      const press = (model.copied?.press ?? 0) + 1;
+      return [{ ...model, copied: { id: msg.id, press } }, [{ type: "app.tellCopy", press }]];
+    }
+    case "copyTold":
+      return [model.copied?.press === msg.press ? { ...model, copied: undefined } : model, []];
+  }
+}
+
 /** No entry of the list is highlighted, so a list the person folds is not shown for one. */
 function unhighlighted(model: Model): Model {
   const composer = withoutHighlight(model.composer);
@@ -518,6 +533,22 @@ function partStep(model: Model, msg: PartMsg): Step {
   }
 }
 
+/** What a draw read of the app: what the chat sees of it, what the drawing shows of it, and whether the pane is on screen. */
+type ReadingMsg = Extract<Msg, { type: "seen" | "app" | "screen" }>;
+
+const isReading = (msg: Msg): msg is ReadingMsg => msg.type === "seen" || msg.type === "app" || msg.type === "screen";
+
+function readingStep(model: Model, msg: ReadingMsg): Step {
+  switch (msg.type) {
+    case "seen":
+      return seenAndMenu(model, msg.seen);
+    case "app":
+      return appStep(model, msg.seen);
+    case "screen":
+      return screenStep(model, msg.agent);
+  }
+}
+
 /**
  * The model after one message and the commands it asks for.
  *
@@ -526,23 +557,18 @@ function partStep(model: Model, msg: PartMsg): Step {
  * @returns {readonly [Model, readonly Command[]]} The model, the same object when nothing to draw changed, and the commands to run after the draw.
  */
 export function update(model: Model, msg: Msg): Step {
+  if (isReading(msg)) return readingStep(model, msg);
   switch (msg.type) {
     case "sessionChanged":
       return sessionChangedStep(model, msg.state);
     case "sessionRead":
       return sessionReadStep(model, msg.state);
-    case "seen":
-      return seenAndMenu(model, msg.seen);
-    case "app":
-      return appStep(model, msg.seen);
     case "appEvent":
       return appEventStep(model, msg.msg);
-    case "screen":
-      return screenStep(model, msg.agent);
     case "clocksMade":
       return [{ ...model, clocksMade: model.clocksMade + 1 }, []];
     case "rows":
-      return [{ ...model, disclosure: model.disclosure.toggled(msg.msg.row) }, []];
+      return rowsStep(model, msg.msg);
     case "commandFailed":
       return [model, []];
     default:

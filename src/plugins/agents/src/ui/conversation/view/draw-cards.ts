@@ -18,6 +18,7 @@ import {
   callFold,
   changeCounts,
   changeLines,
+  changeMark,
   codeUnder,
   editTints,
   fieldText,
@@ -25,12 +26,14 @@ import {
   mono,
   opensUp,
   pressedToOpen,
+  resultMark,
   showMore,
   shownClosed,
   type ToolDrawEnv,
 } from "./draw-tools.ts";
 import { outputFold, shellCallBlock } from "./draw-shell.ts";
 import { linkCards } from "./draw-web.ts";
+import { COPY_MARK } from "./copy-mark.ts";
 import { icon } from "#ui/conversation/view/primitives.ts";
 import {
   callResultLines,
@@ -48,6 +51,7 @@ import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
 const WELL_PAD_X = 10;
+const WELL_MARK_TOP = 8;
 const BUBBLE_TAIL = 6;
 const PAD_X = 12;
 const GAP = 8;
@@ -323,12 +327,16 @@ const callBody = (held: Element[]): Element[] =>
       ];
 
 /** What a well holds: a call's fields, or what it answered, in the blocked color when it failed. */
-type WellContent = { lines: readonly string[]; failed: boolean; part: keyof BlockScrolls };
+type WellContent = { lines: readonly string[]; failed: boolean; part: keyof BlockScrolls; mark?: Element[] };
 
-/** A sunken, rounded box of lines. */
-function sunken(env: ToolDrawEnv, lines: Element[]): Element {
+/** The room a copy button takes at the right of a well's lines. */
+const MARK_ROOM = COPY_MARK + GAP;
+
+/** A sunken, rounded box of lines, which leaves its copy button's room at their right. */
+function sunken(env: ToolDrawEnv, lines: Element[], marked: boolean): Element {
   return v_flex()
-    .px(WELL_PAD_X)
+    .pl(WELL_PAD_X)
+    .pr(marked ? WELL_PAD_X + MARK_ROOM : WELL_PAD_X)
     .py(GAP)
     .gap(0)
     .rounded(WELL_RADIUS)
@@ -338,20 +346,36 @@ function sunken(env: ToolDrawEnv, lines: Element[]): Element {
     .children(lines);
 }
 
-/** Lines in a sunken, rounded well, each wrapped when it is wider than the well, scrolling past a height. */
-function well(env: ToolDrawEnv, id: string, { lines, failed, part }: WellContent): Element {
+/** A well with its copy button at its top right, which stays there while the well scrolls. */
+const withMark = (area: Element, mark: Element): Element =>
+  area.child(div().absolute().top(WELL_MARK_TOP).right(WELL_PAD_X).child(mark));
+
+/**
+ * Lines in a sunken, rounded well, each wrapped when it is wider than the well, scrolling past a height, with the button
+ * that copies them when they have one.
+ */
+function well(env: ToolDrawEnv, id: string, { lines, failed, part, mark = [] }: WellContent): Element {
   const column = sunken(
     env,
     lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()),
+    mark.length > 0,
   );
-  return scrollBox(id, column, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.[part] });
+  const area = scrollBox(id, column, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.[part] });
+  return mark.reduce(withMark, area);
 }
 
+/** What a call answered, in a well with the button that copies all of it. */
+const resultWell = (env: ToolDrawEnv, id: string, result: ToolResultRow, lines: readonly string[]): Element =>
+  well(env, `${id}-${result.failed ? "error" : "result"}`, {
+    lines,
+    failed: result.failed,
+    part: "output",
+    mark: resultMark(env, id, result),
+  });
+
 /** A failed call's error in a well under its line; nothing for a call that ran well or still runs. */
-const failure = (env: ToolDrawEnv, row: ToolCallRow, result: ToolResultRow | undefined): Element[] =>
-  result?.failed === true
-    ? [well(env, `${row.id}-error`, { lines: result.text.split("\n"), failed: true, part: "output" })]
-    : [];
+const failure = (env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): Element[] =>
+  result?.failed === true ? [resultWell(env, id, result, result.text.split("\n"))] : [];
 
 /** An opened call's links as cards in the room its body has, over "… +N links" while some are hidden. */
 function cardsOfLinks(env: ToolDrawEnv, row: ToolCallRow, links: readonly CallLink[]): Element[] {
@@ -384,19 +408,13 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
   if (result === undefined) return given;
   if (result.failed) {
     const lines = callResultLines(result);
-    return lines.length === 0
-      ? given
-      : [...given, well(env, `${row.id}-error`, { lines, failed: true, part: "output" })];
+    return lines.length === 0 ? given : [...given, resultWell(env, row.id, result, lines)];
   }
   if (!open || hidesResult === true) return given;
   const fold = outputFold(row);
   const { lines, more } = foldedResultLines(result, env.disclosure.isOpen(fold));
   if (lines.length === 0) return given;
-  return [
-    ...given,
-    well(env, `${row.id}-result`, { lines, failed: false, part: "output" }),
-    ...showMore(env, fold, more, WELL_PAD_X),
-  ];
+  return [...given, resultWell(env, row.id, result, lines), ...showMore(env, fold, more, WELL_PAD_X)];
 }
 
 /** A call's line as the press that opens it, tinted while the pointer is over it. */
@@ -417,9 +435,9 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
   const code = codeUnder(env, row, {
     code: content.code,
     open,
-    box: (lines, more) => [sunken(env, [...lines, ...more])],
+    box: { lines: (lines, more) => [sunken(env, [...lines, ...more], true)], marked: withMark },
     indent: 0,
-    inset: CARD_INSET + 2 * (WELL_PAD_X + 1),
+    inset: CARD_INSET + 2 * (WELL_PAD_X + 1) + MARK_ROOM,
   });
   return [
     opens ? pressable(env, row, line) : line,
@@ -453,7 +471,7 @@ export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
       const folder = content.folder === "" ? [] : [cutWords(env, content.folder, "dim")];
       return column
         .child(closedLine(env, row, [...folder, cutWords(env, content.target)], content.detail))
-        .children(callBody(failure(env, row, row.result)));
+        .children(callBody(failure(env, row.id, row.result)));
     }
     case "fields":
       return column.children(fieldsCall(env, row, content));
@@ -462,7 +480,7 @@ export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
 
 /**
  * A change's header: its tile (the pen, a crossed circle once it failed), "Update", the folder muted and the file, cut at
- * the right, and the counts.
+ * the right, the counts and the button that copies its new text.
  */
 function editHeader(env: ToolDrawEnv, row: EditRow, tints: ReturnType<typeof editTints>): Element {
   const name = row.result?.failed === true ? "circle-x" : "square-pen";
@@ -477,7 +495,8 @@ function editHeader(env: ToolDrawEnv, row: EditRow, tints: ReturnType<typeof edi
         .gap(0)
         .children(fileTarget(env, row.folder, row.file)),
     )
-    .child(changeCounts(env, row, tints).flex_shrink_0());
+    .child(changeCounts(env, row, tints).flex_shrink_0())
+    .children(changeMark(env, row));
 }
 
 /**
@@ -504,15 +523,7 @@ export function drawCardsEdit(env: ToolDrawEnv, row: EditRow): Element {
             .border_color(env.palette.get("border"))
             .children(lines),
         ];
-  const error =
-    row.result?.failed === true
-      ? [
-          div()
-            .w_full()
-            .p(GAP)
-            .child(well(env, `${row.id}-error`, { lines: row.result.text.split("\n"), failed: true, part: "output" })),
-        ]
-      : [];
+  const error = failure(env, row.id, row.result).map((held) => div().w_full().p(GAP).child(held));
   return inCard(env.palette, v_flex().id(`edit-${row.id}`).w_full())
     .child(editHeader(env, row, tints))
     .children(body)

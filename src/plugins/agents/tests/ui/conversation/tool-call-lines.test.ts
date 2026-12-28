@@ -172,6 +172,8 @@ function drawnCall(look: ConversationLook, row: ToolCallRow, column = 900) {
           column,
           disclosure,
           toggle: (fold) => void (disclosure = disclosure.toggled(fold)),
+          copied: undefined,
+          copy: () => undefined,
         },
         shown,
       ),
@@ -196,7 +198,8 @@ function drawnCall(look: ConversationLook, row: ToolCallRow, column = 900) {
     layout: (text: string) => layoutOf(tree(), text),
     runs: (): Run[] => runs(tree()),
     texts: (): string[] => runs(tree()).map((run) => run.text),
-    presses: (): number => pressables(tree()).length,
+    /** How many of its elements open something when pressed; a copy button opens nothing. */
+    presses: (): number => pressables(tree()).filter((node) => !String(argOf(node, "id")).endsWith("-copy")).length,
     chevronsOnLines: (): string[] => chevronsOnLines(tree()),
     chevrons: (): number => chevronsIn(tree()),
     press: (text: string): void => pressOn(tree(), text),
@@ -358,6 +361,8 @@ for (const look of LOOKS) {
           heights: new Map(),
           entering: new Set(),
           toggle: (fold) => void (disclosure = disclosure.toggled(fold)),
+          copied: undefined,
+          copy: () => undefined,
           measured: () => undefined,
           width: 700,
           column: 700,
@@ -720,7 +725,7 @@ for (const look of LOOKS) {
 
     it('cuts a closed line of code with "…" only when it is wider than its column, whatever run stands there', () => {
       // The width a line of 40 characters takes, in pixels, and what each look puts beside it.
-      const column = 40 * 7.2 + (look === "cards" ? 88 : 42) + 1;
+      const column = 40 * 7.2 + (look === "cards" ? 113 : 68) + 1;
       const lineOf = (code: string): string => {
         const texts = drawnCall(look, programRow(code, null), column).texts();
         return texts.slice(texts.indexOf("const")).join("");
@@ -776,6 +781,8 @@ for (const look of LOOKS) {
           heights: new Map(),
           entering: new Set(),
           toggle: (fold) => void (disclosure = disclosure.toggled(fold)),
+          copied: undefined,
+          copy: () => undefined,
           measured: () => undefined,
           width: 700,
           column: 700,
@@ -1120,6 +1127,8 @@ describe("a tool group in the cards look", () => {
       heights: new Map(),
       entering: new Set(),
       toggle: () => undefined,
+      copied: undefined,
+      copy: () => undefined,
       measured: () => undefined,
       width: 960,
       column,
@@ -1261,7 +1270,12 @@ function drawnEdit(draw: typeof drawEdit, row: EditRow) {
   let disclosure = new Disclosure();
   const toggle = (fold: { id: string; defaultOpen: boolean }): void => void (disclosure = disclosure.toggled(fold));
   const tree = (): ElementNode =>
-    treeOf(draw({ palette: PALETTE, mono: "Mono", column: 420, disclosure, toggle }, row));
+    treeOf(
+      draw(
+        { palette: PALETTE, mono: "Mono", column: 420, disclosure, toggle, copied: undefined, copy: () => undefined },
+        row,
+      ),
+    );
   return { tree, texts: (): string[] => textsOf(tree()), press: (text: string): void => pressOn(tree(), text) };
 }
 

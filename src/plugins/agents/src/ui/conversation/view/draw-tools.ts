@@ -24,6 +24,7 @@ import {
 } from "@herdr-ade/look";
 import { outputFold, shellCallBlock, charactersIn } from "./draw-shell.ts";
 import { linkLines } from "./draw-web.ts";
+import { COPY_MARK, copyMark, type Copied, type CopyEnv } from "./copy-mark.ts";
 import {
   callResultLines,
   foldedResultLines,
@@ -44,7 +45,7 @@ import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 
 /** What the drawing of a tool call needs from the view: the colors, the font for code, and the rows it keeps open. */
-export type ToolDrawEnv = {
+export type ToolDrawEnv = CopyEnv & {
   palette: Palette;
   /** The font for code and tool output; empty for the app's own. */
   mono: string;
@@ -153,9 +154,32 @@ function resultLines(env: ToolDrawEnv, lines: readonly string[], failed: boolean
     .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()));
 }
 
+/** The button that copies one of a call's parts, in the color of what stands beside a line. */
+export const markOf = (env: ToolDrawEnv, of: string, copied: Omit<Copied, "color">): Element =>
+  copyMark(env, of, { ...copied, color: env.palette.get("muted") });
+
+/**
+ * The button that copies all of a call's result.
+ *
+ * @param {ToolDrawEnv} env - The colors and the button pressed last.
+ * @param {string} id - The call's id.
+ * @param {ToolResultRow} result - The call's outcome.
+ * @returns {Element[]} The button; none for a result with no text.
+ */
+export const resultMark = (env: ToolDrawEnv, id: string, result: ToolResultRow): Element[] =>
+  holdsText(result.text)
+    ? [markOf(env, `${id}-result`, { what: result.failed ? "error" : "result", text: () => result.whole })]
+    : [];
+
+/** What stands under a call's line, with its copy button at its right end. */
+const besideMark = (held: Element, mark: Element[]): Element =>
+  h_flex().w_full().items_start().gap(GAP).child(held.flex_1().min_w(0)).children(mark);
+
 /** A failed call's error under its line; nothing for a call that ran well or still runs. */
-const failure = (env: ToolDrawEnv, result: ToolResultRow | undefined): Element[] =>
-  result?.failed === true ? [resultLines(env, result.text.split("\n"), true)] : [];
+const failure = (env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): Element[] =>
+  result?.failed === true
+    ? [besideMark(resultLines(env, result.text.split("\n"), true), resultMark(env, id, result))]
+    : [];
 
 /**
  * "… +N lines" under the first lines of something long, pressed once to show the rest; it is gone once the rest shows.
@@ -299,8 +323,12 @@ function codeLine(env: ToolDrawEnv, runs: readonly ProgramRun[], open: boolean, 
   return env.mono === "" ? drawn : drawn.font_family(env.mono);
 }
 
-/** A program's lines and the "… +N lines" button as a look boxes them: what scrolls first, then what stands under it. */
-type CodeBox = (lines: Element[], more: Element[]) => readonly [Element, ...Element[]];
+/** How a look boxes a program: its lines with the "… +N lines" button, and its copy button with the area that scrolls. */
+type CodeBox = {
+  /** What scrolls first, then what stands under it. */
+  readonly lines: (lines: Element[], more: Element[]) => readonly [Element, ...Element[]];
+  readonly marked: (area: Element, mark: Element) => Element;
+};
 
 /**
  * The lines of a call's program, in the look's box that scrolls past a height, with "… +N lines" while some are hidden.
@@ -328,11 +356,12 @@ export function codeUnder(
   const fold = codeFold(row);
   const lines = env.disclosure.isOpen(fold) ? [...code.head, ...code.rest] : code.head;
   const columns = Math.min(LINE_SHOWN + 1, charactersIn(env.column - inset));
-  const [scrolled, ...under] = box(
+  const [scrolled, ...under] = box.lines(
     programLines(lines).map((runs) => codeLine(env, runs, open, columns)),
     showMore(env, fold, code.more, indent),
   );
-  return [scrollBox(`${row.id}-code`, scrolled, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.input }), ...under];
+  const area = scrollBox(`${row.id}-code`, scrolled, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.input });
+  return [box.marked(area, markOf(env, `${row.id}-code`, { what: "code", text: () => code.whole })), ...under];
 }
 
 /**
@@ -428,20 +457,18 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
   if (result === undefined) return given;
   if (result.failed) {
     const error = callResultLines(result);
-    return error.length === 0 ? given : [...given, resultLines(env, error, true)];
+    if (error.length === 0) return given;
+    return [...given, besideMark(resultLines(env, error, true), resultMark(env, row.id, result))];
   }
   if (!open || hidesResult === true) return given;
   const fold = outputFold(row);
   const { lines, more } = foldedResultLines(result, env.disclosure.isOpen(fold));
   if (lines.length === 0) return given;
-  return [
-    ...given,
-    scrollBox(`${row.id}-output`, v_flex().child(resultLines(env, lines, false)), {
-      most: OUTPUT_MAX_HEIGHT,
-      scroll: env.scrolls?.output,
-    }),
-    ...showMore(env, fold, more, INDENT),
-  ];
+  const area = scrollBox(`${row.id}-output`, v_flex().child(resultLines(env, lines, false)), {
+    most: OUTPUT_MAX_HEIGHT,
+    scroll: env.scrolls?.output,
+  });
+  return [...given, besideMark(area, resultMark(env, row.id, result)), ...showMore(env, fold, more, INDENT)];
 }
 
 /** A call with no drawing of its own: its line with its main field, pressed to open what else it holds, over its program. */
@@ -462,9 +489,12 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
     ...codeUnder(env, row, {
       code: content.code,
       open,
-      box: (lines, more) => [indented(lines), ...more],
+      box: {
+        lines: (lines, more) => [indented(lines), ...more],
+        marked: (area, mark) => besideMark(area, [mark]),
+      },
       indent: INDENT,
-      inset: TERMINAL_INSET,
+      inset: TERMINAL_INSET + GAP + COPY_MARK,
     }),
     ...fieldsAndResult(env, row, content, open),
   ];
@@ -500,7 +530,7 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
       const detail = cameTo(env, row.result, content.detail);
       return column
         .child(nameLine(env, row, row.name, fileTarget(env, content.folder, content.target), detail))
-        .children(failure(env, row.result));
+        .children(failure(env, row.id, row.result));
     }
     case "fields":
       return column.children(fieldsCall(env, row, content));
@@ -605,6 +635,18 @@ export function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): 
   return h_flex().gap(GAP).children(counts);
 }
 
+/**
+ * The button that copies the new text of a change.
+ *
+ * @param {ToolDrawEnv} env - The colors and the button pressed last.
+ * @param {EditRow} row - The change.
+ * @returns {Element[]} The button; none for a change that shows no kept or added line.
+ */
+export const changeMark = (env: ToolDrawEnv, row: EditRow): Element[] =>
+  row.hunks.some((hunk) => hunk.some(({ op }) => op !== "remove"))
+    ? [markOf(env, `${row.id}-change`, { what: "new text", text: () => row.newText })]
+    : [];
+
 /** The fold of a change's lines past its first ones. */
 export const moreFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({
   id: `${row.id}#more`,
@@ -647,11 +689,12 @@ export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);
   const lines = changeLines(env, tints, row);
   const body = lines.length === 0 ? [] : [v_flex().w_full().pt(HUNK_PAD).children(lines)];
+  const detail = [changeCounts(env, row, tints), ...changeMark(env, row)];
   return v_flex()
     .id(`edit-${row.id}`)
     .w_full()
     .gap(STACK)
-    .child(nameLine(env, row, row.title, fileTarget(env, row.folder, row.file), [changeCounts(env, row, tints)]))
+    .child(nameLine(env, row, row.title, fileTarget(env, row.folder, row.file), detail))
     .children(body)
-    .children(failure(env, row.result));
+    .children(failure(env, row.id, row.result));
 }

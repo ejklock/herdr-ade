@@ -232,7 +232,7 @@ describe("tool calls", () => {
       id: "c1",
       name: "WebSearch",
       content: { kind: "fields", main: "gpui", fields: [] },
-      result: { text: "results\n", failed: false, images: [] },
+      result: { text: "results\n", whole: "results\n", failed: false, images: [] },
     });
   });
 
@@ -516,7 +516,7 @@ describe("tool calls", () => {
     const outcome = result("boom", { isError: true, images: [picture] });
     const turn = turnOf([person("p1", "go"), call("c1", "Bash", {}, outcome)], { finished: false });
     const group = groupIn(rowsOfTurn(turn).rows);
-    assert.deepEqual(group.calls[0]?.result, { text: "boom", failed: true, images: [picture] });
+    assert.deepEqual(group.calls[0]?.result, { text: "boom", whole: "boom", failed: true, images: [picture] });
     assert.equal(group.failed, true);
   });
 
@@ -600,7 +600,8 @@ describe("a change to a file", () => {
       more: 0,
       hunks: [lines],
       omitted: 0,
-      result: { text: "ok", failed: false, images: [] },
+      newText: '# Notes\ncount = [4]\nname = "alpha"',
+      result: { text: "ok", whole: "ok", failed: false, images: [] },
     } satisfies EditRow);
   });
 
@@ -731,7 +732,12 @@ describe("a change to a file", () => {
         }),
       ).rows,
     );
-    assert.deepEqual(row.result, { text: "File has not been read yet.", failed: true, images: [] });
+    assert.deepEqual(row.result, {
+      text: "File has not been read yet.",
+      whole: "File has not been read yet.",
+      failed: true,
+      images: [],
+    });
   });
 
   it("stays in sight after its turn ends, after the fold of the other work and before the last text", () => {
@@ -1489,17 +1495,17 @@ describe("a program a call ran", () => {
         did: "program",
         main: "5 lines of JavaScript",
         fields: [],
-        code: { head: ["a", "b", "c"], more: 2, rest: ["d", "e"] },
+        code: { head: ["a", "b", "c"], more: 2, rest: ["d", "e"], whole: "a\nb\nc\nd\ne" },
       },
-      result: { text: "ok", failed: false, images: [] },
+      result: { text: "ok", whole: "ok", failed: false, images: [] },
     });
     assert.equal(content("a").main, "1 line of JavaScript");
-    assert.deepEqual(content("a").code, { head: ["a"], more: 0, rest: [] });
+    assert.deepEqual(content("a").code, { head: ["a"], more: 0, rest: [], whole: "a" });
   });
 
   it("leaves nothing to count at three lines and one at four", () => {
-    assert.deepEqual(content("a\nb\nc").code, { head: ["a", "b", "c"], more: 0, rest: [] });
-    assert.deepEqual(content("a\nb\nc\nd").code, { head: ["a", "b", "c"], more: 1, rest: ["d"] });
+    assert.deepEqual([content("a\nb\nc").code?.more, content("a\nb\nc").code?.rest], [0, []]);
+    assert.deepEqual([content("a\nb\nc\nd").code?.more, content("a\nb\nc\nd").code?.rest], [1, ["d"]]);
   });
 
   it("says its description on one line in place of the count", () => {
@@ -1509,7 +1515,7 @@ describe("a program a call ran", () => {
   it("drops the blank lines around the code and keeps one between and the indentation", () => {
     const { main, code } = content("\n  \nif (a) {\n\n  b();\n}\r\n\n  \n");
     assert.equal(main, "4 lines of JavaScript");
-    assert.deepEqual(code, { head: ["if (a) {", "", "  b();"], more: 1, rest: ["}"] });
+    assert.deepEqual([code?.head, code?.more, code?.rest], [["if (a) {", "", "  b();"], 1, ["}"]]);
   });
 
   it("cuts the rest where a result's text is cut, saying how much was left out", () => {
@@ -1560,7 +1566,7 @@ describe("a message sent to another agent", () => {
         ],
         detail: "sent",
       },
-      result: { text: "Queued", failed: false, images: [] },
+      result: { text: "Queued", whole: "Queued", failed: false, images: [] },
     });
   });
 
@@ -1602,7 +1608,7 @@ describe("a message sent to another agent", () => {
   it("is a failed row, and fails its group, when it was not sent", () => {
     const row = message({ sent: false, answer: "No such agent" });
     assert.equal(fieldsContentOf(row.content).detail, "not sent");
-    assert.deepEqual(row.result, { text: "No such agent", failed: true, images: [] });
+    assert.deepEqual(row.result, { text: "No such agent", whole: "No such agent", failed: true, images: [] });
     const view: ToolView = { kind: "message", to: "coder", about: null, text: null, sent: false, answer: "no" };
     assert.equal(groupOf(call("c1", "SendMessage", {}, result("{}"), view)).failed, true);
   });
@@ -1610,7 +1616,7 @@ describe("a message sent to another agent", () => {
   it("shows its result as it is and no detail with no record, and nothing while it runs", () => {
     const row = message({ sent: null, answer: null });
     assert.ok(!("detail" in row.content));
-    assert.deepEqual(row.result, { text: "ok", failed: false, images: [] });
+    assert.deepEqual(row.result, { text: "ok", whole: "ok", failed: false, images: [] });
     assert.equal(message({ sent: null, answer: null }, null).result, undefined);
   });
 });

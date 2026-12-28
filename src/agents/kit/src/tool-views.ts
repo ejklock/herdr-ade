@@ -84,6 +84,7 @@ export function newFileView(path: unknown, content: unknown, change: EditView["c
     added: lines.length,
     removed: 0,
     omitted: lines.length - shown.length,
+    written,
   };
 }
 

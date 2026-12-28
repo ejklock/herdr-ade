@@ -37,6 +37,8 @@ function linesOf(command: string, column: number): Run[][] {
     column,
     disclosure: new Disclosure(),
     toggle: () => undefined,
+    copied: undefined,
+    copy: () => undefined,
   };
   const lines: ElementNode[] = [];
   const walk = (node: ElementNode | string): void => {

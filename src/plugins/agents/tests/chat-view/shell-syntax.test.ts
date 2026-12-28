@@ -4,7 +4,7 @@ import {
   consoleLines,
   contrast,
   legibleOn,
-  shellFences,
+  answerParts,
   shellLines,
   shellTokens,
   type ShellToken,
@@ -219,9 +219,9 @@ describe("a command's lines in the block", () => {
   });
 });
 
-describe("the agent's Markdown around shell fences", () => {
+describe("the agent's Markdown around its fences", () => {
   it("cuts a sh fence out of the text around it", () => {
-    assert.deepEqual(shellFences("Run:\n\n```sh\nnpm ci && npm test\n```\n\nThen look."), [
+    assert.deepEqual(answerParts("Run:\n\n```sh\nnpm ci && npm test\n```\n\nThen look."), [
       { kind: "markdown", text: "Run:\n" },
       { kind: "shell", code: "npm ci && npm test", console: false },
       { kind: "markdown", text: "\nThen look." },
@@ -230,29 +230,42 @@ describe("the agent's Markdown around shell fences", () => {
 
   it("takes bash, shell, zsh and console fences, and ~~~ fences, by the info string's first word", () => {
     const kinds = ["```bash\na\n```", "```shell title\na\n```", "~~~zsh\na\n~~~", "```Console\n$ a\n```"].map((md) =>
-      shellFences(md).map((segment) => segment.kind),
+      answerParts(md).map((segment) => segment.kind),
     );
     assert.deepEqual(kinds, [["shell"], ["shell"], ["shell"], ["shell"]]);
   });
 
-  it("leaves a fence of another language in the Markdown, and a shell fence inside it", () => {
-    const md = "````md\n```sh\nls\n```\n````";
-    assert.deepEqual(shellFences(md), [{ kind: "markdown", text: md }]);
+  it("cuts a fence of another language out too, naming it apart, with a shell fence inside it", () => {
+    const code = "```sh\nls\n```";
+    assert.deepEqual(answerParts(["One:", "", "````Md title", code, "````", "Two"].join("\n")), [
+      { kind: "markdown", text: "One:\n" },
+      { kind: "code", text: ["````", code, "````"].join("\n"), language: "Md", code },
+      { kind: "markdown", text: "Two" },
+    ]);
+  });
+
+  it("cuts out a fence that names no language, and one still being written", () => {
+    assert.deepEqual(answerParts("~~~\na\n\n  b\n~~~"), [
+      { kind: "code", text: "~~~\na\n\n  b\n~~~", language: "", code: "a\n\n  b" },
+    ]);
+    assert.deepEqual(answerParts("```ts\nconst a"), [
+      { kind: "code", text: "```\nconst a", language: "ts", code: "const a" },
+    ]);
   });
 
   it("leaves an indented fence inside a list in the Markdown", () => {
     const md = "1. Run\n   ```sh\n   ls\n   ```";
-    assert.deepEqual(shellFences(md), [{ kind: "markdown", text: md }]);
+    assert.deepEqual(answerParts(md), [{ kind: "markdown", text: md }]);
   });
 
   it("reads a sh fence whose lines start with a $ prompt as a console fence", () => {
-    assert.deepEqual(shellFences("```sh\n$ echo ok\nok\n```"), [
+    assert.deepEqual(answerParts("```sh\n$ echo ok\nok\n```"), [
       { kind: "shell", code: "$ echo ok\nok", console: true },
     ]);
   });
 
   it("runs an unclosed shell fence to the end", () => {
-    assert.deepEqual(shellFences("```sh\nls\npwd"), [{ kind: "shell", code: "ls\npwd", console: false }]);
+    assert.deepEqual(answerParts("```sh\nls\npwd"), [{ kind: "shell", code: "ls\npwd", console: false }]);
   });
 
   it("marks a console fence's prompt lines as commands and the rest as output", () => {

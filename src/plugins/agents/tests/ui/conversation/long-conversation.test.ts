@@ -85,6 +85,8 @@ function pane(look: ConversationLook = "terminal") {
     heights: new Map(),
     entering: new Set(),
     toggle: () => undefined,
+    copied: undefined,
+    copy: () => undefined,
     measured: () => undefined,
     width: 700,
     turnMeasured: () => undefined,
