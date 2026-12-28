@@ -1,16 +1,20 @@
 // A stand-in for "gpui-base" for the frame-time bench: the layout helpers and widgets build recording elements, and the
 // scroll area and the field hold the little state the chat reads from them. It shows nothing and measures nothing.
 import { div } from "gpui-kit";
+import { recordedElement } from "@herdr-ade/view-program/testing";
 import { events, takeKeyboard, type KeyboardHolder } from "./bench-events.ts";
 
 export const v_flex = (): unknown => div();
 export const h_flex = (): unknown => div();
 
-const widget = { new: (): unknown => div(), markdown: (): unknown => div() };
+const widget = { new: (): unknown => div() };
 export const Button = widget;
 export const Textarea = widget;
 export const Progress = widget;
-export const TextView = widget;
+/** A Markdown text keeps the id and the text it was built with. */
+export const TextView = {
+  markdown: (id: string, text: string): unknown => recordedElement("TextView", [id, text]),
+};
 export const Scrollbar = { vertical: (): unknown => div() };
 
 export const ScrollHandle = {

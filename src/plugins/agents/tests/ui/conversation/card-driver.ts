@@ -70,8 +70,9 @@ export const isDisabled = (tree: ElementNode, label: string): boolean =>
       !node.calls.some((call) => call.name === "on_click"),
   ) !== undefined;
 
-/** Whether any element of the tree holds the text as a line of its own. */
+/** Whether any element of the tree holds the text as a line of its own, or as the whole of a Markdown text. */
 export const says = (tree: ElementNode, text: string): boolean =>
+  (tree.tag === "TextView" && tree.args?.[1] === text) ||
   tree.children.some((child) => (typeof child === "string" ? child === text : says(child, text)));
 
 /** How many buttons with the label are drawn and do something when clicked: the queue draws one "Send now" for each queued row. */

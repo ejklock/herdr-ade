@@ -11,6 +11,7 @@ export { inHostCall, madeByHost } from "#view-program/testing/kit-standin.ts";
 export {
   elementTree,
   findNode,
+  recordedElement,
   redrawingLoops,
   type ElementNode,
   type RecordedCall,

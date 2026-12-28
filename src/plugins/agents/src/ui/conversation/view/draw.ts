@@ -53,6 +53,7 @@ import {
 } from "./draw-cards.ts";
 import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { shellFences } from "#chat-view/shell-syntax.ts";
+import { asTyped } from "#chat-view/typed-text.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
 import { OPENED_AT_ONCE, type NearList } from "#ui/conversation/near-window.ts";
@@ -146,10 +147,20 @@ function bubbleBox(env: DrawEnv): Element {
   return env.look === "cards" ? accentBubble(env.palette, box) : box.bg(env.palette.get("raised"));
 }
 
+/** A person's text, which can be selected; a blank one, as of a message of images alone, holds nothing to select. */
+function personText(env: DrawEnv, { id, text }: PersonRow): Element {
+  if (text.trim() === "") return div().text_size(BODY_TEXT).child(text);
+  return TextView.markdown(`person-text-${id}`, asTyped(text))
+    .raw_html(false)
+    .text_size(BODY_TEXT)
+    .text_color(env.palette.get(env.look === "cards" ? "accent_foreground" : "foreground"))
+    .selectable(true);
+}
+
 function person(env: DrawEnv, row: PersonRow): Element {
   const bubble = bubbleBox(env)
     .id(`person-${row.id}`)
-    .child(div().text_size(BODY_TEXT).child(row.text))
+    .child(personText(env, row))
     .children(images(env, row.images, BUBBLE_INSET));
   return h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(bubble);
 }
@@ -448,6 +459,9 @@ const callsOf = (env: DrawEnv, row: ToolGroupRow, within: NearList | undefined):
 /** How long a text the kit reads as it draws it may be, in characters of up to three bytes: 4 KiB (gpui-kit in Herdr 0.1.21). */
 const READ_AT_ONCE = Math.floor(4096 / 3);
 
+/** The same of a text drawn as typed, where a line break and the blank after it take seven bytes. */
+const TYPED_AT_ONCE = 4096 / 4;
+
 /** Whether a row takes its last height at its first layout: a long text is read after it, and a long list built after it. */
 function heightAtOnce(row: ChatRow | FoldedRow): boolean {
   switch (row.kind) {
@@ -456,6 +470,7 @@ function heightAtOnce(row: ChatRow | FoldedRow): boolean {
     case "tool-group":
       return row.calls.length <= OPENED_AT_ONCE;
     case "person":
+      return row.text.length <= TYPED_AT_ONCE;
     case "edit":
       return true;
     default:
