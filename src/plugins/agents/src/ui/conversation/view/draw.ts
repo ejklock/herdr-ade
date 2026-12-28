@@ -162,15 +162,22 @@ function typedText(row: PersonRow): string {
   return known;
 }
 
-/** A person's text, which can be selected; a blank one, as of a message of images alone, holds nothing to select. */
+/**
+ * A person's text, which can be selected; a blank one, as of a message of images alone, holds nothing to select. The
+ * bubble is as wide as its text wants to be, and Herdr's Markdown text (0.1.21) answers that with the width it was last
+ * drawn at, so a bubble drawn in a narrow column would stay narrow in a wide one. The same text drawn plain at no height
+ * gives the width instead.
+ */
 function personText(env: DrawEnv, row: PersonRow): Element {
   const { id, text } = row;
   if (text.trim() === "") return div().text_size(BODY_TEXT).child(text);
-  return TextView.markdown(`person-text-${id}`, typedText(row))
+  const selectable = TextView.markdown(`person-text-${id}`, typedText(row))
     .raw_html(false)
+    .w_full()
     .text_size(BODY_TEXT)
     .text_color(env.palette.get("foreground"))
     .selectable(true);
+  return v_flex().child(div().h(0).overflow_hidden().text_size(BODY_TEXT).child(text)).child(selectable);
 }
 
 function person(env: DrawEnv, row: PersonRow): Element {

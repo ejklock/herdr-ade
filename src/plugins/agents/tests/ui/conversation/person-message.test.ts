@@ -43,6 +43,16 @@ describe("a person's message", () => {
       assert.notEqual(argOf(text, "text_color"), undefined);
     });
 
+  it("takes its width from the text itself, at no height, and not from the selectable one", async () => {
+    const typedText = "Fix this\n  and that";
+    const bubble = await bubbleOf(typedText, "terminal");
+    const [width] = every(bubble, (node) => node.children.includes(typedText));
+    assert.ok(width !== undefined, "nothing holds the text as typed");
+    assert.deepEqual([argOf(width, "h"), argOf(width, "text_size")], [0, 14]);
+    const [text] = every(bubble, (node) => node.tag === "TextView");
+    assert.ok(text?.calls.some(({ name }) => name === "w_full"));
+  });
+
   it("is in the same colors in both looks, which its selected text reads on", async () => {
     const colors = async (look: "terminal" | "cards"): Promise<unknown[]> => {
       const bubble = await bubbleOf("Fix this", look);
