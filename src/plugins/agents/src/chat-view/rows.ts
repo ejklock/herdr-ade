@@ -83,7 +83,7 @@ export type CallContent =
       code?: CallCode;
     };
 
-/** One call in a group; `result` is undefined while the call runs. */
+/** One call in a group; `result` is undefined while the call runs. Its `content` is made when it is first read. */
 export type ToolCallRow = { id: string; name: string; content: CallContent; result: ToolResultRow | undefined };
 
 const NO_OUTPUT = "(No output)";
@@ -155,8 +155,8 @@ export type DiffLineRow = {
 /**
  * A call that changed a file, drawn open where it occurred: "Update <folder>/<file>", the lines added and removed, and
  * the hunks' lines. `head` is the hunks cut to their first lines, drawn until the person asks for the `more` lines after
- * them, when `hunks` is drawn whole; the `omitted` lines of a made file are not held at all. `result` is undefined
- * while the call runs.
+ * them, when `hunks` is drawn whole, both made when they are first read; the `omitted` lines of a made file are not held
+ * at all. `result` is undefined while the call runs.
  */
 export type EditRow = {
   kind: "edit";
@@ -776,11 +776,23 @@ function fieldsViewContent(call: ToolCallItem): FieldsContent {
   }
 }
 
+/**
+ * A value made when it is first asked for, and kept. Herdr stops a draw at about 50 ms, and the first draw of a
+ * conversation makes the rows of every turn, most of them folded: what only a drawn row shows waits for that row.
+ */
+function whenAsked<Value>(make: () => Value): () => Value {
+  let made: { readonly value: Value } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
+
 function callRow(call: ToolCallItem): ToolCallRow {
+  const content = whenAsked(() => contentOf(call));
   return {
     id: call.id,
     name: drawnName(call),
-    content: contentOf(call),
+    get content() {
+      return content();
+    },
     result: outcomeRow(call),
   };
 }
@@ -811,8 +823,9 @@ function headOf(hunks: readonly (readonly DiffLineRow[])[], limit: number): (rea
 }
 
 function editRow(call: ToolCallItem, view: EditView): EditRow {
-  const hunks = view.hunks.map(hunkRows);
-  const lines = hunks.reduce((sum, hunk) => sum + hunk.length, 0);
+  const lines = view.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
+  const hunks = whenAsked(() => view.hunks.map(hunkRows));
+  const head = whenAsked(() => (lines > EDIT_OPEN_LINES ? headOf(hunks(), EDIT_OPEN_LINES) : hunks()));
   return {
     kind: "edit",
     id: call.id,
@@ -821,9 +834,13 @@ function editRow(call: ToolCallItem, view: EditView): EditRow {
     ...fileParts(view.path),
     added: view.added,
     removed: view.removed,
-    head: lines > EDIT_OPEN_LINES ? headOf(hunks, EDIT_OPEN_LINES) : hunks,
+    get head() {
+      return head();
+    },
     more: Math.max(0, lines - EDIT_OPEN_LINES),
-    hunks,
+    get hunks() {
+      return hunks();
+    },
     omitted: view.omitted,
     result: call.result === null ? undefined : resultRow(call.result),
   };

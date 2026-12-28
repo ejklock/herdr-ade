@@ -1752,3 +1752,60 @@ describe("what a call did, for its icon", () => {
     assert.equal(didOf({ kind: "loaded-tools", query: "q", names: null }), "none");
   });
 });
+
+describe("what a conversation costs before it is drawn", () => {
+  /** A finished turn with a web search and a change to a file, and how often the links and the lines were read. */
+  function counted() {
+    const reads = { links: 0, lines: 0 };
+    const search: ToolView = {
+      kind: "web-search",
+      query: "gpui",
+      get links() {
+        reads.links += 1;
+        return [{ title: "GPUI", url: "https://gpui.rs" }];
+      },
+      durationMs: null,
+    };
+    const hunk = {
+      oldStart: 1,
+      newStart: 1,
+      lines: ["a", "b"].map((value) => ({
+        op: "add" as const,
+        get text() {
+          reads.lines += 1;
+          return { kind: "text" as const, text: value };
+        },
+      })),
+    };
+    const change: EditView = { ...notesEdit, hunks: [hunk] };
+    const items = [
+      person("p1", "Go"),
+      call("c1", "WebSearch", { query: "gpui" }, result("ok"), search),
+      call("c2", "Edit", {}, result("ok"), change),
+      say("a1", "Done"),
+    ];
+    const turn: Turn = { id: "t1", items, startedAt: 0, endedAt: 1000, finished: true };
+    return { reads, turn };
+  }
+
+  it("leaves what a call shows and the lines of a change unread until its row is drawn, then reads each once", () => {
+    const { reads, turn } = counted();
+    const [only] = new ConversationRows().of([turn]);
+    assert.deepEqual(reads, { links: 0, lines: 0 });
+
+    const [, worked, edit] = only?.rows ?? [];
+    assert.ok(worked?.kind === "worked" && edit?.kind === "edit");
+    const [group] = worked.rows;
+    assert.ok(group?.kind === "tool-group");
+    const [search] = group.calls;
+    assert.equal(search?.content, search?.content);
+    assert.ok(search?.content.kind === "fields");
+    assert.equal(search.content.links?.length, 1);
+    const once = { ...reads };
+    assert.ok(once.links > 0);
+    assert.equal(search.content.links.length, 1);
+    assert.equal(edit.head, edit.head);
+    assert.equal(edit.hunks[0]?.length, 2);
+    assert.deepEqual(reads, { links: once.links, lines: 2 });
+  });
+});
