@@ -52,7 +52,6 @@ const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
 const WELL_PAD_X = 10;
 const WELL_MARK_TOP = 8;
-const PAD_X = 12;
 const GAP = 8;
 const STACK = 6;
 const OUTPUT_MAX_HEIGHT = 240;
