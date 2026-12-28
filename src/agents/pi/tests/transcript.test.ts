@@ -1078,7 +1078,11 @@ describe("a Pi conversation that grows line by line", () => {
     end: index * 10 + 9,
     text: JSON.stringify(record),
   }));
-  const cases = { "a session with another branch": written, "bash-resumed.jsonl": loaded("bash-resumed.jsonl").lines };
+  const files = ["bash-resumed.jsonl", "pig.jsonl", "oh-my-pi.jsonl", "oh-my-pi-cleared.jsonl", "prime.jsonl"];
+  const cases = {
+    "a session with another branch": written,
+    ...Object.fromEntries(files.map((name) => [name, fixtureLines(name)])),
+  };
 
   for (const [what, lines] of Object.entries(cases))
     it(`has the turns that reading ${what} at once gives, after each line`, () => {

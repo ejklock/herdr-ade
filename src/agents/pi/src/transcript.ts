@@ -9,6 +9,11 @@
 // before the first word), and each tool result is an entry of its own. The session header has an `id` too, the session's
 // UUID, and no parent, so it is a root of its own that the chain never reaches. It and the entries that carry no message
 // (model and thinking changes, labels, names, extension data) add nothing to the conversation.
+//
+// PiG, oh-my-pi and Prime keep this format, and oh-my-pi adds to it. An entry of a call to the model beside the
+// conversation hangs off an earlier entry and names where the person is in `activeLeafId`, null when the conversation is
+// empty; `/clear` writes a `reset_boundary`, and the conversation shown starts after it; and a message under the person's
+// name that the agent wrote says so.
 import {
   AnsweredCalls,
   TurnDrafts,
@@ -39,7 +44,7 @@ import type {
   Turn,
   TurnItem,
 } from "@herdr-ade/agent-port";
-import { diffOf, toolViewOf } from "./tool-views.ts";
+import { recordedOf, toolViewOf, type Recorded } from "./tool-views.ts";
 
 /** What the adapter can be given in place of its defaults. */
 export type ConversationOptions = {
@@ -47,14 +52,18 @@ export type ConversationOptions = {
   parse?: ParseLine;
 };
 
-/** The result of a tool call, as the line that carries it holds it, with the diff Pi recorded beside an edit's result. */
-type ResultOf = { callId: string; result: ToolResult; diff: string | undefined };
+/** The result of a tool call, as the line that carries it holds it, with what was recorded beside it. */
+type ResultOf = { callId: string; result: ToolResult; recorded: Recorded };
 
 /** What one line adds to the conversation, kept so the line is never read again. */
 type Node = {
   id: string;
   /** The entry this one continues, `parentId`; null for the first entry. */
   parent: string | null;
+  /** The entry the branch shown ends at once this one is written: itself, or the one it names; null for an empty branch. */
+  tip: string | null;
+  /** Whether the conversation shown starts after this entry. */
+  isBoundary: boolean;
   /** The byte offset the line starts at in the file: the order lines were written in. */
   start: number;
   at: number | null;
@@ -99,7 +108,7 @@ function imageOf(block: unknown): ImageReference | undefined {
 
 const messageOf = (line: Fields): Fields => (isFields(line.message) ? line.message : {});
 
-const NO_ANSWER = { result: null, diff: undefined };
+const NO_ANSWER = { result: null, recorded: {} };
 
 /** The items of one block of an assistant message; reasoning and blocks of an unknown type have none. */
 function agentItem(id: string, block: unknown): TurnItem[] {
@@ -140,7 +149,7 @@ function resultsOf(message: Fields): ResultOf[] {
     {
       callId: message.toolCallId,
       result: { body, isError: message.isError === true, images },
-      diff: diffOf(message.details),
+      recorded: recordedOf(message.details),
     },
   ];
 }
@@ -148,10 +157,14 @@ function resultsOf(message: Fields): ResultOf[] {
 type Added = { items: readonly TurnItem[]; results: readonly ResultOf[] };
 const NOTHING: Added = { items: [], results: [] };
 
+/** Whether a message under the person's name is one oh-my-pi wrote itself, to have the model go on. */
+const isOfAgent = (message: Fields): boolean => message.attribution === "agent" || message.synthetic === true;
+
 /** What a message entry adds; a shell command the person ran, and any other role, add nothing. */
 function addedByMessage(message: Fields, id: string): Added {
   switch (message.role) {
     case "user":
+      if (isOfAgent(message)) return NOTHING;
       return { items: personItems(id, contentOf(message.content, imageOf)), results: [] };
     case "assistant":
       return { items: [...agentItems(id, message.content), ...interruption(id, message)], results: [] };
@@ -183,6 +196,8 @@ function readNode(line: Fields, start: number): Node | undefined {
   return {
     id,
     parent: nameOrNull(line.parentId),
+    tip: line.activeLeafId === undefined ? id : nameOrNull(line.activeLeafId),
+    isBoundary: line.type === "reset_boundary",
     start,
     at: timeOf(line.timestamp),
     isAssistant,
@@ -191,9 +206,15 @@ function readNode(line: Fields, start: number): Node | undefined {
   };
 }
 
-/** A call with its result, and its view read from the result and the diff Pi recorded. */
-function readAnswer(call: ToolCallItem, { result, diff }: ResultOf): ToolCallItem {
-  return { ...call, result, view: toolViewOf(call, { result, diff }) };
+/** Whether an entry is where the person is once it is written, as every one but those beside the conversation. */
+const isOwnTip = (node: Node): boolean => node.tip === node.id;
+
+/** Whether an entry written after the tip of the branch is the next one of the conversation shown. */
+const continues = (node: Node, tip: Node): boolean => isOwnTip(node) && node.parent === tip.id && !node.isBoundary;
+
+/** A call with its result, and its view read from the result and what was recorded beside it. */
+function readAnswer(call: ToolCallItem, { result, recorded }: ResultOf): ToolCallItem {
+  return { ...call, result, view: toolViewOf(call, { result, recorded }) };
 }
 
 /** Whether an entry ends the turn it is in: an assistant message does unless it asked for tool calls, which reopens it. */
@@ -249,7 +270,7 @@ class DrawnTurns {
  *
  * Each line is read once, when it first arrives; a line held already (by its place in the file, or by its `id`) is
  * skipped without being read. Drawing never reads the text, and reads a call's output once. An entry that continues the
- * latest one joins what is drawn at a cost that does not grow with the entries held.
+ * branch joins what is drawn at a cost that does not grow with the entries held.
  */
 export class PiConversation implements ConversationSource {
   private readonly parse: ParseLine;
@@ -258,6 +279,8 @@ export class PiConversation implements ConversationSource {
   /** The ids some held entry names as its parent, so an entry that arrives after its child still changes the drawing. */
   private named = new Set<string>();
   private latest: Node | undefined;
+  /** The latest entry that is a tip itself, where the branch ends while the one the latest entry names is not held. */
+  private latestOwnTip: Node | undefined;
   /** The turns of the branch drawn; undefined while the branch is to be walked again. */
   private drawn: DrawnTurns | undefined;
   private readonly calls = new AnsweredCalls(readAnswer);
@@ -276,6 +299,7 @@ export class PiConversation implements ConversationSource {
     this.seen = new Set();
     this.named = new Set();
     this.latest = undefined;
+    this.latestOwnTip = undefined;
     this.drawn = undefined;
     this.take(lines);
   }
@@ -299,25 +323,35 @@ export class PiConversation implements ConversationSource {
   }
 
   /**
-   * Reads the lines not held yet. An entry that continues the latest one joins the turns drawn; any other one has the
-   * branch walked again at the next draw, as an entry of another branch, one a held entry names as its parent and a page
-   * that goes in front change which entries it passes.
+   * Reads the lines not held yet. An entry that continues the branch joins the turns drawn, and one beside it that
+   * leaves its tip where it is changes nothing; any other one has the branch walked again at the next draw, as an entry
+   * of another branch, one a held entry names as its parent and a page that goes in front change which entries it passes.
    */
   private take(lines: readonly FollowLine[], inFront = true): void {
     for (const line of lines) {
       if (this.seen.has(line.start)) continue;
       this.seen.add(line.start);
       const node = this.read(line);
-      if (node === undefined || this.nodes.has(node.id)) continue;
-      const joins = !inFront && !this.named.has(node.id) && this.extendsLatest(node);
-      this.hold(node);
-      if (joins) this.drawn?.add(node);
-      else this.drawn = undefined;
+      if (node !== undefined && !this.nodes.has(node.id)) this.join(node, inFront);
     }
   }
 
-  private extendsLatest(node: Node): boolean {
-    return this.latest !== undefined && node.start > this.latest.start && node.parent === this.latest.id;
+  /** Holds an entry, and draws it, leaves the drawing as it is or has the branch walked again. */
+  private join(node: Node, inFront: boolean): void {
+    const tip = this.tip();
+    const isLast = !inFront && node.start > (this.latest?.start ?? -1) && !this.named.has(node.id);
+    this.hold(node);
+    if (isLast && tip !== undefined) {
+      if (this.tip() === tip) return;
+      if (continues(node, tip)) return this.drawn?.add(node);
+    }
+    this.drawn = undefined;
+  }
+
+  /** The entry the branch shown ends at; undefined for an empty conversation. */
+  private tip(): Node | undefined {
+    const named = this.latest?.tip;
+    return named === null || named === undefined ? undefined : (this.nodes.get(named) ?? this.latestOwnTip);
   }
 
   private read(line: FollowLine): Node | undefined {
@@ -329,15 +363,20 @@ export class PiConversation implements ConversationSource {
     this.nodes.set(node.id, node);
     if (node.parent !== null) this.named.add(node.parent);
     if (this.latest === undefined || node.start > this.latest.start) this.latest = node;
+    if (isOwnTip(node) && (this.latestOwnTip === undefined || node.start > this.latestOwnTip.start))
+      this.latestOwnTip = node;
   }
 
-  /** The entries of the branch that ends at the latest entry, in the order they were written; an entry whose parent is not held ends the walk there. */
+  /**
+   * The entries of the branch shown, in the order they were written: from its tip back to the first entry, to one whose
+   * parent is not held or to the last time the conversation was cleared.
+   */
   private chain(): Node[] {
     const branch: Node[] = [];
     const walked = new Set<string>();
     for (
-      let current = this.latest;
-      current !== undefined && !walked.has(current.id);
+      let current = this.tip();
+      current !== undefined && !current.isBoundary && !walked.has(current.id);
       current = current.parent === null ? undefined : this.nodes.get(current.parent)
     ) {
       walked.add(current.id);

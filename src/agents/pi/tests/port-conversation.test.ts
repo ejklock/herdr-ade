@@ -28,5 +28,9 @@ checkConversation({
     "a turn with no tool": session("plain.jsonl"),
     edits: session("edit.jsonl"),
     "a session resumed": session("bash-resumed.jsonl"),
+    "a session of PiG": session("pig.jsonl"),
+    "a session of oh-my-pi": session("oh-my-pi.jsonl"),
+    "a session of oh-my-pi cleared": session("oh-my-pi-cleared.jsonl"),
+    "a session of Prime": session("prime.jsonl"),
   },
 });
