@@ -162,6 +162,8 @@ export function turnsEnv(draw: ChatDraw, { entering, near }: DrawnTurns): DrawEn
     entering,
     opening: near.opens,
     toggle: (row) => frame.send({ type: "rows", msg: { type: "toggled", row } }),
+    copied: model.copied?.id,
+    copy: (id) => frame.send({ type: "rows", msg: { type: "copied", id } }),
     measured: (id, height, cx) => {
       if (sizes.tookHeight(id, height, zoom)) cx.notify();
     },

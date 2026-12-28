@@ -7,7 +7,9 @@
 // | a new file   | 9, 10 and 11 lines; empty; a part left out; no content  | the tenth is the last shown; no hunk; other |
 // | a command    | text; empty; a part left out; none                      | command; other; command; other              |
 // | read, search | named; an empty name                                    | the view; other                             |
+// | web          | a query, an address; none, blank, a number, left out    | the view; other                             |
 // | questions    | two, one that asks nothing between them; not a list     | answers by their place in the list; none    |
+// | mcp          | server and tool; "__" in the tool; one part empty       | split at the first "__"; other              |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -15,12 +17,15 @@ import {
   askedQuestions,
   commandView,
   counted,
+  mcpView,
   newFileView,
   readView,
   replacementHunks,
   searchView,
   unifiedHunks,
   updateView,
+  webPageView,
+  webSearchView,
 } from "@herdr-ade/agent-kit";
 import type { DiffHunk, DiffOp } from "@herdr-ade/agent-port";
 
@@ -106,6 +111,7 @@ describe("the view of a change", () => {
         [view.change, view.hunks[0]?.lines.length, view.hunks[0]?.newStart, view.added, view.omitted],
         ["create", shown, 1, count, omitted],
       );
+      assert.deepEqual(view.written, { kind: "text", text: linesOf(count) });
     });
 
   it("has no hunk for an empty file, one line for a content left out, and is other without a content", () => {
@@ -146,6 +152,34 @@ describe("the view of a command, a read and a search", () => {
   });
 });
 
+describe("the view of a web search and of a page read", () => {
+  const links = [{ title: "A page", url: "https://example.com" }];
+  const none = { status: null, bytes: null, durationMs: null };
+
+  it("holds what was asked with what was found", () => {
+    assert.deepEqual(webSearchView("gpui", links, 6100), {
+      kind: "web-search",
+      query: "gpui",
+      links,
+      durationMs: 6100,
+    });
+    assert.deepEqual(webPageView("https://example.com", { status: 200, bytes: 12, durationMs: 5 }), {
+      kind: "web-page",
+      url: "https://example.com",
+      status: 200,
+      bytes: 12,
+      durationMs: 5,
+    });
+  });
+
+  it("is other when the query or the address is no text that holds something", () => {
+    for (const asked of [undefined, null, "", " \n\t", 5, LEFT_OUT]) {
+      assert.equal(webSearchView(asked, links, 1), OTHER_VIEW, JSON.stringify(asked));
+      assert.equal(webPageView(asked, none), OTHER_VIEW, JSON.stringify(asked));
+    }
+  });
+});
+
 describe("the questions asked", () => {
   it("take the answer of their place in the list, whatever is left out before them", () => {
     const listed = [{ question: "One?", header: "First" }, { header: "nothing" }, { question: "Three?" }];
@@ -160,5 +194,22 @@ describe("the questions asked", () => {
       askedQuestions("One?", () => null),
       [],
     );
+  });
+});
+
+describe("the view of a tool of an MCP server", () => {
+  it('is its server and its tool, split at the first "__" after the prefix', () => {
+    assert.deepEqual(mcpView("mcp__a__b"), { kind: "mcp", server: "a", tool: "b" });
+    assert.deepEqual(mcpView("mcp__a__b__c"), { kind: "mcp", server: "a", tool: "b__c" });
+    assert.deepEqual(mcpView("mcp__plugin_agent-memory_agent-memory__memory_write"), {
+      kind: "mcp",
+      server: "plugin_agent-memory_agent-memory",
+      tool: "memory_write",
+    });
+  });
+
+  it("is other for a name that does not hold both parts", () => {
+    for (const name of ["mcp__a", "mcp____b", "mcp__a__", "mcp__", "Bash", "", "xmcp__a__b"])
+      assert.equal(mcpView(name), OTHER_VIEW, name);
   });
 });

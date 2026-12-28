@@ -3,7 +3,7 @@
 //!
 //! Commands:
 //! - `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...`: the whole new lines, filtered (see `follow`);
-//! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
+//! - `usage ROOT PATH OFFSET [since=MS] [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
 //! - `pig-session PID`, `omp-session PID`, `prime-session PID`: the same of a PiG, an oh-my-pi and a Prime process;
@@ -128,17 +128,21 @@ fn follow_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> 
 }
 
 fn usage_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    let [root, path, offset, keys @ ..] = rest else {
-        return Err(Failure::refused("usage: usage ROOT PATH OFFSET [KEY]..."));
+    let [root, path, offset, options @ ..] = rest else {
+        return Err(Failure::refused("usage: usage ROOT PATH OFFSET [since=MS] [KEY]..."));
     };
     let root = args::root(root)?;
     let path = args::transcript(&root, path)?;
     let offset = args::number(offset, "offset")?;
+    let (since, keys) = match options.split_first().and_then(|(first, keys)| Some((first.strip_prefix("since=")?, keys))) {
+        Some((time, keys)) => (Some(args::number(time, "since")?), keys),
+        None => (None, options),
+    };
     if keys.len() > 64 {
         return Err(Failure::refused("at most 64 keys"));
     }
     keys.iter().try_for_each(|key| args::usage_key(key))?;
-    usage::run(&root, &path, offset, keys, out)
+    usage::run(&root, &path, offset, since, keys, out)
 }
 
 fn bind_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {

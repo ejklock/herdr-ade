@@ -73,6 +73,19 @@ describe("the wait before the content's entrance", () => {
   });
 });
 
+describe("the wait while a copy button says it copied", () => {
+  const told: Msg = { type: "rows", msg: { type: "copyTold", press: 3 } };
+
+  it("ends with the number of its press, also when it fails", async () => {
+    const waits: number[] = [];
+    const { deps } = computer({ sleep: (ms) => (waits.push(ms), Promise.resolve()) });
+    assert.deepEqual(await run(deps, { type: "app.tellCopy", press: 3 }), told);
+    assert.deepEqual(waits, [2000]);
+    const failing = computer({ sleep: () => Promise.reject(new Error("the copy closed")) });
+    assert.deepEqual(await run(failing.deps, { type: "app.tellCopy", press: 3 }), told);
+  });
+});
+
 describe("the agent programs Herdr knows", () => {
   it("are answered by their keys", async () => {
     const { deps } = computer();

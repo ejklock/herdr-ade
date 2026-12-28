@@ -13,6 +13,10 @@ const DARK = {
   removed: { line: "#380701", word: "#5f0e04", text: "#f9d2d9" },
   added: { line: "#0b2700", word: "#194302", text: "#d7f5c9" },
 } as const;
+const QUIET = {
+  removed: { line: "#2b1b1f", word: "#56303a" },
+  added: { line: "#17261f", word: "#2c4a3a" },
+} as const;
 const DARK_MAX_LUMINANCE = 0.5;
 const GREY_DIGITS = GREY.slice(1);
 
@@ -37,21 +41,29 @@ const luminance = (base: string): number => {
  * The colors of a diff's removed and added lines for a theme. A dark theme gets the solid palette of Claude Code's
  * terminal diff; a light theme derives from its own red and green, a changed line at 30% and a changed word at 35%. On
  * a dark theme a removed line's text is a pale red and an added line's a pale green, on a light theme the foreground;
- * the gutter's number and the - or + mark take the line's accent, the theme's red or green.
+ * the gutter's number and the - or + mark take the line's accent, the theme's red or green. A diff read inside other text
+ * asks for quiet shades, which on a dark theme are solid, close to a near-black background, under text in the foreground.
  *
  * @param {Record<string, string>} colors - The theme's named colors; "background" decides dark or light, "foreground"
  *   is a light theme's text and the filler's wash, "ansi1" and "ansi2" are its red and green.
+ * @param {"strong" | "quiet"} [shade="strong"] - How far a dark theme's lines stand out; a light theme has one set.
  * @returns {DiffTints} Opaque colors on a dark theme (a changed word replaces the line color under it); translucent
  *   lines and words on a light theme, stacked on the background. The filler is the foreground at 8%.
  */
-export function diffTints(colors: Record<string, string>): DiffTints {
+export function diffTints(colors: Record<string, string>, shade: "strong" | "quiet" = "strong"): DiffTints {
   const red: Color = `#${rgb(colors["ansi1"])}`;
   const green: Color = `#${rgb(colors["ansi2"])}`;
   const filler: Color = `#${rgb(colors["foreground"])}${FILLER_ALPHA}`;
+  const text: Color = `#${rgb(colors["foreground"])}`;
   if (luminance(rgb(colors["background"])) <= DARK_MAX_LUMINANCE) {
+    if (shade === "quiet")
+      return {
+        removed: { ...QUIET.removed, text, accent: red },
+        added: { ...QUIET.added, text, accent: green },
+        filler,
+      };
     return { removed: { ...DARK.removed, accent: red }, added: { ...DARK.added, accent: green }, filler };
   }
-  const text: Color = `#${rgb(colors["foreground"])}`;
   return {
     removed: { line: `${red}${LINE_ALPHA}`, word: `${red}${WORD_ALPHA}`, text, accent: red },
     added: { line: `${green}${LINE_ALPHA}`, word: `${green}${WORD_ALPHA}`, text, accent: green },

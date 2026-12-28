@@ -86,6 +86,9 @@
 - `get-usage-2.1.354-team.json` is the answer Claude Code 2.1.354 printed, on one line, to a `get_usage` control request
   with `skip_behaviors: true`, sent after `initialize` by the limits reader's own arguments and `--strict-mcp-config` on a
   machine signed in to a team subscription (one run the owner authorized, captured 2026-12-21). It is pretty-printed
-  here; the test puts it back on one line. `rate_limits` is null although `rate_limits_available` is true, the same with
-  the request sent at once or 3 s or 8 s after `initialize`. It holds a session of zeros and the subscription type, no
-  account data.
+  here; the test puts it back on one line. `rate_limits` is null although `rate_limits_available` is true, because the
+  machine's settings turn on `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. It holds a session of zeros and the
+  subscription type, no account data.
+- `get-usage-2.1.358-team.json` is the answer Claude Code 2.1.358 gave to the same request on the same machine with that
+  option empty for the request (captured 2026-12-28). The keys and types are the program's; the percents and times are
+  made up, and most of the keys that were null and some of the credits' and breakdown's fields are cut.

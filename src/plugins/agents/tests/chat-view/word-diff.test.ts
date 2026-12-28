@@ -35,6 +35,32 @@ describe("the changed words of a removed line and the added line after it", () =
     ]);
   });
 
+  it("join the marks of one stretch over the short kept text between them, up to a space", () => {
+    const [before, after] = changedWords(
+      linesOf('-  mono(env, JSON.stringify(input, null, 2), "dim"),', '+  mono(env, mainField(input), "muted"),'),
+    );
+    assert.deepEqual(before, [
+      same("  mono(env, "),
+      changed("JSON.stringify(input, null, 2"),
+      same('), "'),
+      changed("dim"),
+      same('"),'),
+    ]);
+    assert.deepEqual(after, [
+      same("  mono(env, "),
+      changed("mainField"),
+      same('(input), "'),
+      changed("muted"),
+      same('"),'),
+    ]);
+  });
+
+  it("stay apart over kept text longer than 12 characters", () => {
+    const marks = (kept: string): number =>
+      changedWords(linesOf(`-a(${kept}.b z`, `+c(${kept}.d z`))[0]?.filter((segment) => segment.changed).length ?? 0;
+    assert.deepEqual([marks("k".repeat(10)), marks("k".repeat(11))], [1, 2]);
+  });
+
   it("are none when the lines are the same", () => {
     assert.deepEqual(changedWords(linesOf("-same line", "+same line")), [[same("same line")], [same("same line")]]);
   });

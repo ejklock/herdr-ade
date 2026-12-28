@@ -23,8 +23,16 @@ export type ControlRequest = { id: string; request: Record<string, unknown> };
 /** What asking came to: the program's output, or why it could not be asked. */
 export type Asked = { kind: "ran"; result: ExecResult } | { kind: "failed"; message: string };
 
-/** How the program is started: `strictMcpConfig` keeps it from starting the MCP servers the user configured. */
-export type AskOptions = { strictMcpConfig?: boolean };
+/** How the program is started. */
+export type AskOptions = {
+  /** Keeps it from starting the MCP servers the user configured. */
+  strictMcpConfig?: boolean;
+  /**
+   * Environment values it takes for this run in place of the shell's and of those in the user's settings. They are this
+   * package's own constants: they go into the script's text, so none may hold a single quote.
+   */
+  env?: Readonly<Record<string, string>>;
+};
 
 /** How long Claude Code may take to answer on a slow or distant machine before it counts as failed. */
 const ASK_TIMEOUT_MS = 20_000;
@@ -53,7 +61,7 @@ if [ -n "$root" ] && [ "$root" != "$default" ]; then CLAUDE_CONFIG_DIR=$root; ex
 elif [ -n "$root" ] && [ "\${CLAUDE_CONFIG_DIR%/}" != "$default" ]; then unset CLAUDE_CONFIG_DIR; fi
 exec "$@" -p --input-format stream-json --output-format stream-json --verbose --no-session-persistence${
   options.strictMcpConfig === true ? " --strict-mcp-config" : ""
-} --settings '{"disableAllHooks":true}' <<'REQUEST'
+} --settings '${JSON.stringify({ disableAllHooks: true, env: options.env })}' <<'REQUEST'
 ${requests.map(({ id, request }) => JSON.stringify({ type: "control_request", request_id: id, request })).join("\n")}
 REQUEST`;
 

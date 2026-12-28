@@ -17,10 +17,14 @@ export {
   type ElidedPart,
   type FilesAnswer,
   type ImageReference,
+  type LoadedToolsView,
+  type McpView,
+  type MessageView,
   type NoticeItem,
   type NoticeReason,
   type PersonItem,
   type PlanView,
+  type ProgramView,
   type QuestionsView,
   type ReadView,
   type SearchView,
@@ -33,6 +37,9 @@ export {
   type ToolView,
   type Turn,
   type TurnItem,
+  type WebLink,
+  type WebPageView,
+  type WebSearchView,
 } from "./conversation.ts";
 export type { Exec, ExecResult } from "./exec.ts";
 export type { FollowLine } from "./follow-line.ts";

@@ -1,8 +1,8 @@
 // How the chat reads a shell command to draw it in its black block: the command split into tokens by kind (its name,
 // flags, strings, variables, substitutions, operators, redirections, comments, heredocs) that join back into the
-// command as written; its lines broken before each top-level &&, ||, | and ; when a line does not fit the block; the
-// agent's Markdown cut around its shell fences; and a syntax color lightened until it reads on the black. Pure: the
-// view draws what this answers.
+// command as written; its lines broken before each top-level &&, ||, | and ; when a line does not fit the block; a
+// console fence's commands told from what they printed; and a syntax color lightened until it reads on the black. Pure:
+// the view draws what this answers.
 import type { Color } from "@herdr-ade/look";
 
 /** What a run of a shell command is, which picks its color. */
@@ -328,84 +328,6 @@ export function shellLines(tokens: readonly ShellToken[], columns: number): Shel
     else own.at(-1)?.push(token);
   }
   return own.flatMap((line) => breakLine(line, columns));
-}
-
-/** A part of the agent's Markdown: text drawn as Markdown, or a shell fence's code drawn in the black block. */
-export type MarkdownPart = { kind: "markdown"; text: string } | { kind: "shell"; code: string; console: boolean };
-
-const SHELL_LANGUAGES = new Set(["sh", "bash", "shell", "zsh", "console"]);
-const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})([^`]*)$/;
-
-/** An open fence: its marker, and the shell fence's lines when it is a shell fence at the left edge. */
-type OpenFence = { marker: string; shell: { lines: string[]; console: boolean } | undefined };
-
-/** Whether a line closes a fence opened with `marker`: the same character, at least as many, and nothing after. */
-function closes(line: string, marker: string): boolean {
-  const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
-  return close !== null && (close[1] ?? "")[0] === marker[0] && (close[1] ?? "").length >= marker.length;
-}
-
-/** The fence a line opens: a shell fence when it sits at the left edge and its info string starts with a shell's name. */
-function opens(line: string): OpenFence | undefined {
-  const open = FENCE_OPEN.exec(line);
-  if (open === null) return undefined;
-  const language = (open[3] ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  const shell =
-    open[1] === "" && SHELL_LANGUAGES.has(language) ? { lines: [], console: language === "console" } : undefined;
-  return { marker: open[2] ?? "", shell };
-}
-
-/** A shell fence's part: a console part when the fence is a console fence or one of its lines starts with a `$ ` prompt. */
-function shellPart(shell: { lines: string[]; console: boolean }): MarkdownPart {
-  const prompted = shell.lines.some((line) => line.startsWith("$ "));
-  return { kind: "shell", code: shell.lines.join("\n"), console: shell.console || prompted };
-}
-
-/** The fence splitter's place: the parts so far, the Markdown lines not yet a part, and the fence open now. */
-type FenceScan = { parts: MarkdownPart[]; text: string[]; fence: OpenFence | undefined };
-
-/** Ends the Markdown part so far, which is dropped when it is only blank. */
-function flushMarkdown(scan: FenceScan): void {
-  const joined = scan.text.join("\n");
-  if (joined.trim() !== "") scan.parts.push({ kind: "markdown", text: joined });
-  scan.text = [];
-}
-
-/** A line outside a fence: Markdown, or the opening of a fence, which ends the Markdown part when it is a shell fence. */
-function readOutsideFence(scan: FenceScan, line: string): void {
-  scan.fence = opens(line);
-  if (scan.fence?.shell === undefined) scan.text.push(line);
-  else flushMarkdown(scan);
-}
-
-/** A line inside a fence: its code, or its closing line, which makes a shell fence a part. */
-function readInsideFence(scan: FenceScan, fence: OpenFence, line: string): void {
-  const closing = closes(line, fence.marker);
-  if (fence.shell === undefined) scan.text.push(line);
-  else if (!closing) fence.shell.lines.push(line);
-  else scan.parts.push(shellPart(fence.shell));
-  if (closing) scan.fence = undefined;
-}
-
-/**
- * The agent's Markdown cut around its shell fences: a fence at the left edge whose info string starts with sh, bash,
- * shell, zsh or console becomes a shell part, read as a console fence when it is one or a line starts with a `$ `
- * prompt; the text around it stays Markdown. A fence of another language, a shell
- * fence inside it, and an indented fence (one inside a list) stay in the Markdown. A shell fence that never closes runs
- * to the end.
- *
- * @param {string} markdown - The agent's text.
- * @returns {MarkdownPart[]} Its parts in order; no Markdown part that is only blank.
- */
-export function shellFences(markdown: string): MarkdownPart[] {
-  const scan: FenceScan = { parts: [], text: [], fence: undefined };
-  for (const line of markdown.split("\n")) {
-    if (scan.fence === undefined) readOutsideFence(scan, line);
-    else readInsideFence(scan, scan.fence, line);
-  }
-  if (scan.fence?.shell !== undefined) scan.parts.push(shellPart(scan.fence.shell));
-  flushMarkdown(scan);
-  return scan.parts;
 }
 
 /** A line of a console fence: a command after its `$ ` or `% ` prompt, or what it printed. */

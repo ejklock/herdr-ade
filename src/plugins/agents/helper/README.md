@@ -14,7 +14,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | Command | Does |
 | --- | --- |
 | `follow [--tick MS] ROOT SECONDS BUDGET (PATH WHERE)...` | The whole new lines of the transcripts, filtered, with their byte ranges. Waits for growth when every `WHERE` is an offset. |
-| `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
+| `usage ROOT PATH OFFSET [since=MS] [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
 | `pig-session PID`, `omp-session PID`, `prime-session PID` | The same of a PiG, an oh-my-pi and a Prime process, which tell herdr-core theirs. |
@@ -102,6 +102,9 @@ Prints one JSON line: `messages`, `input_tokens`, `output_tokens`, `cache_creati
 message keys, oldest first, each `<message.id>:<requestId>`) and `models` (the same tokens split by what sets their
 price). A scan of the next file, or of the same file from `next`,
 is given those keys (at most 64 as arguments) and never counts a key again.
+
+With `since=MS`, milliseconds since 1970, only the messages whose first line has a `timestamp` of that time or later
+count. The key of a message left out is among the keys printed, as any other.
 
 The counting rules are those of JavaScript's `JSON.parse`, because the plugin reads the same lines in TypeScript:
 
@@ -372,7 +375,8 @@ They answer as `pi-session` does, from the same record. Each agent reports in wo
 ### bind
 
 Reads `<config folder>/sessions/<pid>.json` by name and answers only when every fact agrees. The answer is two lines,
-the session id and then the transcript's path, or a single line, `no transcript yet <session id>` or `can't tell` (exit 0
+the session id and then the transcript's path, with a third, `opened <ms>`, when the session file's `startedAt` says when
+that `claude` was opened, in milliseconds since 1970; or a single line, `no transcript yet <session id>` or `can't tell` (exit 0
 in every case):
 
 ```

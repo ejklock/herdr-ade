@@ -45,7 +45,7 @@ export function tokenWords(count: number): string {
 /**
  * The share of what was sent to the model that came from its prompt cache.
  *
- * @param {TokenTally} tokens - The session's tokens.
+ * @param {TokenTally} tokens - The tokens of the session, or of it since its agent was opened.
  * @returns {number | undefined} The rounded percent; undefined before anything was sent.
  */
 export function hitRate({ input, cacheRead, cacheWrite }: TokenTally): number | undefined {

@@ -9,7 +9,7 @@ import {
   type OwnPaneModel,
   type PaneLook,
 } from "#ui/own-pane/model.ts";
-import { updateOwnPane } from "#ui/own-pane/update.ts";
+import { focusLeftPane, updateOwnPane } from "#ui/own-pane/update.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -74,6 +74,22 @@ describe("the focused chat pane at a look", () => {
       const [model, commands] = PROVED[proof](claimed ? { p1: "other" } : {});
       assert.equal(model.own, own);
       assert.deepEqual(commands, own === undefined ? [] : [claim("p1", [], proof === "sure")]);
+    });
+  }
+});
+
+describe("whether a look found that the focus left the copy's pane", () => {
+  const cases: readonly { found: string; own: string | undefined; given: Partial<PaneLook>; left: boolean }[] = [
+    { found: "its own pane focused", own: "p1", given: {}, left: false },
+    { found: "another pane focused", own: "p1", given: { focused: "p2" }, left: true },
+    { found: "a terminal in no pane", own: "p1", given: { focused: undefined, terminalInNoPane: "t9" }, left: true },
+    { found: "a focus moved by a likely click", own: "p1", given: { focused: "p2", likelyAt: NOW }, left: false },
+    { found: "another pane focused with no pane of its own", own: undefined, given: { focused: "p2" }, left: false },
+  ];
+
+  for (const { found, own, given, left } of cases) {
+    it(`is ${left} for ${found}`, () => {
+      assert.equal(focusLeftPane(own, look(given)), left);
     });
   }
 });

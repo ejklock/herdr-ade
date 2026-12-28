@@ -30,6 +30,8 @@ const env = (scrolls?: Scrolls): ShellEnv => ({
   column: 900,
   disclosure: new Disclosure(),
   toggle: nothing,
+  copied: undefined,
+  copy: nothing,
   ...(scrolls === undefined ? {} : { scrolls }),
 });
 
@@ -37,16 +39,19 @@ const call: ToolCallRow = {
   kind: "tool-call",
   id: "c1",
   name: "Fetch",
-  content: { kind: "input", input: "{}" },
+  content: { kind: "fields", main: undefined, fields: [] },
   result: { text: LINES.join("\n"), failed: false, images: [] },
 } as unknown as ToolCallRow;
+
+/** The call's line pressed, which its result shows from. */
+const opened = (): ShellEnv => ({ ...env(), disclosure: new Disclosure(new Map([["c1#call", true]])) });
 
 const shell = (scrolls?: Scrolls) =>
   commandBlock(
     env(scrolls),
     "c1",
-    "cat log",
-    { lines: LINES, failed: false, fold: { id: "c1#output", defaultOpen: false }, more: 0 },
+    { text: "cat log", leftOut: false },
+    { lines: LINES, whole: undefined, failed: false, fold: { id: "c1#output", defaultOpen: false }, more: 0 },
     0,
   );
 
@@ -84,8 +89,8 @@ function boxOf(root: ElementNode, id: string): { box: ElementNode; area: Element
 describe("a box that scrolls past a height", () => {
   const boxes: [string, () => unknown, string][] = [
     ["a command's output", shell, "c1-output"],
-    ["another tool's result", () => drawToolCall(env(), call), "c1-output"],
-    ["a result in the cards look", () => drawCardsToolCall(env(), call), "c1-result"],
+    ["another tool's result", () => drawToolCall(opened(), call), "c1-output"],
+    ["a result in the cards look", () => drawCardsToolCall(opened(), call), "c1-result"],
     ["the plan of a request", planCard, "chat-request-plan"],
     ["the queued messages", queue, "chat-queued-rows"],
   ];

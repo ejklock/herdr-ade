@@ -11,7 +11,7 @@ import type { ListKey } from "#chat-view/subagent-keys.ts";
 import { listedSubAgents } from "#chat-view/subagent-lines.ts";
 import { subAgentPlace, subAgentViewParts } from "#kernel/options.ts";
 import { LIST_ACTIONS, LIST_PANE_CONTEXT } from "#ui/composer/view/card.ts";
-import { HEADER_HEIGHT, quietLine, SIDE_PADDING } from "#ui/conversation/view/chrome.ts";
+import { drawMessageArea, HEADER_HEIGHT, quietLine, SIDE_PADDING } from "#ui/conversation/view/chrome.ts";
 import { drawParts } from "#ui/conversation/view/near-items.ts";
 import { drawTurn } from "#ui/conversation/view/draw.ts";
 import { inputArea } from "#ui/conversation/view/input-area.ts";
@@ -159,11 +159,12 @@ export function drawSubAgentConversation(draw: ChatDraw, view: Conversation, age
     .size_full()
     .child(header(draw, agent, parts.openInPane))
     .child(
-      v_flex()
-        .relative()
-        .flex_1()
-        .min_h(0)
-        .child(area)
+      drawMessageArea(area, {
+        rowPress: handles.rowPress,
+        // In place of the pane the view around the area holds the keyboard and takes a press beside a text itself, so its
+        // handle says it has the keyboard after one. After a press on a text it does not: the text's own handle has it.
+        focus: parts.keys === "view" ? undefined : handles.keyboard.rows,
+      })
         // As in the main conversation: what came near the screen is in the very next frame.
         .on_scroll_wheel((_event, cx) => {
           if (handles.areas.nearDue(handles.frame)) cx.notify();

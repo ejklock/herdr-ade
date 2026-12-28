@@ -49,7 +49,8 @@ export type DiffHunk = { oldStart: number | null; newStart: number | null; lines
 
 /**
  * A change to a file. `added` and `removed` count every added and removed line, those left out of `hunks` too;
- * `omitted` counts the lines of a long change that `hunks` leaves out.
+ * `omitted` counts the lines of a long change that `hunks` leaves out. `written` is all of a file written whole, and absent
+ * for any other change.
  */
 export type EditView = {
   kind: "edit";
@@ -60,19 +61,75 @@ export type EditView = {
   added: number;
   removed: number;
   omitted: number;
+  written?: TextPart;
 };
 
 /**
  * A shell command and what it printed, one part per line: stdout first, then stderr; empty while it runs. `exitCode`
- * is null while the agent has not said how the command ended.
+ * is null while the agent has not said how the command ended. `about` is what the agent said the command does; absent
+ * when it said nothing.
  */
-export type CommandView = { kind: "command"; command: TextPart; output: readonly TextPart[]; exitCode: number | null };
+export type CommandView = {
+  kind: "command";
+  command: TextPart;
+  output: readonly TextPart[];
+  exitCode: number | null;
+  about?: string;
+};
 
 /** A file read, and what the agent reports of the read ("12 lines"); null while nothing says. */
 export type ReadView = { kind: "read"; path: string; detail: string | null };
 
 /** A search of the files by a pattern, and what the agent reports of it ("3 files"); null while nothing says. */
 export type SearchView = { kind: "search"; pattern: string; detail: string | null };
+
+/**
+ * A page a web search found: its title ("" for one with none) and its address, both as the web gave them. They are text
+ * to draw and an address to check, never markup or a path.
+ */
+export type WebLink = { title: string; url: string };
+
+/** A search of the web: the links it found, in order, and how long it took; each is null while nothing says. */
+export type WebSearchView = {
+  kind: "web-search";
+  query: string;
+  links: readonly WebLink[] | null;
+  durationMs: number | null;
+};
+
+/** A page read from the web: the server's status, the page's size and how long it took; each is null while nothing says. */
+export type WebPageView = {
+  kind: "web-page";
+  url: string;
+  status: number | null;
+  bytes: number | null;
+  durationMs: number | null;
+};
+
+/**
+ * A program a call ran: its language, as its name is written, its code, and the few words the agent wrote about it; null
+ * when it wrote none. What it answered is the call's result.
+ */
+export type ProgramView = { kind: "program"; language: string; code: string; about: string | null };
+
+/**
+ * A message the agent sent to another one: who to, the few words about it and its text, each null when the call holds
+ * none; whether it was sent and what was said of the sending, each null while nothing says.
+ */
+export type MessageView = {
+  kind: "message";
+  to: string;
+  about: string | null;
+  text: string | null;
+  sent: boolean | null;
+  answer: string | null;
+};
+
+/** Tools the agent asked to have loaded: what it asked for and the names of those loaded; null while nothing says. */
+export type LoadedToolsView = { kind: "loaded-tools"; query: string; names: readonly string[] | null };
+
+/** A tool of an MCP server: the server's name and the tool's, as the agent names them. */
+export type McpView = { kind: "mcp"; server: string; tool: string };
 
 /** Where a sub-agent is: at work, ended, or ended without finishing its task (an error, a stop). */
 export type SubAgentState = "running" | "done" | "failed";
@@ -115,19 +172,26 @@ export type PlanView = { kind: "plan"; title: string; state: "waiting" | "approv
 export type DeniedView = { kind: "denied"; tool: string; subject: string };
 
 /**
- * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a
- * sub-agent started, questions to the person, a plan to approve, a call the person denied, or another tool, which a view
- * shows by its input and result.
+ * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a search
+ * of the web, a page read from it, a sub-agent started, questions to the person, a plan to approve, a call the person
+ * denied, a program run, a message to another agent, tools loaded, a tool of an MCP server, or another tool, which a
+ * view shows by its input and result.
  */
 export type ToolView =
   | EditView
   | CommandView
   | ReadView
   | SearchView
+  | WebSearchView
+  | WebPageView
   | AgentView
   | QuestionsView
   | PlanView
   | DeniedView
+  | ProgramView
+  | MessageView
+  | LoadedToolsView
+  | McpView
   | { kind: "other" };
 
 /** A sub-agent of the conversation: the view of the call that started it, with the call's id. */

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
-import { recordOf } from "#claude-code/tool-views.ts";
+import { recordOf, toolViewOf } from "#claude-code/tool-views.ts";
 import type { DiffLine, ElidedPart, FollowLine, TextPart, ToolView } from "@herdr-ade/agent-port";
 
 // What each of Claude Code's tool calls looks like as a view, read through the adapter from transcript lines. The Edit
@@ -231,6 +231,7 @@ describe("a Write", () => {
       added: 3,
       removed: 0,
       omitted: 0,
+      written: { kind: "text", text: content },
     } satisfies ToolView);
   });
 
@@ -245,6 +246,7 @@ describe("a Write", () => {
       added: 500,
       removed: 0,
       omitted: 490,
+      written: { kind: "text", text: `${lines.join("\n")}\n` },
     } satisfies ToolView);
   });
 
@@ -301,6 +303,7 @@ describe("a Write", () => {
       added: 1,
       removed: 0,
       omitted: 0,
+      written: elided(98_000),
     } satisfies ToolView);
   });
 });
@@ -319,7 +322,16 @@ describe("a Bash call", () => {
       command: text("make"),
       output: [text("built"), text("2 warnings"), text("warning: unused")],
       exitCode: null,
+      about: "Build",
     } satisfies ToolView);
+  });
+
+  it("says what was said of it, and nothing when that is no text that holds something", () => {
+    const plain = { kind: "command", command: text("make"), output: [], exitCode: null } satisfies ToolView;
+    const described = (description: unknown) => viewOf({ name: "Bash", input: { command: "make", description } });
+    assert.deepEqual(described("Build the app"), { ...plain, about: "Build the app" });
+    for (const nothing of [undefined, "", " \n\t", 7, helperElided(80_000)])
+      assert.deepEqual(described(nothing), plain, JSON.stringify(nothing));
   });
 
   it("carries the exit code Claude Code recorded", () => {
@@ -512,9 +524,139 @@ describe("a result line that answers two calls", () => {
 
 describe("any other tool", () => {
   it("is other", () => {
-    assert.deepEqual(viewOf({ name: "WebSearch", input: { query: "gpui flex wrap" } }, { content: "results" }), {
-      kind: "other",
+    assert.deepEqual(viewOf({ name: "Skill", input: { skill: "stack" } }, { content: "results" }), { kind: "other" });
+  });
+});
+
+// The records of a codemode call, a message, a tool search and an MCP tool follow the shapes Claude Code wrote in this
+// project's transcripts.
+describe("a codemode call", () => {
+  const code = "const r = 1;\ntext(r);";
+  const codemode = (input: Record<string, unknown>): Call => ({ name: "mcp__codemode__codemode", input });
+  const program = (about: string | null) => ({ kind: "program", language: "JavaScript", code, about });
+  const plain = { kind: "mcp", server: "codemode", tool: "codemode" };
+
+  it("is its program, with its description when it has one, whatever its record holds", () => {
+    assert.deepEqual(viewOf(codemode({ code })), program(null));
+    assert.deepEqual(viewOf(codemode({ code }), { content: "1", toolUseResult: "1" }), program(null));
+    assert.deepEqual(viewOf(codemode({ code, description: "Read the files" })), program("Read the files"));
+  });
+
+  it("is a tool of its server when it holds no code to show", () => {
+    for (const wrong of [undefined, "", "  \n ", 5, helperElided(9)])
+      assert.deepEqual(viewOf(codemode({ code: wrong }), { content: "1" }), plain, JSON.stringify(wrong));
+  });
+
+  it("says nothing of a description that is no text", () => {
+    for (const wrong of [5, {}, helperElided(9), "  "])
+      assert.deepEqual(viewOf(codemode({ code, description: wrong })), program(null), JSON.stringify(wrong));
+  });
+
+  it("stays a call the person refused", () => {
+    assert.deepEqual(viewOf(codemode({ code }), { content: REFUSED, isError: true }), {
+      kind: "denied",
+      tool: "mcp__codemode__codemode",
+      subject: "",
     });
+  });
+});
+
+describe("a message sent to another agent", () => {
+  const input = {
+    to: "a767b8c0123456789",
+    summary: "Fix the nits",
+    message: "Fix the nits of round 2.",
+    type: "message",
+    recipient: "a767b8c0123456789",
+    content: "Fix the nits of round 2.",
+  };
+  const send = (over: Record<string, unknown> = {}): Call => ({ name: "SendMessage", input: { ...input, ...over } });
+  const view = (over: object = {}) => ({
+    kind: "message",
+    to: input.to,
+    about: input.summary,
+    text: input.message,
+    sent: null,
+    answer: null,
+    ...over,
+  });
+  const answered = (record: object, call = send()) =>
+    viewOf(call, { content: JSON.stringify(record), toolUseResult: record });
+
+  it("is who it went to and about what, with what the record says of the sending", () => {
+    assert.deepEqual(answered({ success: true, message: "Message queued", resumedAgentId: input.to }), {
+      ...view({ sent: true, answer: "Message queued" }),
+    });
+    assert.deepEqual(
+      answered({ success: false, message: "No agent of that name" }),
+      view({ sent: false, answer: "No agent of that name" }),
+    );
+  });
+
+  it("says nothing of the sending with no result yet or no record", () => {
+    assert.deepEqual(viewOf(send()), view());
+    assert.deepEqual(viewOf(send(), { content: "sent" }), view());
+  });
+
+  it("is other without someone it went to", () => {
+    for (const to of [undefined, "", "  ", 5, helperElided(9)])
+      assert.deepEqual(viewOf(send({ to })), { kind: "other" }, JSON.stringify(to));
+  });
+
+  it("says nothing of a summary or a message that is no text", () => {
+    for (const wrong of [undefined, 5, {}, helperElided(9)])
+      assert.deepEqual(
+        viewOf(send({ summary: wrong, message: wrong })),
+        view({ about: null, text: null }),
+        JSON.stringify(wrong),
+      );
+  });
+
+  it("says nothing of a success or an answer of the wrong shape", () => {
+    assert.deepEqual(answered({ success: "true", message: 5 }), view());
+    assert.deepEqual(answered({ success: 1, message: helperElided(9) }), view());
+  });
+});
+
+describe("a search for tools to load", () => {
+  const query = "select:WebSearch,mcp__a__b";
+  const load = (asked: unknown = query): Call => ({ name: "ToolSearch", input: { query: asked } });
+  const view = (names: readonly string[] | null) => ({ kind: "loaded-tools", query, names });
+  const references = [{ type: "tool_reference", tool_name: "WebSearch" }];
+  const loaded = (matches: unknown) =>
+    viewOf(load(), { content: references, toolUseResult: { matches, query, total_deferred_tools: 20 } });
+
+  it("is what was asked and the tools it loaded", () => {
+    assert.deepEqual(loaded(["WebSearch", "mcp__a__b"]), view(["WebSearch", "mcp__a__b"]));
+    assert.deepEqual(loaded([]), view([]));
+  });
+
+  it("does not know the tools with no result yet or no record", () => {
+    assert.deepEqual(viewOf(load()), view(null));
+    assert.deepEqual(viewOf(load(), { content: references }), view(null));
+  });
+
+  it("holds only the names that are text, at most 100", () => {
+    assert.deepEqual(loaded("WebSearch"), view(null));
+    assert.deepEqual(loaded(helperElided(9)), view(null));
+    assert.deepEqual(loaded([1, "A", helperElided(9), null, "", "B"]), view(["A", "B"]));
+    const many = Array.from({ length: 101 }, (_, at) => `tool${at}`);
+    assert.deepEqual(loaded(many), view(many.slice(0, 100)));
+  });
+
+  it("is other without a query that holds something", () => {
+    for (const asked of [null, "", "  ", 5, helperElided(9)])
+      assert.deepEqual(viewOf(load(asked)), { kind: "other" }, JSON.stringify(asked));
+    assert.deepEqual(viewOf({ name: "ToolSearch", input: {} }), { kind: "other" });
+  });
+});
+
+describe("a tool of an MCP server", () => {
+  it("is its server and its tool, with a result or none", () => {
+    const call = { name: "mcp__codegraph__codegraph_explore", input: { query: "rows" } };
+    const view = { kind: "mcp", server: "codegraph", tool: "codegraph_explore" };
+    assert.deepEqual(viewOf(call), view);
+    assert.deepEqual(viewOf(call, { content: "found", toolUseResult: [{ type: "text", text: "found" }] }), view);
   });
 });
 
@@ -685,5 +827,128 @@ describe("a call the person refused", () => {
     );
     const failed = viewOf({ name: "Bash", input: { command: "false" } }, { content: "Exit code 1", isError: true });
     assert.deepEqual([allowed?.kind, failed?.kind], ["command", "command"]);
+  });
+});
+
+// The records of a web search and of a page read follow the shapes Claude Code wrote in this project's transcripts.
+const pages = (count: number, from = 1) =>
+  Array.from({ length: count }, (_, index) => ({
+    title: `Page ${from + index}`,
+    url: `https://example.com/${from + index}`,
+  }));
+const hits = (content: unknown) => ({ tool_use_id: "srvtoolu_1", content });
+/** The view of a call read from a record handed over as it stands, for values a transcript line cannot hold. */
+const viewOfRecord = (call: Call, record: unknown): ToolView =>
+  toolViewOf(call, { result: { body: [], isError: false, images: [] }, record: recordOf(record) });
+
+describe("a web search", () => {
+  const query = "libvirt venus";
+  const call = { name: "WebSearch", input: { query, allowed_domains: ["github.com"] } };
+  const view = (links: unknown, durationMs: number | null) => ({ kind: "web-search", query, links, durationMs });
+  const record = (results: unknown, over: object = {}) => ({
+    query,
+    results,
+    durationSeconds: 6.1,
+    searchCount: 1,
+    ...over,
+  });
+  const found = (results: unknown, over: object = {}) => viewOf(call, { toolUseResult: record(results, over) });
+
+  it("holds the links it recorded and how long it took", () => {
+    const entries = pages(9).map((each) => ({ ...each, page_age: "1 day" }));
+    assert.deepEqual(found([hits(entries), "What the search says of them."]), view(pages(9), 6100));
+  });
+
+  it("says nothing of links or time with no result yet or no record", () => {
+    assert.deepEqual(viewOf(call), view(null, null));
+    assert.deepEqual(viewOf(call, { content: "results" }), view(null, null));
+    assert.deepEqual(viewOf(call, { isError: true, toolUseResult: "Error: unavailable" }), view(null, null));
+  });
+
+  it("holds the links of every list of results in order, at most 50, and none when no list is there", () => {
+    assert.deepEqual(found([]), view([], 6100));
+    assert.deepEqual(found(["Only words."]), view([], 6100));
+    assert.deepEqual(found([hits(pages(2)), "words", hits(pages(2, 3))]), view(pages(4), 6100));
+    assert.deepEqual(found([hits(pages(50))]), view(pages(50), 6100));
+    assert.deepEqual(found([hits(pages(30)), hits(pages(21, 31))]), view(pages(50), 6100));
+  });
+
+  it("holds no link of results of the wrong shape, and never fails", () => {
+    for (const results of ["text", null, 5, helperElided(9), undefined])
+      assert.deepEqual(found(results), view(null, 6100), JSON.stringify(results));
+    for (const content of ["text", null, 5, helperElided(9), undefined])
+      assert.deepEqual(found([hits(content)]), view([], 6100), JSON.stringify(content));
+    const entries = [
+      null,
+      5,
+      { title: "no address" },
+      { title: "left out", url: helperElided(9) },
+      { title: helperElided(9), url: "https://example.com/a" },
+      { title: 5, url: "https://example.com/b" },
+    ];
+    const untitled = [
+      { title: "", url: "https://example.com/a" },
+      { title: "", url: "https://example.com/b" },
+    ];
+    assert.deepEqual(found([null, 5, hits(entries)]), view(untitled, 6100));
+  });
+
+  it("says nothing of a time that is no span", () => {
+    for (const durationSeconds of [-1, "6", null, Number.NaN, Number.POSITIVE_INFINITY, 1e308])
+      assert.deepEqual(
+        viewOfRecord(call, record([hits(pages(1))], { durationSeconds })),
+        view(pages(1), null),
+        String(durationSeconds),
+      );
+    assert.deepEqual(found([], { durationSeconds: 4.354918708 }), view([], 4355));
+  });
+
+  it("is other without a query that holds something", () => {
+    for (const asked of [undefined, "", "  ", 5, helperElided(9)])
+      assert.deepEqual(
+        viewOf({ name: "WebSearch", input: { query: asked } }),
+        { kind: "other" },
+        JSON.stringify(asked),
+      );
+  });
+});
+
+describe("a page read from the web", () => {
+  const url = "https://example.com/issues/2997";
+  const call = { name: "WebFetch", input: { url, prompt: "what is wrong" } };
+  const record = { bytes: 86016, code: 200, codeText: "OK", result: "The page says.", durationMs: 2100, url };
+  const view = (status: number | null, bytes: number | null, durationMs: number | null) => ({
+    kind: "web-page",
+    url,
+    status,
+    bytes,
+    durationMs,
+  });
+
+  it("holds the status, the size and the time it recorded", () => {
+    assert.deepEqual(viewOf(call, { toolUseResult: record }), view(200, 86016, 2100));
+    assert.deepEqual(viewOf(call, { toolUseResult: { ...record, code: 404, bytes: 0 } }), view(404, 0, 2100));
+  });
+
+  it("says nothing of them with no result yet or no record", () => {
+    assert.deepEqual(viewOf(call), view(null, null, null));
+    assert.deepEqual(viewOf(call, { content: "page" }), view(null, null, null));
+    assert.deepEqual(viewOf(call, { isError: true, toolUseResult: "Error: 403" }), view(null, null, null));
+  });
+
+  it("says nothing of a status, a size or a time of the wrong shape, and never fails", () => {
+    for (const wrong of [-1, "200", null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      const recorded = { ...record, code: wrong, bytes: wrong, durationMs: wrong };
+      assert.deepEqual(viewOfRecord(call, recorded), view(null, null, null), String(wrong));
+    }
+  });
+
+  it("is other without an address that holds something", () => {
+    for (const address of [undefined, "", "  ", 5, helperElided(9)])
+      assert.deepEqual(
+        viewOf({ name: "WebFetch", input: { url: address } }),
+        { kind: "other" },
+        JSON.stringify(address),
+      );
   });
 });

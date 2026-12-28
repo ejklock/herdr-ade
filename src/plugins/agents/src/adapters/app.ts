@@ -1,5 +1,5 @@
-// The app as the root program reaches it: the wait before the chat's content enters, the agent programs Herdr knows and
-// the machines that run on this computer, each ending in a message however it went, and the way back to the terminal,
+// The app as the root program reaches it: the wait before the chat's content enters, the one while a copy button says it
+// copied, the agent programs Herdr knows and the machines that run on this computer, each ending in a message however it went, and the way back to the terminal,
 // whose refusal alone is thrown, for the loop to write to the log. It imports nothing from Herdr or the kit, so a node
 // test runs it against a computer that is all fakes.
 import { localMachines } from "@herdr-ade/kernel";
@@ -8,7 +8,7 @@ import type { Adapters } from "@herdr-ade/view-program";
 import { backCommand } from "#chat/pane-swap.ts";
 import type { AppCommand, AppMsg, Msg } from "#ui/conversation/model.ts";
 
-/** What the app's commands reach outside the program through, and the wait of the entrance. */
+/** What the app's commands reach outside the program through, and the waits. */
 export type AppDeps = {
   readonly sleep: (ms: number) => Promise<void>;
   /** The agent programs in Herdr's program table. */
@@ -22,10 +22,13 @@ export type AppDeps = {
   readonly run: (name: string) => unknown;
 };
 
+/** How long a copy button says it copied. */
+const COPY_TOLD_MS = 2000;
+
 const toApp = (msg: AppMsg): Msg => ({ type: "appEvent", msg });
 
 /**
- * Makes the adapters of the app's commands. The wait answers even when it fails; a program table that cannot be read
+ * Makes the adapters of the app's commands. A wait answers even when it fails; a program table that cannot be read
  * names no program; a listing that cannot be run, fails or is not one names no machine of this computer. The machines are
  * kept, then one draw is asked, and the answer carries none of them: the reading of the app at a draw is what takes them.
  * The way back is the command `backCommand` in `chat/pane-swap.ts` builds and the chat toggle reads with
@@ -44,6 +47,14 @@ export function appAdapters(deps: AppDeps): Adapters<AppCommand, Msg> {
         // A wait that fails ends the entrance too: the content is never left drawn at its start.
       }
       return toApp({ type: "entered" });
+    },
+    "app.tellCopy": async ({ press }) => {
+      try {
+        await deps.sleep(COPY_TOLD_MS);
+      } catch {
+        // A wait that fails ends the moment too: the button is never left saying it copied.
+      }
+      return { type: "rows", msg: { type: "copyTold", press } };
     },
     "app.programs": async () => {
       try {

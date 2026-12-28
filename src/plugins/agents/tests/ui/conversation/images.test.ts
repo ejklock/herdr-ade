@@ -18,6 +18,7 @@ import {
   idOf,
   opened,
   quiet,
+  says,
   type Chat,
 } from "./card-driver.ts";
 import { execs, helper, installHelper } from "./bench-herdr.ts";
@@ -367,10 +368,7 @@ describe("what the first conversation shown does once", () => {
     assert.deepEqual([cleanings(), sweeps()], [1, 1]);
 
     anotherSession(chat, linesOf(said("second")));
-    await drawnTill(
-      chat,
-      () => findNode(drawn(chat.view, chat.cx), (node) => node.children.includes("second")) !== undefined,
-    );
+    await drawnTill(chat, () => says(drawn(chat.view, chat.cx), "second"));
     await quiet(chat);
     assert.deepEqual([cleanings(), sweeps()], [1, 1]);
   });

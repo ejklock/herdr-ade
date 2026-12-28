@@ -143,7 +143,8 @@ const modelsOf = (sums: Record<string, number>): unknown[] =>
 /** The helper's `usage` and `subagents` commands over files in memory, by the rules its README states. */
 function helperOver(files: Files): (args: string[]) => HelperRun {
   return (args) => {
-    const [command, , path, offset, ...carried] = args;
+    const [command, , path, offset, ...rest] = args;
+    const carried = rest.filter((arg) => !arg.startsWith("since="));
     if (command === "subagents" && path !== undefined) return subagentsOf(files, path);
     if (command === "usage" && path !== undefined) return usageOf(files, path, Number(offset), carried);
     return ran("", 2, "unknown command\n");
@@ -229,6 +230,29 @@ describe("the totals of a session read with no checkpoint", () => {
     assert.equal(world.writes[0]?.expected, null);
     assert.equal(world.appFiles.size, 1);
     assert.ok(world.writes[0]?.path.startsWith("/app/"));
+  });
+});
+
+describe("the totals since the agent was opened", () => {
+  const SINCE = 1_798_464_651_656;
+
+  it("has the helper count each file from that time on, and counts from the start again for another time or none", async () => {
+    const world = harness();
+    world.files.set(agentFile("a1"), AGENT_TEXT);
+    await world.usage.read(LOCAL, SESSION, SINCE);
+    assert.deepEqual(usageCalls(world.calls), [
+      ["usage", ROOT, SESSION, "0", `since=${SINCE}`],
+      ["usage", ROOT, agentFile("a1"), "0", `since=${SINCE}`, "m1:r1", "m2:r2"],
+    ]);
+    const offsets = async (since?: number): Promise<unknown[]> => {
+      world.calls.length = 0;
+      await world.usage.read(LOCAL, SESSION, since);
+      return usageCalls(world.calls).map((call) => call[3]);
+    };
+    const end = String(SESSION_TEXT.length);
+    assert.deepEqual(await offsets(SINCE), [end], "the same time goes on from the checkpoint");
+    assert.deepEqual(await offsets(SINCE + 1), ["0", "0"], "another opening");
+    assert.deepEqual(await offsets(), ["0", "0"], "no time known");
   });
 });
 

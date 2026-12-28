@@ -36,8 +36,8 @@ export type ClaudeWatchDeps = {
   bind(terminal: BindableTerminal): Promise<Binding>;
   /** Follows the transcript on the terminal's machine, reading `options.window` bytes of its end first. */
   follow(target: HelperTarget, transcript: string, options: { window: number }): TranscriptFollower;
-  /** Counts the session's tokens over its transcript; never rejects. */
-  totals(target: HelperTarget, transcript: string): Promise<ClaudeUsageRead>;
+  /** Counts the tokens of the session's messages written at `since` or later, or of all of them without it; never rejects. */
+  totals(target: HelperTarget, transcript: string, since?: number): Promise<ClaudeUsageRead>;
   /** The signed-in account's rate limits as shared by the account's watches, and when to read them again; never rejects. */
   limits(target: LimitsTarget): Promise<AccountLimits>;
   clock: Clock;
@@ -92,8 +92,11 @@ type Known = {
 
 const NOTHING_KNOWN: Known = { model: null, context: null, tokens: null, costUsd: null };
 
-/** The session a watch follows now; a loop of an earlier session ends when it sees another object here. */
-type Session = { id: string; transcript: string };
+/**
+ * The session a watch follows now and when its `claude` was opened, where that is known: its tokens and cost count from
+ * then, as Claude Code's own do. A loop of an earlier session ends when it sees another object here.
+ */
+type Session = { id: string; transcript: string; openedAt: number | undefined };
 
 /** A bound session and the foreground process Herdr named for its terminal. */
 type Found = { binding: Extract<Binding, { kind: "bound" }>; foreground: Foreground };
@@ -230,13 +233,20 @@ export class ClaudeWatch implements UsageWatch {
     }
   }
 
-  /** Follows the bound session: a new one starts afresh, the one followed already is given another follower only when its follower refused. */
+  /**
+   * Follows the bound session: a new one, or the same one opened again, starts afresh; the one followed already is given
+   * another follower only when its follower refused.
+   */
   private follow(target: HelperTarget, binding: Extract<Binding, { kind: "bound" }>): void {
-    if (this.session?.id === binding.sessionId) {
+    if (this.session?.id === binding.sessionId && this.session.openedAt === binding.openedAt) {
       if (this.refused) this.startFollower(target, this.session);
       return;
     }
-    const session: Session = { id: binding.sessionId, transcript: binding.transcript };
+    const session: Session = {
+      id: binding.sessionId,
+      transcript: binding.transcript,
+      openedAt: binding.openedAt,
+    };
     this.session = session;
     this.wakeReader?.();
     this.wakeReader = undefined;
@@ -389,7 +399,7 @@ export class ClaudeWatch implements UsageWatch {
         continue;
       }
       this.grown = false;
-      const read = await this.deps.totals(target, session.transcript);
+      const read = await this.deps.totals(target, session.transcript, session.openedAt);
       endedAt = this.deps.clock.now();
       if (this.closed || this.session !== session) return;
       if (read.kind === "totals") {

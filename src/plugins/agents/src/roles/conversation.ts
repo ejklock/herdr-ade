@@ -99,7 +99,10 @@ import { scrollAdapters } from "#adapters/scroll.ts";
 import { subAgentAdapters } from "#adapters/sub-agent.ts";
 import { ScrollAreas } from "#ui/conversation/view/areas.ts";
 import type { ChatHandles, KeyboardHandles } from "#ui/conversation/view/handles.ts";
+import type { PaneLook } from "#ui/own-pane/model.ts";
+import { focusLeftPane } from "#ui/own-pane/update.ts";
 import { chatPresses } from "#ui/conversation/view/presses.ts";
+import { RowPress } from "#ui/conversation/view/row-press.ts";
 
 /**
  * A name that no other call gives, in this chat view or in another: the time and a random number. It names each fetch of
@@ -110,6 +113,48 @@ import { chatPresses } from "#ui/conversation/view/presses.ts";
 const uniqueName = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 const OWN_PLACEHOLDER = "Type your own answer, then Enter";
+
+/**
+ * Whether a selection in the messages keeps the keyboard from the card's field.
+ *
+ * @param {ChatHandles} handles - The press in the messages and what the frame says holds the keyboard.
+ * @returns {boolean} Whether it does.
+ */
+const keepsSelection = ({ rowPress, between }: ChatHandles): boolean =>
+  rowPress.holdsSelection() && between.givesField();
+
+/**
+ * The look at the panes, which ends the hold of a selection where it finds that the focus left the chat's pane. It ends it
+ * as the look is taken, since the ask that may follow the look is given later.
+ *
+ * @param {() => PaneLook} read - Takes the look.
+ * @param {ChatHandles} handles - The press in the messages and the pane the frame says is the chat's.
+ * @returns {() => PaneLook} Takes the same look.
+ */
+const endingHold =
+  (read: () => PaneLook, { rowPress, frame }: ChatHandles): (() => PaneLook) =>
+  () => {
+    const look = read();
+    if (focusLeftPane(frame.model.ownPane.own, look)) rowPress.endHold();
+    return look;
+  };
+
+/**
+ * The host's commands as they are read, where a "focus" one ends the hold of a selection before the ask it makes. The host
+ * sends it when a person goes to the pane by a command, when a popup over it closes and, in a pane entered with `pane.go`,
+ * when what had the keyboard leaves the screen (`restore_focus`, its `src/window.rs`); it sends none for a press alone.
+ *
+ * @param {() => PromiseLike<string>} read - Waits for the next command.
+ * @param {ChatHandles} handles - The press in the messages.
+ * @returns {() => Promise<string>} Waits for the same command.
+ */
+const commandsEndingHold =
+  (read: () => PromiseLike<string>, { rowPress }: ChatHandles): (() => Promise<string>) =>
+  async () => {
+    const command = await read();
+    if (command === "focus") rowPress.endHold();
+    return command;
+  };
 
 /** The lists of a copy that acts for no terminal, which has no status to read: its watch reads none of the app's. */
 const NO_LISTS: StatusLists = { agents: [], panes: [], terminals: [] };
@@ -341,13 +386,17 @@ export default class ChatView extends View {
       menu: cx.focus_handle(),
       pane: cx.focus_handle(),
       request: cx.focus_handle(),
+      rows: cx.focus_handle(),
       ownField: makeOwnField((text) =>
         frame.send({ type: "request", msg: { type: "words", text, turns: between.turns() } }),
       ),
     };
     const { statusLists } = reads;
     const parts = { frame, asks, session: link.session, keyboard, composer: store.composer };
-    const between = betweenDraws({ ...parts, field, fieldNow, statusLists });
+    const rowPress = new RowPress();
+    // A give that a selection does not keep from the field moved the keyboard from the messages, which ends the hold.
+    const keyboardGiven = (): void => rowPress.endHold();
+    const between = betweenDraws({ ...parts, field, fieldNow, statusLists, keyboardGiven });
     const clocks = new ClockSlots<ClockEntity>();
     const blocks = new BlockSlots<BlockEntity, Element, BlockScrolls>();
     const pressed = { ...parts, between, clock };
@@ -360,6 +409,7 @@ export default class ChatView extends View {
       sizes: new MeasuredSizes(),
       areas: new ScrollAreas(),
       presses: chatPresses(pressed),
+      rowPress,
     };
     const { rows, areas } = handles;
     const program = conversationProgram(
@@ -384,12 +434,15 @@ export default class ChatView extends View {
         subAgentDrawn: (state, callId) => rows.subAgentDrawn(state, callId),
         framePictures: (state, shown, open) => rows.framePictures(state, shown, open),
         scroll: { look: () => areas.look({ ...parts, between }) },
-        pane: paneReading(
-          { ...paneHost, now: clock.now },
-          paneToken,
-          focusWatch,
-          // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
-          pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
+        pane: endingHold(
+          paneReading(
+            { ...paneHost, now: clock.now },
+            paneToken,
+            focusWatch,
+            // A pane opened for one sub-agent is named by no pair: the toggle's are the panes it opened over a terminal.
+            pinnedBy(given) === undefined ? terminalNamedBy(given) : undefined,
+          ),
+          handles,
         ),
         onScreen: onScreenReading(paneHost, paneToken),
         lookAtQueue: queueLook(queueDeps()),
@@ -399,7 +452,7 @@ export default class ChatView extends View {
           return [frame.draws, focus?.pane, focus?.terminal, field.caret(), ...areas.stands(frame)];
         },
         clocksDue: () => clocks.due(),
-        focusCommands: focusSource(nextCommand, clock.now),
+        focusCommands: focusSource(commandsEndingHold(nextCommand, handles), clock.now),
         images: images.source,
         session: sessionSource(link, () => {
           // A sub-agent is followed from the change that makes its watch, which a draw must not start.
@@ -432,6 +485,7 @@ export default class ChatView extends View {
     const keyboardDeps: KeyboardDeps = {
       focusHolder: between.focusHolder,
       viewHadKeyboard: () => (frame.holds("pane") ? keyboard.pane.is_focused() : frame.takePaneHeld()),
+      selectionKeepsKeyboard: () => keepsSelection(handles),
       hostFocus: focused,
       watch: asks,
       report: (message) => log.write("chat-view", message),

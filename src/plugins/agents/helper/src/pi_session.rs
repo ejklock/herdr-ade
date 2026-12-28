@@ -68,7 +68,7 @@ fn session_file(file: PathBuf) -> Option<Binding> {
     let session_id = session_id_of(file.file_name()?.to_str()?.strip_suffix(".jsonl")?)?.to_string();
     let root = args::root(file.parent()?.parent()?.to_str()?).ok()?;
     args::transcript(&root, text).ok()?;
-    Some(Binding { session_id, transcript: file })
+    Some(Binding { session_id, transcript: file, opened_at: None })
 }
 
 /// The one file of `folder` whose name says it holds the session `id`; none when there is no such file or two.

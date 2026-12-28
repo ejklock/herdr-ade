@@ -66,6 +66,20 @@ function commonTokens(before: readonly string[], after: readonly string[]): [boo
   return [keptBefore, keptAfter];
 }
 
+/** The longest kept text two marks are joined over, in characters. */
+const MAX_JOINED = 12;
+
+/** Marks the kept tokens between two changed ones when they are short and hold no space, so one stretch has one mark. */
+function joinStretches(tokens: readonly string[], marks: boolean[]): void {
+  let last = -1;
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (marks[index] !== true) continue;
+    const between = last === -1 ? "" : tokens.slice(last + 1, index).join("");
+    if (between !== "" && between.length <= MAX_JOINED && !/\s/u.test(between)) marks.fill(true, last + 1, index);
+    last = index;
+  }
+}
+
 /** Whether the nearest word on each side of a run of space changed, so the space joins one mark with the next. */
 function bridges(tokens: readonly string[], changed: readonly boolean[], index: number): boolean {
   let before = index - 1;
@@ -81,7 +95,7 @@ function bridges(tokens: readonly string[], changed: readonly boolean[], index: 
  * @param {readonly string[]} tokens - The line's tokens, which join back into the line.
  * @param {readonly boolean[]} kept - Which tokens the other line shares.
  * @returns {Segment[]} Runs of tokens with the same mark: the line as one changed segment when it shares no word with
- *   the other, else the tokens it does not share, a space between two of them included.
+ *   the other, else the tokens it does not share, with a space or a short kept text without one between two of them.
  */
 function segmentsOf(tokens: readonly string[], kept: readonly boolean[]): Segment[] {
   if (tokens.length === 0) return [];
@@ -91,6 +105,7 @@ function segmentsOf(tokens: readonly string[], kept: readonly boolean[]): Segmen
   const marks = tokens.map(
     (token, index) => changed[index] === true || (isSpace(token) && bridges(tokens, changed, index)),
   );
+  joinStretches(tokens, marks);
   const segments: Segment[] = [];
   tokens.forEach((token, index) => {
     const mark = marks[index] === true;
@@ -123,7 +138,7 @@ function runEnd(lines: readonly WordDiffLine[], from: number, op: DiffOp): numbe
  *
  * @param {readonly WordDiffLine[]} lines - The hunk's lines, in order.
  * @returns {Segment[][]} One list of segments per line, which join back into the line's text; an empty line has none.
- *   A removed line and the added line paired with it mark the words they do not share; every other line, a removed or
+ *   A removed line and the added line paired with it mark the stretches they do not share; every other line, a removed or
  *   added line with no partner included, is one unmarked segment.
  */
 export function changedWords(lines: readonly WordDiffLine[]): Segment[][] {

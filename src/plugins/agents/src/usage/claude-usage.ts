@@ -98,11 +98,12 @@ export class ClaudeUsage {
    *
    * @param {HelperTarget} target - The terminal the agent runs in, and so the machine its transcripts are on.
    * @param {string} transcript - The session's transcript.
-   * @returns {Promise<ClaudeUsageRead>} The totals of the whole session; or why they could not be counted, with the
+   * @param {number} [since] - Counts only the messages written then or later, in milliseconds since 1970; absent counts all.
+   * @returns {Promise<ClaudeUsageRead>} The totals of those messages; or why they could not be counted, with the
    *   checkpoint left as it was. A checkpoint that cannot be kept does not fail the read: the next read tries again.
    *   Never rejects.
    */
-  async read(target: HelperTarget, transcript: string): Promise<ClaudeUsageRead> {
+  async read(target: HelperTarget, transcript: string, since?: number): Promise<ClaudeUsageRead> {
     const root = projectsRootOf(transcript);
     if (root === undefined) return failedRead(`the path is not a session's transcript: ${transcript}`);
     const listing = await listSubAgents(this.runners, target, transcript);
@@ -112,7 +113,7 @@ export class ClaudeUsage {
       transcript,
       listing.subAgents.map(({ agentId }) => agentId),
     );
-    const identity: UsageIdentity = { machine: target.machine, transcript };
+    const identity: UsageIdentity = { machine: target.machine, transcript, since: since ?? null };
     const path = `${this.host.appHome()}/${CHECKPOINT_FOLDER}/${nameOf(JSON.stringify([identity.machine, transcript]))}.json`;
     const kept = await this.host.readTextFile(path).catch(() => null);
     const saved = kept === null ? undefined : parseUsageCheckpoint(kept, identity);
@@ -154,7 +155,7 @@ export class ClaudeUsage {
       // One file after another: the keys a scan ends with are the next file's input.
       const own = saved?.files.get(file);
       const keys = usageKeysFor([...known, ...before], own?.recent);
-      const counted = await scanFile(runner, root, file, own?.offset ?? 0, keys);
+      const counted = await scanFile(runner, root, file, own?.offset ?? 0, identity.since, keys);
       if (counted.kind === "missing" && !listed.has(file)) continue;
       if (counted.kind === "missing") return { kind: "failed", message: counted.message };
       if (counted.kind !== "counted") return counted;
@@ -189,7 +190,8 @@ function sizesOf(transcript: string, subAgents: readonly ListedSubAgent[]): Map<
 }
 
 /**
- * One file scanned from `from` on, given the keys of the messages already counted.
+ * One file scanned from the offset `from` on for the messages written at `since` or later, given the keys of the messages
+ * already counted.
  *
  * Claude Code only appends to a transcript, and the helper refuses an offset past the end of a file, so a file
  * shorter than the offset its last scan ended at is the one case this notices: a file replaced by one of equal or
@@ -200,9 +202,11 @@ async function scanFile(
   root: string,
   file: string,
   from: number,
+  since: number | null,
   keys: readonly string[],
 ): Promise<FileScan> {
-  const run = await runner.run(["usage", root, file, String(from), ...keys], { timeout: SCAN_TIMEOUT_MS });
+  const options = since === null ? keys : [`since=${since}`, ...keys];
+  const run = await runner.run(["usage", root, file, String(from), ...options], { timeout: SCAN_TIMEOUT_MS });
   if (run.kind !== "ran") return { kind: "failed", message: run.message };
   if (run.code !== 0) {
     if (from > 0 && run.stderr.includes(PAST_END)) return { kind: "rewind", message: run.stderr.trim() };

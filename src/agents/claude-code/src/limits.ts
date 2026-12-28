@@ -25,6 +25,18 @@ const USAGE_ID = "usage";
 const PROGRAM_NOT_FOUND = 127;
 const PROGRAM_NOT_RUNNABLE = 126;
 
+/**
+ * What the program runs with for this request alone. With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` on, in the shell or
+ * in the user's settings, Claude Code says the account has limits and sends none (2.1.354 and 2.1.358). Any text turns
+ * it on, `0` too; only the empty one turns it off. The other three keep off the rest of what that option turns off.
+ */
+const LIMITS_ENV = {
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  DISABLE_AUTOUPDATER: "1",
+};
+
 /** What a program that does not know `get_usage` answers it with, at the start of its error. */
 const UNKNOWN_REQUEST = "Unsupported control request subtype";
 
@@ -111,8 +123,8 @@ function limitsOfBody(body: unknown): LimitsReading {
   const limits = body["rate_limits"];
   if (available === false) return { kind: "unavailable", reason: "no-plan-limits" };
   if (available !== true) return UNKNOWN_ANSWER;
-  // Claude Code 2.1.354 on a team subscription says limits are available and sends none, however long after
-  // `initialize` it is asked: no window to show now, which is no failure.
+  // Claude Code says limits are available and sends none when it may not ask the service for them, as with its
+  // nonessential traffic turned off where `LIMITS_ENV` does not reach: no window to show now, which is no failure.
   if (limits === null) return { kind: "windows", windows: [] };
   return isFields(limits) ? { kind: "windows", windows: windowsOf(limits) } : UNKNOWN_ANSWER;
 }
@@ -156,7 +168,7 @@ export async function readClaudeCodeLimits(exec: Exec, target: LimitsTarget): Pr
       { id: INITIALIZE_ID, request: { subtype: "initialize" } },
       { id: USAGE_ID, request: { subtype: "get_usage", skip_behaviors: true } },
     ],
-    { strictMcpConfig: true },
+    { strictMcpConfig: true, env: LIMITS_ENV },
   );
   if (asked.kind === "failed") return asked;
   const { code, stdout, stderr } = asked.result;

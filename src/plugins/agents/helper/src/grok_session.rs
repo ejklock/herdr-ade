@@ -124,7 +124,7 @@ fn session(sessions: &Path, id: &str) -> Option<Answer> {
     };
     let root = args::root(sessions.to_str()?).ok()?;
     root.open(&args::transcript(&root, transcript.to_str()?).ok()?).ok()?;
-    Some(Answer::Bound(Binding { session_id, transcript }))
+    Some(Answer::Bound(Binding { session_id, transcript, opened_at: None }))
 }
 
 /// The session the process `pid`, or one it started, is in; none when nothing tells it.

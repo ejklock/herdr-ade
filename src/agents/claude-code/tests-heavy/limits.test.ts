@@ -83,20 +83,30 @@ exit 0
           { type: "control_request", request_id: "usage", request: { subtype: "get_usage", skip_behaviors: true } },
         ],
       );
+      const args = recorded.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4));
+      assert.deepEqual(args.slice(0, -1), [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--settings",
+      ]);
       assert.deepEqual(
-        recorded.filter((line) => line.startsWith("arg=")).map((line) => line.slice(4)),
-        [
-          "-p",
-          "--input-format",
-          "stream-json",
-          "--output-format",
-          "stream-json",
-          "--verbose",
-          "--no-session-persistence",
-          "--strict-mcp-config",
-          "--settings",
-          '{"disableAllHooks":true}',
-        ],
+        JSON.parse(args.at(-1) ?? ""),
+        {
+          disableAllHooks: true,
+          env: {
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "",
+            DISABLE_TELEMETRY: "1",
+            DISABLE_ERROR_REPORTING: "1",
+            DISABLE_AUTOUPDATER: "1",
+          },
+        },
+        "the user's option that turns the limits off is empty for this request, and the rest it turns off stays off",
       );
     });
   });

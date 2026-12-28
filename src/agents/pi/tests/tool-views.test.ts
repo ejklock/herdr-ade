@@ -243,6 +243,7 @@ describe("a write call", () => {
       added: 4,
       removed: 0,
       omitted: 0,
+      written: { kind: "text", text: '# Notes\ncount = [3]\nname = "alpha"\ndone = false\n' },
     } satisfies ToolView);
   });
 
@@ -266,6 +267,7 @@ describe("a write call", () => {
       added: 2,
       removed: 0,
       omitted: 0,
+      written: { kind: "text", text: "one\ntwo" },
     } satisfies ToolView);
     assert.deepEqual(viewOf({ name: "write", input: { path: "/a", content: "" } }), {
       kind: "edit",
@@ -275,6 +277,7 @@ describe("a write call", () => {
       added: 0,
       removed: 0,
       omitted: 0,
+      written: { kind: "text", text: "" },
     } satisfies ToolView);
   });
 
@@ -287,6 +290,7 @@ describe("a write call", () => {
       added: 1,
       removed: 0,
       omitted: 0,
+      written: elided(90000),
     } satisfies ToolView);
   });
 });

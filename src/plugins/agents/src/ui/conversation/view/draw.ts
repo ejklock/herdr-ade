@@ -3,7 +3,7 @@
 // open and close by height, and a change to a file, drawn open. A group's header is the terminal's: a chevron that
 // turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
 // state at the right. draw-tools.ts draws the calls and the changes in the terminal's look, draw-cards.ts in the cards
-// look the person chose in Settings > Look (env.look), which also gives the person's bubble the accent color and puts a
+// look the person chose in Settings > Look (env.look), which also squares a corner of the person's bubble and puts a
 // group in a rounded card. `#ui/images/view/draw-images.ts` draws the images of a message and of a tool's result. The
 // rows of messages that wait for the agent's turn to end are drawn here, with their Edit, Remove and Send now. It holds
 // no state of its own: the view passes in what is open and what was measured.
@@ -29,12 +29,31 @@ import {
   type WorkedRow,
   type AgentTextRow,
 } from "#chat-view/rows.ts";
-import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, drawEdit, drawToolCall, moreFold } from "./draw-tools.ts";
+import {
+  INDENT as RESULT_IMAGE_INDENT,
+  TOOL_TEXT,
+  callFold,
+  codeFold,
+  drawEdit,
+  drawToolCall,
+  moreFold,
+} from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
 import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
-import { GAP as CARD_GAP, accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
+import {
+  CARD_BODY_LEFT,
+  CARD_CALLS_INSET,
+  CARD_CALL_GAP,
+  CARD_HEADER_HEIGHT,
+  CARD_INSET,
+  drawCardsEdit,
+  drawCardsToolCall,
+  groupCard,
+} from "./draw-cards.ts";
 import { fenceBlock, outputFold } from "./draw-shell.ts";
-import { shellFences } from "#chat-view/shell-syntax.ts";
+import { copiedIn, copyMark, type CopyEnv } from "./copy-mark.ts";
+import { answerParts, type MarkdownPart } from "#chat-view/answer-parts.ts";
+import { asTyped } from "#chat-view/typed-text.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
 import { OPENED_AT_ONCE, type NearList } from "#ui/conversation/near-window.ts";
@@ -47,14 +66,15 @@ import type { BlockDraw } from "#ui/blocks/slots.ts";
 const BODY_TEXT = 14;
 const LABEL_TEXT = 12;
 const BUBBLE_RADIUS = 18;
+const BUBBLE_TAIL = 6;
 const BUBBLE_FREE_SIDE = 48;
 const PENDING_LABEL = "Sending…";
-const PENDING_OPACITY = 0.7;
 const TOOL_ROW_HEIGHT = 32;
-const CARD_ROW_HEIGHT = 38;
 const WORKED_ROW_HEIGHT = 28;
 const TOOL_INDENT = 22;
 const DOT = 7;
+const CODE_STRIP_HEIGHT = 28;
+const CODE_RADIUS = 8;
 
 /**
  * What sits beside a picture, which an opened picture leaves room for: a message's bubble (the free side and the
@@ -64,7 +84,7 @@ const BUBBLE_INSET = BUBBLE_FREE_SIDE + 2 * (SPACE.large - SPACE.hair);
 const RESULT_INSET = TOOL_INDENT + RESULT_IMAGE_INDENT;
 
 /** What the view gives the drawing: the colors, the state of the rows it keeps, and what to do when one is pressed or measured. */
-export type DrawEnv = {
+export type DrawEnv = CopyEnv & {
   palette: Palette;
   /** The look the person chose for the conversation: the terminal's, or rounded cards. */
   look: ConversationLook;
@@ -118,21 +138,52 @@ function blockOf(
 const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element =>
   div().text_size(size).text_color(env.palette.get("muted")).child(text);
 
-/** The box of a person's message in the env's look: on the raised color in the terminal's, on the accent in the cards look. */
+/**
+ * The box of a person's message, on the raised color: what Herdr draws over selected text, which a mod cannot change, does
+ * not read on the accent of a dark theme. The cards look squares one corner, as a speech bubble's tail.
+ */
 function bubbleBox(env: DrawEnv): Element {
   const box = v_flex()
     .max_w("100%")
     .gap(SPACE.small - SPACE.hair)
     .px(SPACE.large - SPACE.hair)
     .py(SPACE.small + SPACE.hair)
-    .rounded(BUBBLE_RADIUS);
-  return env.look === "cards" ? accentBubble(env.palette, box) : box.bg(env.palette.get("raised"));
+    .rounded(BUBBLE_RADIUS)
+    .bg(env.palette.get("raised"));
+  return env.look === "cards" ? box.rounded_br(BUBBLE_TAIL) : box;
+}
+
+/** Each person's text as the Markdown that shows it: a message of 65,000 characters took 20 ms to write at each draw. */
+const typed = new WeakMap<PersonRow, string>();
+
+function typedText(row: PersonRow): string {
+  const known = typed.get(row) ?? asTyped(row.text);
+  typed.set(row, known);
+  return known;
+}
+
+/**
+ * A person's text, which can be selected; a blank one, as of a message of images alone, holds nothing to select. The
+ * bubble is as wide as its text wants to be, and Herdr's Markdown text (0.1.21) answers that with the width it was last
+ * drawn at, so a bubble drawn in a narrow column would stay narrow in a wide one. The same text drawn plain at no height
+ * gives the width instead.
+ */
+function personText(env: DrawEnv, row: PersonRow): Element {
+  const { id, text } = row;
+  if (text.trim() === "") return div().text_size(BODY_TEXT).child(text);
+  const selectable = TextView.markdown(`person-text-${id}`, typedText(row))
+    .raw_html(false)
+    .w_full()
+    .text_size(BODY_TEXT)
+    .text_color(env.palette.get("foreground"))
+    .selectable(true);
+  return v_flex().child(div().h(0).overflow_hidden().text_size(BODY_TEXT).child(text)).child(selectable);
 }
 
 function person(env: DrawEnv, row: PersonRow): Element {
   const bubble = bubbleBox(env)
     .id(`person-${row.id}`)
-    .child(div().text_size(BODY_TEXT).child(row.text))
+    .child(personText(env, row))
     .children(images(env, row.images, BUBBLE_INSET));
   return h_flex().w_full().pl(BUBBLE_FREE_SIDE).justify_end().child(bubble);
 }
@@ -144,17 +195,9 @@ function person(env: DrawEnv, row: PersonRow): Element {
  * arrived does.
  */
 export function drawPending(env: DrawEnv, message: PendingMessage): Element {
-  // On the accent, the muted color would not read: the cards look fades the whole bubble instead.
-  const cards = env.look === "cards";
-  const ink = cards ? "accent_foreground" : "muted";
   const bubble = bubbleBox(env)
-    .opacity(cards ? PENDING_OPACITY : 1)
-    .child(div().text_size(BODY_TEXT).text_color(env.palette.get(ink)).child(message.text))
-    .children(
-      message.files.length === 0
-        ? []
-        : [muted(env, message.files.join(", "), SMALL_TEXT).text_color(env.palette.get(ink))],
-    );
+    .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(message.text))
+    .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT)]);
   const sending = v_flex()
     .items_end()
     .gap(SPACE.hair)
@@ -267,8 +310,40 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
   ];
 }
 
+/**
+ * A block of code under a strip with its language and the button that copies all of it, unless it is empty. The block is
+ * the kit's, which can be selected; its own label of the language stands where the button goes, so the strip says it
+ * instead.
+ */
+function codeBlock(env: DrawEnv, id: string, { language, code: text }: CodePart, block: Element): Element {
+  const color = env.palette.get("muted");
+  const strip = h_flex()
+    .w_full()
+    .h(CODE_STRIP_HEIGHT)
+    .pl(SPACE.medium + SPACE.hair)
+    .pr(SPACE.small)
+    .gap(SPACE.small)
+    .items_center()
+    .rounded_t(CODE_RADIUS)
+    .border_t(1)
+    .border_l(1)
+    .border_r(1)
+    .border_color(env.palette.get("border"))
+    .child(
+      code(env, language === "" ? "code" : language, "muted")
+        .text_size(SMALL_TEXT)
+        .flex_1()
+        .min_w(0)
+        .truncate(),
+    )
+    .children(text === "" ? [] : [copyMark(env, id, { what: "code", text: () => text, color })]);
+  return v_flex().w_full().child(strip).child(block);
+}
+
+type CodePart = Extract<MarkdownPart, { kind: "code" }>;
+
 function agentText(env: DrawEnv, row: AgentTextRow): Element {
-  const parts = shellFences(row.markdown);
+  const parts = answerParts(row.markdown);
   const markdown = (text: string, index: number): Element =>
     TextView.markdown(`text-${row.id}${index === 0 ? "" : `-${index}`}`, text)
       .raw_html(false)
@@ -283,9 +358,11 @@ function agentText(env: DrawEnv, row: AgentTextRow): Element {
     .children(
       parts.flatMap((part, index) => {
         if (part.kind === "markdown") return [markdown(part.text, index)];
+        if (part.kind === "code")
+          return [codeBlock(env, `text-${row.id}-code-${index}`, part, markdown(part.text, index))];
         const id = `text-${row.id}-shell-${index}`;
         // An agent's text only grows while it is written, so its length tells two apart.
-        const stamp = [env.column, part.console, part.code.length];
+        const stamp = [env.column, part.console, part.code.length, copiedIn(env, id)];
         return blockOf(env, id, stamp, () => fenceBlock(env, id, part));
       }),
     );
@@ -366,19 +443,40 @@ function runningDot(env: DrawEnv, id: string): Element {
 }
 
 /**
- * One call of an open group: its terminal-look lines, and under them a thumbnail for each image its result holds,
- * indented as the call's output lines are.
+ * Whether what a call draws depends on the column's width: a command's lines, a closed program's, or links standing in
+ * columns.
+ */
+const drawnToWidth = (env: DrawEnv, row: ToolCallRow): boolean => {
+  if (row.content.kind === "command") return true;
+  if (row.content.kind !== "fields") return false;
+  const open = env.disclosure.isOpen(callFold(row));
+  return open ? env.look === "cards" && row.content.links !== undefined : row.content.code !== undefined;
+};
+
+/**
+ * One call of an open group, in the env's look, and under it a thumbnail for each image its result holds, indented as
+ * what the call opens to is.
  */
 function call(env: DrawEnv, row: ToolCallRow): Element {
-  const pictures = row.result === undefined ? [] : images(env, row.result.images, RESULT_INSET);
-  const drawCall = env.look === "cards" ? drawCardsToolCall : drawToolCall;
+  const cards = env.look === "cards";
+  const inset = cards ? CARD_INSET : RESULT_INSET;
+  const pictures = row.result === undefined ? [] : images(env, row.result.images, inset);
+  const drawCall = cards ? drawCardsToolCall : drawToolCall;
   const stamp = [
     resultStamp(row.result),
     env.disclosure.isOpen(outputFold(row)),
-    row.content.kind === "command" ? env.column : "",
+    env.disclosure.isOpen(callFold(row)),
+    env.disclosure.isOpen(codeFold(row)),
+    copiedIn(env, row.id),
+    drawnToWidth(env, row) ? env.column : "",
   ];
   const drawn = blockOf(env, `call-${row.id}`, stamp, (scrolls) => drawCall({ ...env, scrolls }, row));
-  if (env.look === "cards") return v_flex().w_full().gap(SPACE.tight).children(drawn).children(pictures);
+  if (cards)
+    return v_flex()
+      .w_full()
+      .gap(SPACE.tight)
+      .children(drawn)
+      .children(pictures.map((picture) => h_flex().w_full().pl(CARD_BODY_LEFT).child(picture)));
   return v_flex()
     .w_full()
     .gap(SPACE.tight)
@@ -399,8 +497,8 @@ const callsOf = (env: DrawEnv, row: ToolGroupRow, within: NearList | undefined):
   const cards = env.look === "cards";
   return nearItems(env.near, within, {
     items: row.calls,
-    gap: cards ? CARD_GAP : 0,
-    inset: cards ? CARD_ROW_HEIGHT + CARD_GAP : TOOL_ROW_HEIGHT,
+    gap: cards ? CARD_CALL_GAP : 0,
+    inset: cards ? CARD_CALLS_INSET : TOOL_ROW_HEIGHT,
     of: ({ result }) => resultStamp(result),
     moves: ({ result }, { loads }) => result?.images.some(loads) === true,
     atOnce: () => true,
@@ -411,6 +509,9 @@ const callsOf = (env: DrawEnv, row: ToolGroupRow, within: NearList | undefined):
 /** How long a text the kit reads as it draws it may be, in characters of up to three bytes: 4 KiB (gpui-kit in Herdr 0.1.21). */
 const READ_AT_ONCE = Math.floor(4096 / 3);
 
+/** The same of a text drawn as typed, where a line break and the blank after it take seven bytes. */
+const TYPED_AT_ONCE = 4096 / 4;
+
 /** Whether a row takes its last height at its first layout: a long text is read after it, and a long list built after it. */
 function heightAtOnce(row: ChatRow | FoldedRow): boolean {
   switch (row.kind) {
@@ -419,6 +520,7 @@ function heightAtOnce(row: ChatRow | FoldedRow): boolean {
     case "tool-group":
       return row.calls.length <= OPENED_AT_ONCE;
     case "person":
+      return row.text.length <= TYPED_AT_ONCE;
     case "edit":
       return true;
     default:
@@ -468,13 +570,13 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow, within: NearList | undefined
       status,
     ];
     return groupCard(env.palette, (cardHeader, cardBody) =>
-      fold(env, row, cardHeader(header(env, row, open, CARD_ROW_HEIGHT, title)), () =>
+      fold(env, row, cardHeader(header(env, row, open, CARD_HEADER_HEIGHT, title)), () =>
         cardBody(callsOf(env, row, within)),
       ),
     );
   }
   const title = [
-    code(env, row.title, "foreground").flex_shrink_0(),
+    code(env, row.title, "foreground").flex_shrink_0().font_bold(),
     code(env, row.names, "muted").min_w(0).truncate().flex_1(),
     status,
   ];
@@ -484,7 +586,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow, within: NearList | undefined
 /** A change to a file, in a box of the column's width, which its view takes the width from. */
 function edit(env: DrawEnv, row: EditRow): Element {
   const drawEditRow = env.look === "cards" ? drawCardsEdit : drawEdit;
-  const stamp = [resultStamp(row.result), env.disclosure.isOpen(moreFold(row))];
+  const stamp = [resultStamp(row.result), env.disclosure.isOpen(moreFold(row)), copiedIn(env, row.id)];
   return v_flex()
     .w_full()
     .children(blockOf(env, `edit-${row.id}`, stamp, (scrolls) => drawEditRow({ ...env, scrolls }, row)));

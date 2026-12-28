@@ -22,7 +22,8 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
  * many in; or why that is not known. A bound session's `askedAt` is the time, by its binder's clock, the reading it comes
  * from was asked for, which an answer given again from memory keeps; one with a `chosenFrom` was told by a person and not
  * by evidence, out of the conversations kept there. Its `windowSize` is how many tokens the model's context holds, for an
- * agent that tells it beside the transcript.
+ * agent that tells it beside the transcript, and its `openedAt` when the agent's program was opened, in milliseconds since
+ * 1970, for one that tells that.
  * A can't-tell that carries a `sessionId` knows the session but not yet a transcript: the agent has not written it. One
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
  * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from; `among` names
@@ -38,6 +39,7 @@ export type Binding =
       askedAt?: number;
       chosenFrom?: string;
       windowSize?: number;
+      openedAt?: number;
     }
   | { kind: "cant-tell"; reason: string; sessionId?: string; mayBeEmpty?: true; store?: string; among?: string };
 
@@ -73,6 +75,7 @@ const WINDOWS_PID_MAX = 4_294_967_295;
 const CANT_TELL_ANSWER = "can't tell";
 const NO_TRANSCRIPT_YET_PREFIX = "no transcript yet ";
 const WINDOW = /^window ([1-9]\d{0,11})$/;
+const OPENED = /^opened ([1-9]\d{0,14})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
@@ -111,6 +114,8 @@ export type FileHarness = {
   readsTitle?: true;
   /** Whether the helper may tell the size of the model's context below the file. */
   tellsWindow?: true;
+  /** Whether the helper may tell when the agent was opened below the file. */
+  tellsOpening?: true;
   movesWithTitle?: BindHarness["movesWithTitle"];
 };
 
@@ -245,20 +250,29 @@ function untoldOf([store, ...open]: string[], { harness, system }: AskedOf): Ans
   return { binding, keptForMs: CANT_TELL_KEPT_MS };
 }
 
+/** What a line below the transcript's path tells, for a harness that tells it; undefined for any other line. */
+function toldBelow(line: string, harness: FileHarness): { windowSize?: number; openedAt?: number } | undefined {
+  const window = harness.tellsWindow === true ? WINDOW.exec(line)?.[1] : undefined;
+  if (window !== undefined) return { windowSize: Number(window) };
+  const opened = harness.tellsOpening === true ? OPENED.exec(line)?.[1] : undefined;
+  return opened === undefined ? undefined : { openedAt: Number(opened) };
+}
+
 /**
  * The binding a helper's answer states.
  *
  * @param {string[]} lines - The answer's lines: the session id, then the transcript's path, and for a harness that tells it
- *   `window <tokens>`, the size of the model's context.
+ *   `window <tokens>`, the size of the model's context, or `opened <ms>`, when the agent's program was opened.
  * @param {AskedOf} of - The harness asked about and the machine's system.
  * @returns {Answer} Bound, kept 20 s, when there are exactly those lines and they agree; otherwise a temporary
  *   can't tell that says the answer was malformed.
  */
 function boundOf(lines: string[], of: AskedOf): Answer {
-  const window = of.harness.tellsWindow === true ? WINDOW.exec(lines[2] ?? "")?.[1] : undefined;
-  const [sessionId, transcript] = lines;
+  const [sessionId, transcript, third] = lines;
+  const told = third === undefined ? {} : toldBelow(third, of.harness);
   if (
-    lines.length !== (window === undefined ? 2 : 3) ||
+    lines.length > 3 ||
+    told === undefined ||
     sessionId === undefined ||
     transcript === undefined ||
     !(of.harness.isSession ?? isUuid)(sessionId) ||
@@ -266,9 +280,8 @@ function boundOf(lines: string[], of: AskedOf): Answer {
   ) {
     return temporary("the helper's answer was not a session id and the path of its transcript");
   }
-  const size = window === undefined ? {} : { windowSize: Number(window) };
   return {
-    binding: { kind: "bound", agent: of.harness.agent, sessionId, transcript, ...size },
+    binding: { kind: "bound", agent: of.harness.agent, sessionId, transcript, ...told },
     keptForMs: SESSION_KEPT_MS,
   };
 }

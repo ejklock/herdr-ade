@@ -75,6 +75,8 @@ function drawnPictures(turns: ChatRows, pane: Pane, look: ConversationLook): num
     heights: new Map(),
     entering: new Set(),
     toggle: () => undefined,
+    copied: undefined,
+    copy: () => undefined,
     measured: () => undefined,
     width: 700,
     column: 700,

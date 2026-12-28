@@ -31,6 +31,8 @@ export type BetweenDrawsParts = {
   readonly composer: Pick<Composer, "card" | "pendingRows">;
   /** The lists a terminal's status is read from, as they are when it is called. */
   readonly statusLists: () => StatusLists;
+  /** Told once the keyboard was given to what holds it; a give that threw, or one before the first draw, tells nothing. */
+  readonly keyboardGiven: () => void;
 };
 
 /** The terminal the card's actions act on and the agent's status there; no status is read when no terminal is. */
@@ -55,8 +57,10 @@ export type BetweenDraws = {
   readonly pending: () => readonly PendingMessage[];
   /** What the completion menu follows. */
   readonly menuSeen: () => MenuSeen;
-  /** Gives the keyboard to what holds it, as the frame says; nothing before the first draw. */
+  /** Gives the keyboard to what holds it, as the frame says, and tells that it was given; nothing before the first draw. */
   readonly focusHolder: () => void;
+  /** Whether what holds the keyboard, as the frame says, is the input card's field. */
+  readonly givesField: () => boolean;
   /**
    * Shows a sub-agent's conversation, or the main agent's for undefined; a pane opened for a sub-agent keeps it. The
    * choice goes to the root program, and the keyboard moves at the press itself, so an Esc that comes before the next draw
@@ -143,7 +147,9 @@ export function betweenDraws(parts: BetweenDrawsParts): BetweenDraws {
     return frame.laidOut && state !== undefined ? shownOf(state) : undefined;
   };
   const focusHolder = (): void => {
-    if (frame.drawn) parts.keyboard[holderIn(frame)].focus();
+    if (!frame.drawn) return;
+    parts.keyboard[holderIn(frame)].focus();
+    parts.keyboardGiven();
   };
   return {
     terminal,
@@ -165,6 +171,7 @@ export function betweenDraws(parts: BetweenDrawsParts): BetweenDraws {
         parts.fieldNow(),
       ),
     focusHolder,
+    givesField: () => holderIn(frame) === "field",
     choose: (callId) => {
       if (chosen(frame, callId)) focusHolder();
     },

@@ -107,6 +107,7 @@ describe("OpenCode's conversation", () => {
             added: 3,
             removed: 0,
             omitted: 0,
+            written: text("one\ntwo\nthree\n"),
           },
         ],
         ["read", { kind: "read", path: "/work/a.txt", detail: "3 lines" }],

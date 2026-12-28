@@ -183,8 +183,8 @@ describe("closing a chat pane", () => {
       "screen released",
       "screen released",
       "screen released",
-      // The card's field, the menu's, the sub-agent view's and the request card's handles, and the own-words field.
-      ...Array.from({ length: 5 }, () => "keyboard handle released"),
+      // The card's field, the menu's, the sub-agent view's, the request card's and the message area's handles, and the own-words field.
+      ...Array.from({ length: 6 }, () => "keyboard handle released"),
     ]);
     assert.deepEqual([...new Set(areaReleases)], [1]);
   });
