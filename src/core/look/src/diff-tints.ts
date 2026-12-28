@@ -42,7 +42,7 @@ const luminance = (base: string): number => {
  * terminal diff; a light theme derives from its own red and green, a changed line at 30% and a changed word at 35%. On
  * a dark theme a removed line's text is a pale red and an added line's a pale green, on a light theme the foreground;
  * the gutter's number and the - or + mark take the line's accent, the theme's red or green. A diff read inside other text
- * asks for quiet shades, which on a dark theme are solid, close to the background and under text in the foreground.
+ * asks for quiet shades, which on a dark theme are solid, close to a near-black background, under text in the foreground.
  *
  * @param {Record<string, string>} colors - The theme's named colors; "background" decides dark or light, "foreground"
  *   is a light theme's text and the filler's wash, "ansi1" and "ansi2" are its red and green.

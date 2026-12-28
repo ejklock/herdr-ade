@@ -47,6 +47,7 @@ import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 
 const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
+const WELL_PAD_X = 10;
 const BUBBLE_TAIL = 6;
 const PAD_X = 12;
 const GAP = 8;
@@ -327,7 +328,7 @@ type WellContent = { lines: readonly string[]; failed: boolean; part: keyof Bloc
 /** A sunken, rounded box of lines. */
 function sunken(env: ToolDrawEnv, lines: Element[]): Element {
   return v_flex()
-    .px(PAD_X - 2)
+    .px(WELL_PAD_X)
     .py(GAP)
     .gap(0)
     .rounded(WELL_RADIUS)
@@ -394,7 +395,7 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
   return [
     ...given,
     well(env, `${row.id}-result`, { lines, failed: false, part: "output" }),
-    ...showMore(env, fold, more, PAD_X - 2),
+    ...showMore(env, fold, more, WELL_PAD_X),
   ];
 }
 
@@ -418,6 +419,7 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
     open,
     box: (lines, more) => [sunken(env, [...lines, ...more])],
     indent: 0,
+    inset: CARD_INSET + 2 * (WELL_PAD_X + 1),
   });
   return [
     opens ? pressable(env, row, line) : line,

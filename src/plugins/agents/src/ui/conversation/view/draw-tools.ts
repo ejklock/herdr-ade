@@ -16,12 +16,13 @@ import { h_flex, v_flex } from "gpui-base";
 import {
   diffTints,
   STATUS_PULSE,
+  SYNTAX_THEME_KEYS,
   TOOL_RAN_THEME_KEY,
   type ChangeTint,
   type DiffTints,
   type Palette,
 } from "@herdr-ade/look";
-import { outputFold, shellCallBlock } from "./draw-shell.ts";
+import { outputFold, shellCallBlock, charactersIn } from "./draw-shell.ts";
 import { linkLines } from "./draw-web.ts";
 import {
   callResultLines,
@@ -37,6 +38,7 @@ import {
   type ToolCallRow,
   type ToolResultRow,
 } from "#chat-view/rows.ts";
+import { programLines, type ProgramRun } from "#chat-view/program-syntax.ts";
 import { icon } from "#ui/conversation/view/primitives.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
@@ -247,11 +249,54 @@ export const codeFold = (row: { id: string }): { id: string; defaultOpen: boolea
   defaultOpen: false,
 });
 
-/** A line of a program: cut at the edge while its call is closed, wrapped once it is open. */
-function codeLine(env: ToolDrawEnv, line: string, open: boolean): Element {
+/** How many columns of the code font a character takes: two from Hangul on, emoji included. */
+const columnsOf = (character: string): number => (character >= "\u1100" ? 2 : 1);
+
+/** What a closed call draws of a line of code: all of it when it fits in `columns`, else its start with "…" after it. */
+function shownRuns(runs: readonly ProgramRun[], columns: number): readonly ProgramRun[] {
+  let taken = 0;
+  /** Where the line is cut if it turns out too wide: the run, and the end of the last character that leaves room for "…". */
+  let cut = { run: 0, end: 0 };
+  for (const [run, { text }] of runs.entries()) {
+    let end = 0;
+    for (const character of text) {
+      taken += columnsOf(character);
+      end += character.length;
+      if (taken < columns) cut = { run, end };
+      if (taken > columns)
+        return runs
+          .slice(0, cut.run + 1)
+          .map((held, index) => (index === cut.run ? { ...held, text: `${held.text.slice(0, cut.end)}…` } : held));
+    }
+  }
+  return runs;
+}
+
+/**
+ * A line of a program in its syntax colors: cut to `columns` while its call is closed, since the kit writes "…" only
+ * where the last run meets the edge; wrapped once it is open. The line holds the font and the text color, so that a plain
+ * run is only its text: each call to the kit costs in a long program.
+ */
+function codeLine(env: ToolDrawEnv, runs: readonly ProgramRun[], open: boolean, columns: number): Element {
   // A blank line takes a space, which holds its height.
-  const text = line === "" ? " " : line;
-  return open ? mono(env, text).whitespace_normal() : clipped(env, shownClosed(text));
+  const shown = runs.length === 0 ? [{ text: " ", color: undefined }] : open ? runs : shownRuns(runs, columns);
+  const line = h_flex()
+    .w_full()
+    .min_w(0)
+    .gap(0)
+    .items_start()
+    .text_size(LINE_TEXT)
+    .text_color(env.palette.get("foreground"));
+  const drawn = (open ? line.flex_wrap().whitespace_normal() : line.overflow_x_hidden().whitespace_nowrap()).children(
+    shown.map(({ text, color }) => {
+      // Only a box gives way to a line narrower than its text.
+      const wide = open && text.length > columns;
+      if (color === undefined) return wide ? div().min_w(0).child(text) : text;
+      const run = div().text_color(env.palette.get(SYNTAX_THEME_KEYS[color])).child(text);
+      return wide ? run.min_w(0) : run;
+    }),
+  );
+  return env.mono === "" ? drawn : drawn.font_family(env.mono);
 }
 
 /** A program's lines and the "… +N lines" button as a look boxes them: what scrolls first, then what stands under it. */
@@ -263,20 +308,28 @@ type CodeBox = (lines: Element[], more: Element[]) => readonly [Element, ...Elem
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call.
- * @param {{ code: CallCode | undefined, open: boolean, box: CodeBox, indent: number }} drawn - The call's program,
- *   whether the call is open, the look's box for the lines and the count, and how far the count sits in, in pixels.
+ * @param {{ code: CallCode | undefined, open: boolean, box: CodeBox, indent: number, inset: number }} drawn - The call's
+ *   program, whether the call is open, the look's box for the lines and the count, how far the count sits in, and how much
+ *   narrower than the conversation's column the lines are, in pixels.
  * @returns {Element[]} The box and what stands under it; nothing for a call with no program.
  */
 export function codeUnder(
   env: ToolDrawEnv,
   row: ToolCallRow,
-  { code, open, box, indent }: { code: CallCode | undefined; open: boolean; box: CodeBox; indent: number },
+  {
+    code,
+    open,
+    box,
+    indent,
+    inset,
+  }: { code: CallCode | undefined; open: boolean; box: CodeBox; indent: number; inset: number },
 ): Element[] {
   if (code === undefined) return [];
   const fold = codeFold(row);
   const lines = env.disclosure.isOpen(fold) ? [...code.head, ...code.rest] : code.head;
+  const columns = Math.min(LINE_SHOWN + 1, charactersIn(env.column - inset));
   const [scrolled, ...under] = box(
-    lines.map((line) => codeLine(env, line, open)),
+    programLines(lines).map((runs) => codeLine(env, runs, open, columns)),
     showMore(env, fold, code.more, indent),
   );
   return [scrollBox(`${row.id}-code`, scrolled, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.input }), ...under];
@@ -411,6 +464,7 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
       open,
       box: (lines, more) => [indented(lines), ...more],
       indent: INDENT,
+      inset: TERMINAL_INSET,
     }),
     ...fieldsAndResult(env, row, content, open),
   ];

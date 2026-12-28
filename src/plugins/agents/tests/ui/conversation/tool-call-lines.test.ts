@@ -38,6 +38,9 @@ const PALETTE = new Palette({
   working: "#ddbb55",
   raised: "#252a31",
   border: "#2f353d",
+  ansi2: "#96c3ac",
+  ansi4: "#93b4dc",
+  ansi5: "#b9a6dd",
 });
 /** The least width of a closed value's box: the terminal look's holds the chevron too, which a long name leaves in sight. */
 const leastClosed = (look: ConversationLook): number => (look === "cards" ? 0 : 12);
@@ -630,7 +633,8 @@ for (const look of LOOKS) {
   });
 }
 
-const CODE = ["const a = 1;", "for (const f of files)", "  read(f);", "text(a);", "exit();"];
+/** Lines with nothing to color, so that each is one run. */
+const CODE = ["first line", "second line", "  third line", "fourth line", "last line"];
 
 const programCall = (code: string, outcome: ToolResult | null): ToolCallItem => ({
   ...item({ code }, outcome, "mcp__codemode__codemode"),
@@ -677,17 +681,63 @@ for (const look of LOOKS) {
       assert.ok(open.includes("+3 lines"), open.join(" | "));
     });
 
-    it("cuts a line of code at the edge while the call is closed and wraps it once open", () => {
+    it("keeps a line of code on one line while the call is closed and wraps it once open", () => {
       const call = drawnCall(look, programRow());
-      assert.equal(call.layout(CODE[0] as string), "cut");
+      assert.equal(call.layout(CODE[0] as string), "one line");
       call.press("codemode");
       assert.equal(call.layout(CODE[0] as string), "wrapped");
 
-      const long = drawnCall(look, programRow("x".repeat(5000), null));
+      const long = drawnCall(look, programRow("x".repeat(5000), null), 1800);
       assert.ok(long.texts().includes(`${"x".repeat(200)}…`), "200 characters and the mark");
       assert.ok(long.texts().every((text) => text.length <= 201));
       long.press("codemode");
-      assert.ok(long.texts().includes(`${"x".repeat(4000)}… 1000 more characters`), "as much as a result shows");
+      assert.ok(
+        long
+          .texts()
+          .join("")
+          .includes(`${"x".repeat(4000)}… 1000 more characters`),
+        "as much as a result shows",
+      );
+    });
+
+    it("colors a program by its syntax, closed and open, and holds its lines together", () => {
+      const call = drawnCall(look, programRow("const a = 'x';\n\nread(a);", result("ok")));
+      const colored = (): Run[] =>
+        call.runs().filter((run) => ["const", " a = ", "'x'", ";", "read", "(a);"].includes(run.text));
+      const colors = [
+        { text: "const", color: PALETTE.get("ansi5") },
+        { text: " a = ", color: PALETTE.get("foreground") },
+        { text: "'x'", color: PALETTE.get("ansi2") },
+        { text: ";", color: PALETTE.get("foreground") },
+        { text: "read", color: PALETTE.get("ansi4") },
+        { text: "(a);", color: PALETTE.get("foreground") },
+      ];
+      assert.deepEqual(colored(), colors);
+      assert.ok(call.texts().includes(" "), "an empty line keeps its height");
+      call.press("codemode");
+      assert.deepEqual(colored(), colors);
+    });
+
+    it('cuts a closed line of code with "…" only when it is wider than its column, whatever run stands there', () => {
+      // The width a line of 40 characters takes, in pixels, and what each look puts beside it.
+      const column = 40 * 7.2 + (look === "cards" ? 88 : 42) + 1;
+      const lineOf = (code: string): string => {
+        const texts = drawnCall(look, programRow(code, null), column).texts();
+        return texts.slice(texts.indexOf("const")).join("");
+      };
+      const line = (count: number): string => `const R = '${"r".repeat(count - 13)}';`;
+      assert.equal(lineOf(line(40)), line(40));
+      assert.equal(lineOf(line(41)), `${line(41).slice(0, 39)}…`);
+      assert.equal(lineOf(`const a = '${"😀".repeat(30)}';`), `const a = '${"😀".repeat(14)}…`, "none cut in half");
+      assert.equal(lineOf(`const a = '${"中".repeat(30)}';`), `const a = '${"中".repeat(14)}…`, "two columns each");
+    });
+
+    it("cuts a closed line of code at 200 characters over its colors", () => {
+      const call = drawnCall(look, programRow(`const ${"y".repeat(300)} = 1;`, null), 1800);
+      const texts = call.texts();
+      const at = texts.indexOf("const");
+      assert.deepEqual(texts.slice(at, at + 2), ["const", ` ${"y".repeat(194)}…`]);
+      assert.ok(!texts.includes("1"), texts.join(" | "));
     });
 
     it("shows a failed program's code, then its whole error, closed or open", () => {
@@ -1152,6 +1202,13 @@ describe("a tool group in the cards look", () => {
       picturesLeft,
       leftOf((node) => node.children.includes("found")),
     );
+  });
+
+  it("draws a program again at another width while its lines are cut to it", () => {
+    const call = programCall(CODE.join("\n"), result("x"));
+    assert.notEqual(drawnGroup(call, 420).stamp, drawnGroup(call, 960).stamp);
+    const open = new Disclosure().toggled({ id: "c1#call", defaultOpen: false });
+    assert.equal(drawnGroup(call, 420, open).stamp, drawnGroup(call, 960, open).stamp);
   });
 
   it("draws a call again at another width only while its links stand in columns", () => {

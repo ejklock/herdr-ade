@@ -93,10 +93,19 @@ function tokenColor(palette: Palette, kind: ShellTokenKind): Color {
   return name === undefined ? SHELL_TEXT : onBlack(palette, name);
 }
 
+/**
+ * How many characters of code fit in a width.
+ *
+ * @param {number} room - The width, in pixels.
+ * @returns {number} The characters, 20 at least.
+ */
+export const charactersIn = (room: number): number =>
+  Math.max(MIN_COLUMNS, Math.floor(room / (CODE_TEXT * CHARACTER_WIDTH)));
+
 /** How many characters fit on a line of a block whose sides sit `inset` pixels in from the column's. */
 function columnsFor(env: Pick<ShellDrawEnv, "column">, inset: number): number {
   const room = env.column - inset - 2 * PAD_X - COPY_ICON - GAP - PROMPT.length * CODE_TEXT * CHARACTER_WIDTH;
-  return Math.max(MIN_COLUMNS, Math.floor(room / (CODE_TEXT * CHARACTER_WIDTH)));
+  return charactersIn(room);
 }
 
 /** A run of a line's text in one color. */

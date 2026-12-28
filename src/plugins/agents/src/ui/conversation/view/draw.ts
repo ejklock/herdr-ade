@@ -382,11 +382,15 @@ function runningDot(env: DrawEnv, id: string): Element {
     .loop("opacity", STATUS_PULSE);
 }
 
-/** Whether what a call draws depends on the column's width: a command's lines, or links standing in columns. */
+/**
+ * Whether what a call draws depends on the column's width: a command's lines, a closed program's, or links standing in
+ * columns.
+ */
 const drawnToWidth = (env: DrawEnv, row: ToolCallRow): boolean => {
   if (row.content.kind === "command") return true;
-  if (env.look !== "cards" || row.content.kind !== "fields" || row.content.links === undefined) return false;
-  return env.disclosure.isOpen(callFold(row));
+  if (row.content.kind !== "fields") return false;
+  const open = env.disclosure.isOpen(callFold(row));
+  return open ? env.look === "cards" && row.content.links !== undefined : row.content.code !== undefined;
 };
 
 /**
