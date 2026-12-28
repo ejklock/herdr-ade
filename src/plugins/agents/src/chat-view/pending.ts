@@ -6,7 +6,10 @@
 // the local clock only ends a message that never lands.
 import type { Turn } from "@herdr-ade/agent-port";
 
-/** How long a pending message is kept when the transcript never shows it, by the local clock. */
+/**
+ * How long a pending message is shown when the transcript never holds it, by the local clock. One for an agent that writes
+ * the person's message late is shown for as long as the agent works, up to `CLAIM_HORIZON_MS`.
+ */
 const EXPIRY_MS = 30_000;
 
 /**
@@ -268,21 +271,24 @@ export class PendingMessages {
 
   /**
    * The messages to draw at the end of the terminal's conversation, oldest first: the ones of the session shown that have
-   * not landed and are not yet 30 s old. It forgets and claims none, so a copy of the chat that shows another
+   * not landed and are not yet 30 s old, or older while the agent is still to write them. It forgets and claims none, so a copy of the chat that shows another
    * conversation of the terminal takes nothing from the copy the messages were sent in.
    *
    * @param {string} terminal - The terminal's address.
    * @param {Shown} shown - What the copy that reads shows.
    * @param {number} now - The local time, in milliseconds, by which a message's age is judged.
+   * @param {() => boolean} [isLate] - Whether the agent is at work on messages it writes only later; asked at most once, and
+   *   only for a message that is 30 s old.
    * @returns {PendingMessage[]} The messages; none when they were sent in another session than the one shown.
    */
-  rows(terminal: string, shown: Shown, now: number): PendingMessage[] {
+  rows(terminal: string, shown: Shown, now: number, isLate: () => boolean = () => false): PendingMessage[] {
     const waiting = this.waiting.get(terminal);
     if (waiting?.session !== shown.session) return [];
     const landed = landings(waiting.messages, shown.turns, waiting.claimed);
-    return waiting.messages.filter(
-      (message) => !landed.has(message.id) && !wasEmptied(message, shown.turns) && now - message.at < EXPIRY_MS,
-    );
+    const left = waiting.messages.filter((message) => !landed.has(message.id) && !wasEmptied(message, shown.turns));
+    const isOld = ({ at }: PendingMessage): boolean => now - at >= EXPIRY_MS;
+    if (!left.some(isOld)) return left;
+    return isLate() ? left.filter(({ at }) => now - at < CLAIM_HORIZON_MS) : left.filter((message) => !isOld(message));
   }
 
   /** @param {ReadonlySet<string>} open - The addresses of every terminal that exists; the others' messages are dropped. */

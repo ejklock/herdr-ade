@@ -64,6 +64,8 @@ export type ComposerDeps = {
   shellKeys?(terminal: string): readonly string[] | undefined;
   /** Whether the program in the terminal takes no message while it works, so each waits for the turn to end; not so when absent. */
   holdsMessages?(terminal: string): boolean;
+  /** Whether the program in the terminal is at work and writes the person's message only later, so that it stays shown; not so when absent. */
+  writesLate?(terminal: string): boolean;
 };
 
 /**
@@ -930,10 +932,10 @@ export class Composer {
    * @param {Shown} shown - What the copy that reads shows.
    * @param {number} now - The local time to judge a message's age by. Defaults to the clock's now.
    * @returns {PendingMessage[]} The messages; none when nothing was sent, the transcript holds them by now, they are 30 s
-   *   old or they were sent in another session than the one shown.
+   *   old with an agent that is not still to write them, or they were sent in another session than the one shown.
    */
   pendingRows(terminal: string, shown: Shown, now: number = this.deps.now()): PendingMessage[] {
-    return this.awaiting.rows(terminal, shown, now);
+    return this.awaiting.rows(terminal, shown, now, () => this.deps.writesLate?.(terminal) === true);
   }
 
   /**

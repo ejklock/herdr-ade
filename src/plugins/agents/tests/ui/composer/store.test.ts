@@ -51,7 +51,7 @@ type Setup = {
   /** What the person chose Enter to do while the agent works. */
   chosen: { mode: SendMode };
   /** Whether the terminals' program takes no message while it works. */
-  holds: { messages: boolean };
+  holds: { messages: boolean; late: boolean };
 };
 
 /** `runTimers` runs each action the composer asks to run later at the next turn of the event loop, instead of leaving it to the test. */
@@ -68,7 +68,7 @@ function setup(runTimers = false): Setup {
   const stop: Setup["stop"] = { keys: undefined, close: false };
   const shell: Setup["shell"] = { keys: undefined };
   const chosen: Setup["chosen"] = { mode: "steer" };
-  const holds: Setup["holds"] = { messages: false };
+  const holds: Setup["holds"] = { messages: false, late: false };
   const composer = new Composer({
     sendMode: () => chosen.mode,
     promptReader: () => prompt.reader,
@@ -76,6 +76,7 @@ function setup(runTimers = false): Setup {
     stopKeysClose: () => stop.close,
     shellKeys: () => shell.keys,
     holdsMessages: () => holds.messages,
+    writesLate: () => holds.late,
     now: () => clock.now,
     pickFiles: async () => {
       if (picker.next instanceof Error) throw picker.next;
@@ -1274,6 +1275,17 @@ describe("the messages shown as pending after a press", () => {
     clock.now = 1000 + 29_900;
     assert.equal(drawnRows(composer, "t1", view(EARLIER)).length, 1);
     clock.now = 1000 + 30_000;
+    assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
+  });
+
+  it("stay past 30 s while the agent works on what it writes late", async () => {
+    const { composer, clock, holds } = setup();
+    composer.edit("t1", "hi");
+    await composer.press("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    clock.now = 1000 + 31_000;
+    holds.late = true;
+    assert.equal(drawnRows(composer, "t1", view(EARLIER)).length, 1);
+    holds.late = false;
     assert.deepEqual(drawnRows(composer, "t1", view(EARLIER)), []);
   });
 
