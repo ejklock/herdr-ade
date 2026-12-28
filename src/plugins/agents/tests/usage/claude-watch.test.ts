@@ -85,7 +85,7 @@ class Rig {
   readonly described: string[][] = [];
   readonly binds: BindableTerminal[] = [];
   readonly follows: { target: HelperTarget; transcript: string; options: FollowerOptions | undefined }[] = [];
-  readonly reads: { target: HelperTarget; transcript: string }[] = [];
+  readonly reads: { target: HelperTarget; transcript: string; since: number | undefined }[] = [];
   hc: HcRun = (args) => {
     this.described.push(args);
     return hcAnswers();
@@ -124,8 +124,8 @@ class Rig {
         this.follower = this.nextFollowers.shift() ?? this.follower;
         return this.follower;
       },
-      totals: (target, transcript) => {
-        this.reads.push({ target, transcript });
+      totals: (target, transcript, since) => {
+        this.reads.push({ target, transcript, since });
         const listed = this.readsOf.get(transcript) ?? this.readAnswers;
         const answer = listed.length > 1 ? listed.shift() : listed[0];
         return answer === undefined ? Promise.resolve(counted(0)) : Promise.resolve(answer);
@@ -173,7 +173,7 @@ describe("a watch finds the terminal's session", () => {
       rig.follows.map(({ target: followed, transcript }) => ({ followed, transcript })),
       [{ followed: target, transcript: TRANSCRIPT }],
     );
-    assert.deepEqual(rig.reads, [{ target, transcript: TRANSCRIPT }]);
+    assert.deepEqual(rig.reads, [{ target, transcript: TRANSCRIPT, since: undefined }]);
     rig.watch?.close();
   });
 
@@ -765,6 +765,25 @@ describe("a watch counts the tokens when the transcript grows", () => {
       new Set(Object.keys(rig.last?.tokens ?? {})),
       new Set(["cacheRead", "cacheWrite", "input", "output"]),
     );
+    rig.watch?.close();
+  });
+
+  it("counts from when the agent was opened, and anew once the same session is opened again", async () => {
+    const rig = new Rig();
+    rig.bindings = [
+      { ...bound, openedAt: 1000 },
+      { ...bound, openedAt: 1000 },
+      { ...bound, openedAt: 2000 },
+    ];
+    rig.nextFollowers = [rig.follower, new FakeFollower([lines(line(reply("claude-opus-4-1", 100)))])];
+    await rig.start();
+    await rig.clock.advance(30_000);
+    assert.equal(rig.follows.length, 1, "the same opening keeps its follower");
+    assert.deepEqual(new Set(rig.reads.map((read) => read.since)), new Set([1000]));
+    rig.readAnswers = [counted(2)];
+    await rig.clock.advance(30_000);
+    assert.equal(rig.reads.at(-1)?.since, 2000);
+    assert.deepEqual(rig.last?.tokens, tallyOf(2));
     rig.watch?.close();
   });
 

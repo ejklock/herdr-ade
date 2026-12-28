@@ -36,7 +36,7 @@ fn session(sessions: &Path, id: &str) -> Option<Binding> {
     let mut there = files.filter(|file| fs::symlink_metadata(file).is_ok());
     let transcript = there.next().filter(|_| there.next().is_none())?;
     args::transcript(&root, transcript.to_str()?).ok()?;
-    Some(Binding { session_id: id.to_string(), transcript })
+    Some(Binding { session_id: id.to_string(), transcript, opened_at: None })
 }
 
 fn session_of(pid: u64) -> Option<Binding> {

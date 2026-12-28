@@ -29,7 +29,7 @@ const USAGE: UsageSupport = {
           bind: (terminal) => binder.bindTerminal(terminal),
           follow: (followed, transcript, options) =>
             createTranscriptFollower(runners, followed, transcript, { ...options, clock }),
-          totals: (counted, transcript) => usage.read(counted, transcript),
+          totals: (counted, transcript, since) => usage.read(counted, transcript, since),
           limits: (target) => limits.read(target),
           clock,
         },

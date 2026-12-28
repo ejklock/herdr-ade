@@ -199,6 +199,8 @@ impl Proc {
 pub struct Binding {
     pub session_id: String,
     pub transcript: PathBuf,
+    /// When the agent was opened, in milliseconds since 1970, where what it keeps says so.
+    pub opened_at: Option<u64>,
 }
 
 /// What `bind` tells of a process: its session and transcript, or its session when no transcript is written yet.
@@ -214,8 +216,8 @@ fn job_id(text: &str) -> Option<String> {
     plain.then(|| text.to_string())
 }
 
-/// A session file. `kind`, `jobId` and `parkedJobId` are read as any JSON value, so a file that holds one of another
-/// type is still a session file, one that names no job.
+/// A session file. `kind`, `jobId`, `parkedJobId` and `startedAt` are read as any JSON value, so a file that holds one of another
+/// type is still a session file, one that names no job or no time.
 #[derive(Deserialize)]
 struct Session {
     pid: u64,
@@ -229,6 +231,8 @@ struct Session {
     job_id: Option<Value>,
     #[serde(default, rename = "parkedJobId")]
     parked_job_id: Option<Value>,
+    #[serde(default, rename = "startedAt")]
+    started_at: Option<Value>,
 }
 
 impl Session {
@@ -567,7 +571,7 @@ fn start_and_root(_proc: &Proc, _pid: u64, _root: Option<&Path>) -> Option<(impl
 /// What a process shows of the session it is in.
 enum Shown {
     /// Its own session, as its file names it.
-    Own(String),
+    Own(Session),
     /// A background job: the session is the one of the job's worker.
     Job(String),
 }
@@ -581,21 +585,21 @@ fn shown(proc: &Proc, pid: u64, root: &Path, started_as: impl Fn(&str) -> bool) 
     }
     let session = session_in(root, pid, started_as)?;
     match session.parked_job_id {
-        None => Some(Shown::Own(session.session_id)),
-        Some(parked) => job_id(parked.as_str()?).map(Shown::Job),
+        None => Some(Shown::Own(session)),
+        Some(ref parked) => job_id(parked.as_str()?).map(Shown::Job),
     }
 }
 
 /// The session of the one worker of `job` among the processes of the helper's own user: a process whose session file
 /// (read by name, never listed) is `kind` bg with that `jobId`, and whose `procStart` is how the system says it
 /// started. None when there is no such worker or more than one.
-fn worker_session(proc: &Proc, root: &Path, job: &str) -> Option<String> {
+fn worker_session(proc: &Proc, root: &Path, job: &str) -> Option<Session> {
     let mut found = None;
     for candidate in own_processes(proc) {
         let Some(session) = read_session(root, candidate).filter(|session| session.is_worker_of(job)) else {
             continue;
         };
-        if started_as_worker(proc, candidate, root, &session.proc_start.text()) && found.replace(session.session_id).is_some() {
+        if started_as_worker(proc, candidate, root, &session.proc_start.text()) && found.replace(session).is_some() {
             return None;
         }
     }
@@ -608,11 +612,15 @@ fn worker_session(proc: &Proc, root: &Path, job: &str) -> Option<String> {
 /// `root` is the config folder when the caller knows it, else it comes from the process's environment.
 pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Answer> {
     let (started_as, root) = start_and_root(proc, pid, root)?;
-    let session_id = match shown(proc, pid, &root, started_as)? {
-        Shown::Own(session_id) => session_id,
+    let session = match shown(proc, pid, &root, started_as)? {
+        Shown::Own(session) => session,
         Shown::Job(job) => worker_session(proc, &root, &job)?,
     };
-    kept_in(&root.join("projects"), session_id)
+    let opened_at = session.started_at.as_ref().and_then(Value::as_u64);
+    Some(match kept_in(&root.join("projects"), session.session_id)? {
+        Answer::Bound(found) => Answer::Bound(Binding { opened_at, ..found }),
+        alone => alone,
+    })
 }
 
 /// The session with its file `<projects>/<folder>/<id>.jsonl`, or alone when no folder holds one yet, or there is none at
@@ -633,7 +641,7 @@ pub(crate) fn kept_in(projects: &Path, session_id: String) -> Option<Answer> {
     }
     let checked = args::root(text).ok()?;
     Some(match transcript_of(projects, &checked, &session_id)? {
-        Transcript::Found(transcript) => Answer::Bound(Binding { session_id, transcript }),
+        Transcript::Found(transcript) => Answer::Bound(Binding { session_id, transcript, opened_at: None }),
         Transcript::Missing => Answer::NoTranscriptYet { session_id },
     })
 }
@@ -647,10 +655,16 @@ pub(crate) fn process_id(text: &str) -> Result<u64, Failure> {
     Ok(pid)
 }
 
-/// Prints a session's id and the path of its file, or `no transcript yet <session id>`, or "can't tell".
+/// Prints a session's id, the path of its file and, where it is known, `opened <ms>`; or `no transcript yet <session id>`,
+/// or "can't tell".
 pub(crate) fn tell(answer: Option<Answer>, out: &mut impl Write) -> Result<(), Failure> {
     match answer {
-        Some(Answer::Bound(found)) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
+        Some(Answer::Bound(found)) => {
+            writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?;
+            if let Some(time) = found.opened_at {
+                writeln!(out, "opened {time}")?;
+            }
+        }
         Some(Answer::NoTranscriptYet { session_id }) => writeln!(out, "{NO_TRANSCRIPT_YET} {session_id}")?,
         None => writeln!(out, "{CANT_TELL}")?,
     }
@@ -730,7 +744,7 @@ mod tests {
     }
 
     fn bound(root: &Path) -> Option<Answer> {
-        Some(Answer::Bound(Binding { session_id: SESSION.to_string(), transcript: transcript_of(root) }))
+        Some(Answer::Bound(Binding { session_id: SESSION.to_string(), transcript: transcript_of(root), opened_at: None }))
     }
 
     #[test]
@@ -878,7 +892,7 @@ mod tests {
     }
 
     fn worker_bound(root: &Path) -> Option<Answer> {
-        Some(Answer::Bound(Binding { session_id: WORKER_SESSION.to_string(), transcript: root.join(format!("projects/-work/{WORKER_SESSION}.jsonl")) }))
+        Some(Answer::Bound(Binding { session_id: WORKER_SESSION.to_string(), transcript: root.join(format!("projects/-work/{WORKER_SESSION}.jsonl")), opened_at: None }))
     }
 
     #[test]

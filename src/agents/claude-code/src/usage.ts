@@ -19,10 +19,13 @@ export type UsageScan = { totals: UsageTotals; next: number; recent: string[] };
 export type UsageScanParse = { kind: "scan"; scan: UsageScan } | { kind: "failed"; message: string };
 
 /** The only checkpoint version that is read; a checkpoint of another version is as good as none. */
-export const USAGE_CHECKPOINT_VERSION = 3;
+export const USAGE_CHECKPOINT_VERSION = 4;
 
-/** Which session a checkpoint is of: the machine its agent runs on (null for this computer) and its transcript. */
-export type UsageIdentity = { machine: string | null; transcript: string };
+/**
+ * What a checkpoint counts: the machine the session's agent runs on (null for this computer), its transcript and the time
+ * its messages count from, in milliseconds since 1970 (null for all of them).
+ */
+export type UsageIdentity = { machine: string | null; transcript: string; since: number | null };
 
 /** Where the next scan of a file starts, and the keys its last scan ended with. */
 export type FileUsage = { offset: number; recent: string[] };
@@ -256,6 +259,7 @@ export function serializeUsageCheckpoint(checkpoint: UsageCheckpoint): string {
     version: checkpoint.version,
     machine: checkpoint.machine,
     transcript: checkpoint.transcript,
+    since: checkpoint.since,
     files,
     totals: checkpoint.totals,
   });
@@ -297,10 +301,10 @@ function keptTotalsOf(value: unknown): UsageTotals | undefined {
  * Reads a kept checkpoint, trusting it only for the session it was made for.
  *
  * @param {string} text - The kept text.
- * @param {UsageIdentity} identity - The machine and transcript of the session being read.
+ * @param {UsageIdentity} identity - The machine and transcript of the session being read, and the time it counts from.
  * @returns {UsageCheckpoint | undefined} The checkpoint, each file with its last 8 keys when it was saved with more;
  *   undefined for text over 1 MiB, text that is not JSON, a
- *   version that is not this one, another machine or transcript, an offset that is negative or not whole, a file
+ *   version that is not this one, another machine, transcript or time, an offset that is negative or not whole, a file
  *   listed twice, keys that are not well-formed, or totals that are not whole non-negative numbers.
  */
 export function parseUsageCheckpoint(text: string, identity: UsageIdentity): UsageCheckpoint | undefined {
@@ -312,7 +316,8 @@ export function parseUsageCheckpoint(text: string, identity: UsageIdentity): Usa
     return undefined;
   }
   if (!isFields(value) || value.version !== USAGE_CHECKPOINT_VERSION) return undefined;
-  if (value.machine !== identity.machine || value.transcript !== identity.transcript) return undefined;
+  const { machine, transcript, since } = identity;
+  if (value.machine !== machine || value.transcript !== transcript || value.since !== since) return undefined;
   const files = filesOf(value.files);
   const totals = keptTotalsOf(value.totals);
   if (files === undefined || totals === undefined) return undefined;

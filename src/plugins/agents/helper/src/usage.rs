@@ -11,10 +11,14 @@
 //! a scan prints and the next one is given, in the files after it. A line that counted nothing leaves its pair free
 //! for a later line.
 //!
+//! Given a time, a scan counts only the messages whose first line was written then or later; a message whose line does
+//! not say when is not counted either. The keys of those left out are remembered like any other.
+//!
 //! The tokens are also split into groups that are priced alike: by model, by fast mode, by whether the request's prompt
 //! passed 100,000 tokens (a model may cost more there) and, for cache writes, by how long they last.
 
 use crate::args::{Root, Transcript};
+use crate::dates::millis_of;
 use crate::failure::Failure;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -59,9 +63,11 @@ type Group = (String, bool, bool);
 /// A group's tokens: input, output, cache read, cache write for 5 minutes and for an hour.
 type GroupTokens = [u64; 5];
 
-/// What one line counts: its message key, the four counts, and the group its tokens are priced in.
+/// What one line counts: its message key, when it was written in milliseconds since 1970 where it says so, the four
+/// counts, and the group its tokens are priced in.
 struct Counted {
     key: String,
+    at: Option<u64>,
     counts: [u64; 4],
     group: Group,
     tokens: GroupTokens,
@@ -96,6 +102,7 @@ fn counted(line: &[u8]) -> Option<Counted> {
     let long = input.saturating_add(creation).saturating_add(read) > LONG_PROMPT;
     Some(Counted {
         key: format!("{id}:{request}"),
+        at: parsed.get("timestamp").and_then(Value::as_str).and_then(millis_of),
         counts,
         group: (model.to_string(), fast, long),
         tokens: [input, output, read, creation - hour, hour],
@@ -121,8 +128,9 @@ fn group_json(((model, fast, long), [input, output, read, minutes, hour]): (&Gro
 }
 
 /// Scans the transcript from `offset` to its end and prints one JSON line: the totals of the range, where the next
-/// scan starts, the last 64 keys seen, oldest first, and the tokens of each group priced alike. `recent` are the keys a previous scan printed.
-pub fn run(root: &Root, path: &Transcript, offset: u64, recent: &[String], out: &mut impl Write) -> Result<(), Failure> {
+/// scan starts, the last 64 keys seen, oldest first, and the tokens of each group priced alike. With `since`, in
+/// milliseconds since 1970, only the messages written then or later count. `recent` are the keys a previous scan printed.
+pub fn run(root: &Root, path: &Transcript, offset: u64, since: Option<u64>, recent: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let mut file = root.open(path)?;
     let size = file.metadata()?.len();
     if offset > size {
@@ -144,11 +152,14 @@ pub fn run(root: &Root, path: &Transcript, offset: u64, recent: &[String], out: 
         }
         next += read as u64;
         line.pop();
-        let Some(Counted { key, counts, group, tokens }) = counted(&line) else { continue };
+        let Some(Counted { key, at, counts, group, tokens }) = counted(&line) else { continue };
         if !seen.insert(key.clone()) {
             continue;
         }
         order.push(key);
+        if since.is_some_and(|since| at.is_none_or(|at| at < since)) {
+            continue;
+        }
         totals.messages += 1;
         let [input, output, creation, read] = counts;
         totals.input = totals.input.saturating_add(input);

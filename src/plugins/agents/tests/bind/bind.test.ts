@@ -80,6 +80,17 @@ describe("binding a terminal to its Claude Code session", () => {
     assert.deepEqual(asked, [{ target: { terminal: "t7", machine: null, local: true }, args: ["bind", "4242"] }]);
   });
 
+  it("answers when the agent was opened, where the helper tells it below the transcript", async () => {
+    const told = ran(`${SESSION}\n${transcriptOf(SESSION)}\nopened 1798464651656\n`);
+    const binding = await new TerminalBinder(CLAUDE_CODE_BIND, fakeRunners(told).runners).bindTerminal(claude());
+    assert.deepEqual(binding, { ...bound(), openedAt: 1_798_464_651_656 });
+    for (const third of ["opened", "opened soon", "opened -1", "window 200000", "opened 1\nopened 2"]) {
+      const { runners } = fakeRunners(ran(`${SESSION}\n${transcriptOf(SESSION)}\n${third}\n`));
+      const refused = await new TerminalBinder(CLAUDE_CODE_BIND, runners).bindTerminal(claude());
+      assert.match(cantTellBecause(refused), /was not a session id/, third);
+    }
+  });
+
   it("asks on the terminal's own machine when the terminal is not on this computer", async () => {
     const { runners, asked } = fakeRunners(bindAnswer());
     const remote: BindableTerminal = { ...claude(), terminal: "build/t3", machine: "build", local: false };

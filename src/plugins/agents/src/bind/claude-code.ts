@@ -9,6 +9,7 @@ const CLAUDE_CODE_FILES: FileHarness = {
   names: (sessionId, file) => file === `${sessionId}.jsonl`,
   cantTell: "the helper could not tell which session the terminal is in",
   tellsNoneBeforeAMessage: false,
+  tellsOpening: true,
 };
 
 /** Claude Code's terminals, told from its own session files. */

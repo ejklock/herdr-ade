@@ -24,6 +24,8 @@
 //! | usage checkpoint            | scan split in two, recent keys carried             | totals equal one scan                    |
 //! | usage partial last line     | a line without its newline                         | not counted, `next` stops before it      |
 //! | usage no usage              | user lines, a malformed line                       | nothing added                            |
+//! | usage since                 | messages before, at and after the time; with no time | those before and with no time not counted |
+//! | bind opening                | a session file with `startedAt`; one of another type | a third line, `opened <ms>`; the two lines |
 //! | follow whole lines          | two lines and a partial third                      | records with byte ranges, partial waits  |
 //! | follow no growth            | an unchanged file, 1 s                             | nothing on stdout after the wait         |
 //! | follow split line           | the line's second half arrives during the wait     | delivered once, whole                    |
@@ -338,6 +340,22 @@ fn bind_without_a_root_takes_the_config_folder_from_the_processes_claude_config_
     let result = run(&["bind", &child.id().to_string()]);
     stop(child);
     assert_eq!((result.code, result.text()), (0, bound(SESSION, &transcript)));
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_tells_below_the_transcript_when_the_process_was_opened_where_the_session_file_says_it() {
+    let root = Scratch::new();
+    let (child, start) = sleeper_in(&root);
+    let transcript = project_transcript(root.path(), "-work", SESSION);
+    let answers = ["1798464651656", "\"soon\"", "-1", "null"].map(|time| {
+        let content = session_json(child.id(), SESSION, &start).replacen('{', &format!("{{\"startedAt\":{time},"), 1);
+        session_file(root.path(), child.id(), &content);
+        run(&["bind", &child.id().to_string()]).text()
+    });
+    stop(child);
+    let two_lines = bound(SESSION, &transcript);
+    assert_eq!(answers, [format!("{two_lines}opened 1798464651656\n"), two_lines.clone(), two_lines.clone(), two_lines]);
 }
 
 #[cfg(unix)]
@@ -1083,6 +1101,41 @@ fn usage_counts_a_message_repeated_across_lines_once_with_the_numbers_of_its_fir
     );
     assert_eq!(field(&text, "next"), data.len() as u64);
     assert!(text.contains("\"recent\":[\"msg_a:req_a\",\"msg_b:req_b\"]"), "{text}");
+}
+
+/// The line of a message that was written at `time`.
+fn assistant_at(time: &str, id: &str, input: u64) -> String {
+    assistant(id, "req", &format!("{{\"input_tokens\":{input}}}")).replacen('{', &format!("{{\"timestamp\":\"{time}\","), 1)
+}
+
+#[test]
+fn usage_since_a_time_counts_the_messages_whose_first_line_was_written_then_or_later() {
+    let scratch = Scratch::new();
+    let mut data = String::new();
+    data += &assistant_at("2026-12-28T13:30:50.999Z", "msg_before", 1);
+    data += &assistant_at("2026-12-28T13:30:51.000Z", "msg_at", 2);
+    data += &assistant_at("2026-12-28T13:30:51.001Z", "msg_after", 4);
+    data += &assistant_at("2026-12-28T13:30:52.000Z", "msg_before", 8);
+    data += &assistant("msg_no_time", "req", "{\"input_tokens\":16}");
+    data += &assistant_at("yesterday", "msg_bad_time", 32);
+    let (root, path) = transcript(&scratch, data.as_bytes());
+    let text = usage(&root, &path, 0, &["since=1798464651000"]).text();
+    assert_eq!([field(&text, "messages"), field(&text, "input_tokens")], [2, 6], "{text}");
+    assert_eq!(field(&text, "next"), data.len() as u64);
+    assert!(text.contains("\"recent\":[\"msg_before:req\",\"msg_at:req\",\"msg_after:req\","), "{text}");
+    assert_eq!(field(&usage(&root, &path, 0, &[]).text(), "input_tokens"), 55);
+    let resumed = usage(&root, &path, 0, &["since=1798464651000", "msg_at:req"]).text();
+    assert_eq!(field(&resumed, "input_tokens"), 4);
+}
+
+#[test]
+fn usage_refuses_a_time_that_is_no_number_or_stands_among_the_keys() {
+    let scratch = Scratch::new();
+    let (root, path) = transcript(&scratch, b"{}\n");
+    for keys in [vec!["since="], vec!["since=-1"], vec!["since=soon"], vec!["msg_a:req_a", "since=1"], vec!["since=1", "since=2"]] {
+        let result = usage(&root, &path, 0, &keys);
+        assert_eq!((result.code, result.text().as_str()), (2, ""), "{keys:?}");
+    }
 }
 
 #[test]

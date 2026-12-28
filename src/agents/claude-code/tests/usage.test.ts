@@ -183,9 +183,10 @@ describe("the totals of token counts", () => {
 });
 
 const checkpoint = (fields: Partial<UsageCheckpoint> = {}): UsageCheckpoint => ({
-  version: 3,
+  version: 4,
   machine: null,
   transcript: SESSION,
+  since: null,
   files: new Map([
     [SESSION, { offset: 4096, recent: ["msg_1:req_1", "msg_2:req_2"] }],
     [`${SESSION.slice(0, -".jsonl".length)}/subagents/agent-a1.jsonl`, { offset: 0, recent: ["msg_3:req_3"] }],
@@ -194,7 +195,7 @@ const checkpoint = (fields: Partial<UsageCheckpoint> = {}): UsageCheckpoint => (
   ...fields,
 });
 
-const OWN = { machine: null, transcript: SESSION };
+const OWN = { machine: null, transcript: SESSION, since: null };
 
 const keys = (count: number): string[] => Array.from({ length: count }, (_, at) => `m${at}:r${at}`);
 
@@ -215,30 +216,34 @@ describe("the usage checkpoint", () => {
 
   it("is read back for a session on another machine, carrying no files yet", () => {
     const remote = checkpoint({ machine: "box", files: new Map() });
-    assert.deepEqual(
-      parseUsageCheckpoint(serializeUsageCheckpoint(remote), { machine: "box", transcript: SESSION }),
-      remote,
-    );
+    assert.deepEqual(parseUsageCheckpoint(serializeUsageCheckpoint(remote), { ...OWN, machine: "box" }), remote);
+  });
+
+  it("is absent for the same session counted from another time", () => {
+    const since = serializeUsageCheckpoint(checkpoint({ since: 1000 }));
+    assert.deepEqual(parseUsageCheckpoint(since, { ...OWN, since: 1000 }), checkpoint({ since: 1000 }));
+    assert.equal(parseUsageCheckpoint(since, { ...OWN, since: 2000 }), undefined);
+    assert.equal(parseUsageCheckpoint(since, OWN), undefined);
   });
 
   it("is absent for the same session read on another machine, or this computer's read as a machine's", () => {
     const own = serializeUsageCheckpoint(checkpoint());
-    assert.equal(parseUsageCheckpoint(own, { machine: "box", transcript: SESSION }), undefined);
+    assert.equal(parseUsageCheckpoint(own, { ...OWN, machine: "box" }), undefined);
     const remote = serializeUsageCheckpoint(checkpoint({ machine: "box" }));
     assert.equal(parseUsageCheckpoint(remote, OWN), undefined);
-    assert.equal(parseUsageCheckpoint(remote, { machine: "other", transcript: SESSION }), undefined);
+    assert.equal(parseUsageCheckpoint(remote, { ...OWN, machine: "other" }), undefined);
   });
 
   it("is absent for another session's transcript", () => {
     const other = `${SESSION.slice(0, -".jsonl".length)}-2.jsonl`;
     const text = serializeUsageCheckpoint(checkpoint());
-    assert.equal(parseUsageCheckpoint(text, { machine: null, transcript: other }), undefined);
+    assert.equal(parseUsageCheckpoint(text, { ...OWN, transcript: other }), undefined);
   });
 
   it("is absent for another version", () => {
-    assert.equal(parseUsageCheckpoint(altered({ version: 2 }), OWN), undefined);
-    assert.equal(parseUsageCheckpoint(altered({ version: 4 }), OWN), undefined);
-    assert.equal(parseUsageCheckpoint(altered({ version: "3" }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: 3 }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: 5 }), OWN), undefined);
+    assert.equal(parseUsageCheckpoint(altered({ version: "4" }), OWN), undefined);
   });
 
   it("is absent for a checkpoint that keeps one list of keys for the whole session and an offset for each file", () => {

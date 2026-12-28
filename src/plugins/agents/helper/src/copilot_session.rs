@@ -56,7 +56,7 @@ fn session(sessions: &Path, id: &str) -> Option<Answer> {
         Ok(_) => {
             let root = args::root(sessions.to_str()?).ok()?;
             root.open(&args::transcript(&root, transcript.to_str()?).ok()?).ok()?;
-            Some(Answer::Bound(Binding { session_id, transcript }))
+            Some(Answer::Bound(Binding { session_id, transcript, opened_at: None }))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Answer::NoTranscriptYet { session_id }),
         Err(_) => None,

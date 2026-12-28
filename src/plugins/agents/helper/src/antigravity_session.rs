@@ -46,7 +46,7 @@ fn conversation(app: &Path, id: &str) -> Option<Answer> {
         Ok(_) => {
             let root = args::root(brain.to_str()?).ok()?;
             args::transcript(&root, transcript.to_str()?).ok()?;
-            Some(Answer::Bound(Binding { session_id, transcript }))
+            Some(Answer::Bound(Binding { session_id, transcript, opened_at: None }))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Answer::NoTranscriptYet { session_id }),
         Err(_) => None,

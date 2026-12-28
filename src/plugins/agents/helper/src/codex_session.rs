@@ -58,7 +58,7 @@ pub(crate) fn session_file(file: &Path) -> Option<Binding> {
     let session_id = rollout_id_of(file.file_name()?.to_str()?)?.to_string();
     let root = args::root(file.ancestors().nth(4)?.to_str()?).ok()?;
     args::transcript(&root, file.to_str()?).ok()?;
-    Some(Binding { session_id, transcript: file.to_path_buf() })
+    Some(Binding { session_id, transcript: file.to_path_buf(), opened_at: None })
 }
 
 /// The one file of the session `id` below `sessions`; none when there is no such file or two.
