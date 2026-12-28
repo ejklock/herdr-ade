@@ -15,6 +15,7 @@
 //! - `grok-session PID`: the session id, file and context size of a Grok process, or "can't tell" (see `grok_session`);
 //! - `antigravity-session PID`: the conversation and file of an Antigravity CLI process, or "can't tell" (see `antigravity_session`);
 //! - `kimi-session PID`: the session id and file of a Kimi Code process, or "can't tell" (see `kimi_session`);
+//! - `command-code-session PID`: the session id and file of a Command Code process, or "can't tell" (see `command_code_session`);
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
@@ -40,6 +41,7 @@ pub mod bind;
 mod codex_names;
 pub mod codex_session;
 pub mod codex_sessions;
+pub mod command_code_session;
 pub mod copilot_session;
 mod core_record;
 pub mod crush;
@@ -228,6 +230,10 @@ fn kimi_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Fai
     kimi_session::run(only_pid(rest, "kimi-session")?, out)
 }
 
+fn command_code_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    command_code_session::run(only_pid(rest, "command-code-session")?, out)
+}
+
 fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let [pid, title] = rest else {
         return Err(Failure::refused("usage: opencode-session PID TITLE"));
@@ -324,7 +330,7 @@ type Command<Out> = fn(&[String], &mut Out) -> Result<(), Failure>;
 
 /// The command of a name.
 fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
-    let commands: [(&str, Command<Out>); 27] = [
+    let commands: [(&str, Command<Out>); 28] = [
         ("follow", follow_command),
         ("usage", usage_command),
         ("bind", bind_command),
@@ -340,6 +346,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
         ("grok-session", grok_session_command),
         ("antigravity-session", antigravity_session_command),
         ("kimi-session", kimi_session_command),
+        ("command-code-session", command_code_session_command),
         ("opencode-session", opencode_session_command),
         ("opencode-rows", opencode_rows_command),
         ("opencode-sessions", opencode_sessions_command),
@@ -362,7 +369,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((name, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|kimi-session|opencode-session|opencode-rows|opencode-sessions|crush-session|crush-rows|hermes-session|hermes-rows|goose-session|goose-rows|goose-sessions|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|kimi-session|command-code-session|opencode-session|opencode-rows|opencode-sessions|crush-session|crush-rows|hermes-session|hermes-rows|goose-session|goose-rows|goose-sessions|image|subagents ..."));
     };
     let command = command_of(name).ok_or_else(|| Failure::refused(format!("unknown command: {name}")))?;
     command(rest, out)
