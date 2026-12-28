@@ -7,6 +7,7 @@ import {
   ANTIGRAVITY_KEY,
   CLAUDE_CODE_KEY,
   CODEX_KEY,
+  COMMAND_CODE_KEY,
   COPILOT_KEY,
   CRUSH_KEY,
   GEMINI_KEY,
@@ -25,6 +26,7 @@ import type { HarnessAdapter, SessionWiring, TerminalWatcher, UsageWiring } from
 import { antigravity } from "./harnesses/antigravity.ts";
 import { claudeCode } from "./harnesses/claude-code.ts";
 import { codex } from "./harnesses/codex.ts";
+import { commandCode } from "./harnesses/command-code.ts";
 import { copilot } from "./harnesses/copilot.ts";
 import { crush } from "./harnesses/crush.ts";
 import { gemini } from "./harnesses/gemini.ts";
@@ -56,6 +58,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [GOOSE_KEY]: goose,
   [CRUSH_KEY]: crush,
   [HERMES_KEY]: hermes,
+  [COMMAND_CODE_KEY]: commandCode,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
@@ -119,6 +122,14 @@ export function shellKeysFor(programKey: string): readonly string[] | undefined 
  */
 export function holdsMessagesFor(programKey: string): boolean {
   return harnessFor(programKey)?.chat?.holdsMessages === true;
+}
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {boolean} Whether the program writes the person's message only once its first step is over.
+ */
+export function writesLateFor(programKey: string): boolean {
+  return harnessFor(programKey)?.chat?.writesLate === true;
 }
 
 /**

@@ -27,11 +27,11 @@ function listed() {
 }
 
 describe("the keys pressed in a terminal", () => {
-  const readsOf = (key: string): TerminalReads =>
+  const readsOf = (key: string, status = "working"): TerminalReads =>
     terminalReads({
       agents: () => [],
       panes: () => [],
-      terminals: () => [{ address: "t1", status: "working", program: { key, name: key, agent: true } }],
+      terminals: () => [{ address: "t1", status, program: { key, name: key, agent: true } }],
     } as unknown as TerminalHost);
 
   it("are, to stop its turn, those of the program it runs, none for one that Herdr's own stop key stops", () => {
@@ -57,6 +57,14 @@ describe("the keys pressed in a terminal", () => {
     assert.equal(readsOf("goose").holdsMessages("t1"), true);
     assert.equal(readsOf("claude").holdsMessages("t1"), false);
     assert.equal(listed().reads.holdsMessages("gone"), false);
+  });
+
+  it("stay shown, when they are a message, for a program that writes it late, while it is in the turn", () => {
+    assert.equal(readsOf("command-code").writesLate("t1"), true);
+    assert.equal(readsOf("command-code", "blocked").writesLate("t1"), true);
+    assert.equal(readsOf("command-code", "idle").writesLate("t1"), false);
+    assert.equal(readsOf("claude").writesLate("t1"), false);
+    assert.equal(listed().reads.writesLate("gone"), false);
   });
 });
 

@@ -9,12 +9,14 @@ import {
   statusOfTerminal,
   type AgentRow,
   type PaneRow,
+  type Status,
   type StatusLists,
   type TerminalRow,
 } from "#chat-view/state.ts";
 import type { AppSeen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
 import {
   holdsMessagesFor,
+  writesLateFor,
   promptReaderFor,
   requestAdapterFor,
   shellKeysFor,
@@ -63,7 +65,12 @@ export type TerminalReads = {
   readonly shellKeys: (terminal: string) => ReturnType<typeof shellKeysFor>;
   /** Whether the program in the terminal takes no message while it works. */
   readonly holdsMessages: (terminal: string) => boolean;
+  /** Whether the program in the terminal is in a turn whose message it writes only later. */
+  readonly writesLate: (terminal: string) => boolean;
 };
+
+/** The statuses of an agent in a turn: at work, or waiting for the person. */
+const IN_A_TURN: ReadonlySet<Status | undefined> = new Set(["working", "blocked"]);
 
 /** A terminal's row as the drawing reads it, with no other field of the app's row. */
 const seenRow = (row: TerminalRow): SeenRow => ({
@@ -174,5 +181,7 @@ export function terminalReads(host: TerminalHost): TerminalReads {
     stopKeysClose: (terminal) => ofProgram(terminal, stopKeysCloseFor) === true,
     shellKeys: (terminal) => ofProgram(terminal, shellKeysFor),
     holdsMessages: (terminal) => ofProgram(terminal, holdsMessagesFor) === true,
+    writesLate: (terminal) =>
+      ofProgram(terminal, writesLateFor) === true && IN_A_TURN.has(statusOfTerminal(terminal, statusLists())),
   };
 }

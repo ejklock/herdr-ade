@@ -48,6 +48,9 @@ export const CRUSH_KEY = "crush";
 /** The key of Hermes in Herdr's program table. */
 export const HERMES_KEY = "hermes";
 
+/** The key of Command Code in Herdr's program table. */
+export const COMMAND_CODE_KEY = "command-code";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
@@ -67,6 +70,7 @@ export const CHAT_PROGRAM_KEYS = [
   GOOSE_KEY,
   CRUSH_KEY,
   HERMES_KEY,
+  COMMAND_CODE_KEY,
 ] as const;
 
 /** The key of a program the chat has an adapter for. */
@@ -93,4 +97,5 @@ const BOUND_BY_TITLE: ReadonlySet<string> = new Set([
   GROK_KEY,
   OH_MY_PI_KEY,
   KIMI_KEY,
+  COMMAND_CODE_KEY,
 ]);
