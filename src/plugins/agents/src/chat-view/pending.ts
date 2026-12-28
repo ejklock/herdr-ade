@@ -1,6 +1,7 @@
 // The messages a person has just sent from the input card, shown at the end of the conversation until the transcript
 // holds them. Each is kept from the press, with the newest time the loaded transcript held then, and lands on the turn
-// the agent wrote for it: one led by a person message with the same text that starts after that time. Only the
+// the agent wrote for it: one led by a person message with the same text that starts after that time, or at it when the
+// transcript did not hold that turn at the press. Only the
 // transcript's own times are compared, so an agent on another machine, whose clock is not ours, lands its messages too;
 // the local clock only ends a message that never lands.
 import type { Turn } from "@herdr-ade/agent-port";
@@ -44,6 +45,11 @@ export type PendingMessage = PendingInput & {
   id: number;
   /** The newest time (start or end of any loaded turn) the transcript held at the press; undefined for an empty window. */
   baseline: number | undefined;
+  /**
+   * The ids of the turns that had started at that very time: an agent that times its messages by the second can start the
+   * turn of this one in it too. Absent when none had.
+   */
+  atBaseline?: readonly string[];
 };
 
 /**
@@ -128,15 +134,16 @@ function candidates(message: PendingMessage, text: string): string[] {
   return after;
 }
 
-/** Whether the turn can be the message: it started after the baseline, and says what the message said. */
+/** Whether the turn came after the press: it started after the baseline, or at it and was not there. */
+function cameAfter({ baseline, atBaseline = [], at }: PendingMessage, { id, startedAt }: Turn): boolean {
+  if (startedAt === null) return false;
+  if (baseline === undefined) return startedAt >= at - EMPTY_WINDOW_SLACK_MS;
+  return startedAt > baseline || (startedAt === baseline && !atBaseline.includes(id));
+}
+
+/** Whether the turn can be the message: it came after the press, and says what the message said. */
 function lands(message: PendingMessage, turn: Turn, text: string): boolean {
-  if (turn.startedAt === null) return false;
-  if (
-    message.baseline === undefined
-      ? turn.startedAt < message.at - EMPTY_WINDOW_SLACK_MS
-      : turn.startedAt <= message.baseline
-  )
-    return false;
+  if (!cameAfter(message, turn)) return false;
   const draft = normalized(message.text);
   const says = (candidate: string): boolean =>
     message.files.length === 0 ? candidate === draft : candidate !== "" && candidate.startsWith(draft);
@@ -173,6 +180,10 @@ export function landings(
   return landed;
 }
 
+/** Whether the conversation held turns at the press and holds none now: a command cleared it, and the message is of what it held. */
+const wasEmptied = ({ baseline }: PendingMessage, turns: readonly Turn[]): boolean =>
+  turns.length === 0 && baseline !== undefined;
+
 /** One terminal's messages, oldest first (the ones past 30 s hidden); the session they were sent in; the person messages that landed one. */
 type Waiting = { session: string; messages: PendingMessage[]; claimed: Set<string> };
 
@@ -191,7 +202,14 @@ export class PendingMessages {
    */
   record(terminal: string, message: PendingInput, shown: Shown): number {
     this.ids += 1;
-    const kept: PendingMessage = { ...message, id: this.ids, baseline: newestTime(shown.turns) };
+    const baseline = newestTime(shown.turns);
+    const atBaseline = shown.turns.flatMap(({ id, startedAt }) => (startedAt === baseline ? [id] : []));
+    const kept: PendingMessage = {
+      ...message,
+      id: this.ids,
+      baseline,
+      ...(atBaseline.length === 0 ? {} : { atBaseline }),
+    };
     const waiting = this.waiting.get(terminal);
     if (waiting === undefined || waiting.session !== shown.session) {
       this.waiting.set(terminal, { session: shown.session, messages: [kept], claimed: new Set() });
@@ -217,7 +235,8 @@ export class PendingMessages {
   /**
    * Forgets and claims against what the draw of the conversation shows; `rows` is the read. A message that landed is
    * forgotten and never comes back, the person message it landed on is claimed while the terminal still has a message in
-   * the list, so a later look cannot land another on it, and one older than `CLAIM_HORIZON_MS` is forgotten.
+   * the list, so a later look cannot land another on it, and one older than `CLAIM_HORIZON_MS`, or sent in a conversation
+   * that was emptied since, is forgotten.
    *
    * A list sent in another session than the one shown is forgotten only when the copy learned its session
    * (`shown.askedAt`) strictly after the list's newest send: each copy of the chat learns on its own which session the
@@ -242,7 +261,7 @@ export class PendingMessages {
     const landed = landings(waiting.messages, shown.turns, waiting.claimed);
     for (const item of landed.values()) waiting.claimed.add(item);
     waiting.messages = waiting.messages.filter(
-      (message) => !landed.has(message.id) && now - message.at < CLAIM_HORIZON_MS,
+      (message) => !landed.has(message.id) && !wasEmptied(message, shown.turns) && now - message.at < CLAIM_HORIZON_MS,
     );
     if (waiting.messages.length === 0) this.waiting.delete(terminal);
   }
@@ -261,7 +280,9 @@ export class PendingMessages {
     const waiting = this.waiting.get(terminal);
     if (waiting?.session !== shown.session) return [];
     const landed = landings(waiting.messages, shown.turns, waiting.claimed);
-    return waiting.messages.filter((message) => !landed.has(message.id) && now - message.at < EXPIRY_MS);
+    return waiting.messages.filter(
+      (message) => !landed.has(message.id) && !wasEmptied(message, shown.turns) && now - message.at < EXPIRY_MS,
+    );
   }
 
   /** @param {ReadonlySet<string>} open - The addresses of every terminal that exists; the others' messages are dropped. */
