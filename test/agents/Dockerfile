@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok and Antigravity CLI, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi and Prime, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -139,5 +139,30 @@ RUN mkdir -p /opt/antigravity \
  && rm /tmp/antigravity.tar.gz \
  && /opt/antigravity/agy --version | grep -qF "${ANTIGRAVITY_VERSION}" \
  && rm -rf /root/.gemini
+
+# The agents that keep Pi's format, each from its release: PiG with the sum of its SHA256SUMS, oh-my-pi with the digest its
+# release gives, Prime with the sum of its SHA256SUMS. They run as the user their core runs as.
+ARG PIG_VERSION=0.9.6
+ARG PIG_SHA256=1f94b8cba88cba51cb620e077482bc95d82583877d52d1236f20112a0eb38a42
+RUN mkdir -p /opt/pig \
+ && curl -fsSL "https://github.com/Pi-in-Go/PiG/releases/download/v${PIG_VERSION}/pig-${PIG_VERSION}-linux-amd64.tar.gz" -o /tmp/pig.tar.gz \
+ && echo "${PIG_SHA256}  /tmp/pig.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/pig.tar.gz -C /opt/pig --strip-components=1 "pig-${PIG_VERSION}-linux-amd64/pig" \
+ && rm /tmp/pig.tar.gz && chmod 755 /opt/pig/pig
+
+ARG OMP_VERSION=19.8.15
+ARG OMP_SHA256=22128f20eaf1b28b6970877548485120ce33061d40ef842622f4d532785d0b4e
+RUN mkdir -p /opt/omp \
+ && curl -fsSL "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-x64" -o /opt/omp/omp \
+ && echo "${OMP_SHA256}  /opt/omp/omp" | sha256sum -c - \
+ && chmod 755 /opt/omp/omp
+
+ARG PRIME_VERSION=0.10.10
+ARG PRIME_SHA256=e9296ca88b4a452d2557b43121d9ef13854ea879cf64cb4bd2a92adc73c2a8e2
+RUN mkdir -p /opt/prime \
+ && curl -fsSL "https://github.com/PrimeIntellect-ai/prime-agent/releases/download/v${PRIME_VERSION}/prime-agent-${PRIME_VERSION}-linux-x64.tar.gz" -o /tmp/prime.tar.gz \
+ && echo "${PRIME_SHA256}  /tmp/prime.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/prime.tar.gz -C /opt/prime \
+ && rm /tmp/prime.tar.gz && chmod -R a+rX /opt/prime
 
 COPY serve.mjs /opt/fake-server/serve.mjs

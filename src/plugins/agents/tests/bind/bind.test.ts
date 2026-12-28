@@ -6,8 +6,8 @@ import { COPILOT_BIND } from "../../src/bind/copilot.ts";
 import { GEMINI_BIND } from "../../src/bind/gemini.ts";
 import { GROK_BIND } from "../../src/bind/grok.ts";
 import { ANTIGRAVITY_BIND } from "../../src/bind/antigravity.ts";
-import { PI_BIND } from "../../src/bind/pi.ts";
-import { TerminalBinder, type BindableTerminal, type Binding, hasLeft } from "../../src/bind/bind.ts";
+import { OH_MY_PI_BIND, PIG_BIND, PI_BIND, PRIME_BIND } from "../../src/bind/pi.ts";
+import { TerminalBinder, type BindHarness, type BindableTerminal, type Binding, hasLeft } from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -501,6 +501,63 @@ describe("binding a terminal to its Pi session", () => {
     const binding = await new TerminalBinder(PI_BIND, runners).bindTerminal({ ...pi(), foreground: null });
     assert.match(cantTellBecause(binding), /which process/);
     assert.deepEqual(asked, []);
+  });
+});
+
+describe("binding a terminal of an agent that keeps Pi's format", () => {
+  const TIMED = `2026-12-27T03-06-20-778Z_${SESSION}.jsonl`;
+  const agents = [
+    { bind: PIG_BIND, agent: "pig", command: "pig-session", file: `/home/me/.pig/agent/sessions/--work--/${TIMED}` },
+    {
+      bind: OH_MY_PI_BIND,
+      agent: "oh-my-pi",
+      command: "omp-session",
+      file: `/home/me/.omp/agent/sessions/-work/${TIMED}`,
+    },
+    {
+      bind: PRIME_BIND,
+      agent: "prime",
+      command: "prime-session",
+      file: `/home/me/.prime/agent/sessions/${SESSION}.jsonl`,
+    },
+  ];
+  const shown = (title = ""): BindableTerminal => ({
+    ...claude(1304, 1),
+    title,
+    foreground: { pid: 1304, name: "agent", argv: ["agent"], cwd: "/work" },
+  });
+
+  for (const { bind, agent, command, file } of agents)
+    it(`asks what ${agent} told Herdr of the foreground pid, and answers the session and its file`, async () => {
+      const { runners, asked } = fakeRunners(bindAnswer(SESSION, file));
+      assert.deepEqual(await new TerminalBinder(bind, runners).bindTerminal(shown()), {
+        kind: "bound",
+        agent,
+        sessionId: SESSION,
+        transcript: file,
+        askedAt: NOW,
+      });
+      assert.deepEqual(asked[0]?.args, [command, "1304"]);
+    });
+
+  it("takes one that told nothing for an empty conversation, but not Prime, which tells one from its start", async () => {
+    const isEmpty = async (bind: BindHarness): Promise<boolean> => {
+      const none = await new TerminalBinder(bind, fakeRunners(ran("can't tell\n")).runners).bindTerminal(shown());
+      return none.kind === "cant-tell" && none.mayBeEmpty === true;
+    };
+    assert.deepEqual(
+      [await isEmpty(PIG_BIND), await isEmpty(OH_MY_PI_BIND), await isEmpty(PRIME_BIND)],
+      [true, true, false],
+    );
+  });
+
+  it("asks oh-my-pi's again at once when its title names another session, and not while it names the same one", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(SESSION, agents[1]?.file ?? ""));
+    const binder = new TerminalBinder(OH_MY_PI_BIND, runners);
+    for (const title of ["Fix it", "Fix it"]) await binder.bindTerminal(shown(title));
+    assert.equal(asked.length, 1);
+    await binder.bindTerminal(shown("work"));
+    assert.equal(asked.length, 2);
   });
 });
 

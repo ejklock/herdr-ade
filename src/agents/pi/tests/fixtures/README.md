@@ -92,3 +92,24 @@ process.stdout.write(`listening on ${mock.url}\n`);
 - Pi's `bash` result has no exit code field: a command that fails is `isError: true` and its text ends with `Command exited
   with code N`. Its `edit` result carries `details.diff`, lines of ` N text`, `-N text` and `+N text` that name the
   line, with `...` where unchanged lines are left out.
+
+## The agents that keep Pi's format
+
+`pig.jsonl` (PiG 0.9.6), `oh-my-pi.jsonl`, `oh-my-pi-edits.jsonl`, `oh-my-pi-commands.jsonl` and
+`oh-my-pi-cleared.jsonl` (oh-my-pi 19.8.15) and `prime.jsonl` (Prime 0.10.10) were written by each agent in a terminal of
+a herdr-core, in a container with `--network none`, against a fake server of OpenAI's chat completions that answers a
+known message with known tool calls and words. The working folder is `/tmp/work`, and they hold no other path of a host, no user name and no key.
+Cut before they were copied: the text and the fields of PiG's `system` message, the data of oh-my-pi's
+`committed-head` and `date-cwd-reminder` entries (its system prompt, 45 KB each time) and the `trace` in the details of its shell calls.
+
+- `pig.jsonl`: two `bash` calls, one of which fails, a `read`, a `write`, an `edit`, reasoning, a request the server
+  refused, a shell command of the person's, an answer stopped and a tool call stopped.
+- `oh-my-pi.jsonl`: an `edit`, a `grep` with a `glob` and a `read`, an `eval` with a `todo`, a `task`, an `ask` and what
+  oh-my-pi itself said between them (`developer` messages). Its title was asked for beside the conversation, by entries
+  that hang off an earlier one and name the tip in `activeLeafId`.
+- `oh-my-pi-edits.jsonl`: an edit of two places far apart in a file, whose diff leaves lines out with no mark, and one
+  edit of two files.
+- `oh-my-pi-commands.jsonl`: as `pig.jsonl`; the failed `bash` call ends with `[exit code 3]`.
+- `oh-my-pi-cleared.jsonl`: three messages, `/clear`, and two more.
+- `prime.jsonl`: as `pig.jsonl`. Prime has one tool, `python_repl`, whose Python it fetches on the first run, so offline
+  no call of it succeeds; the tests make one by hand, by the shape its source writes (`crates/pa-core/src/tools/ipython.rs`).

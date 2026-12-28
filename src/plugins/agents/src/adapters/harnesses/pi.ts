@@ -1,8 +1,10 @@
-// What the plugin has of Pi.
+// What the plugin has of Pi and of the agents that keep its format: PiG, oh-my-pi and Prime. They differ in how a terminal
+// is bound to its session; the session file is read the same way.
 import { PiConversation, PiUsageTally, piSessionRootOf } from "@herdr-ade/agent-pi";
 import type { HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
 import { boundBy, recordedUsage, type HarnessAdapter } from "../harness.ts";
-import { PI_BIND } from "#bind/pi.ts";
+import type { BindHarness } from "#bind/bind.ts";
+import { OH_MY_PI_BIND, PIG_BIND, PI_BIND, PRIME_BIND } from "#bind/pi.ts";
 import { createFollowerBelow, type Clock, type TranscriptFollower } from "#follow/follow.ts";
 
 const follow = (
@@ -11,18 +13,26 @@ const follow = (
   transcript: string,
 ): TranscriptFollower => createFollowerBelow(runners, target, piSessionRootOf(transcript), transcript, { clock });
 
-/** Pi's adapter; its usage is the tokens and the cost its session file records, summed over the whole file. */
-export const pi: HarnessAdapter = {
+/** An agent of Pi's format: how its terminals are bound, its name in a usage snapshot and the one a person reads. */
+type PiFormatAgent = { bind: BindHarness; agent: string; name: string };
+
+/** The adapter of an agent of Pi's format; its usage is what its session file records, summed over the whole file. */
+const adapterOf = ({ bind, agent, name }: PiFormatAgent): HarnessAdapter => ({
   newConversation: () => new PiConversation(),
-  usage: recordedUsage({ bind: PI_BIND, agent: "pi", newTally: () => new PiUsageTally(), follow }),
+  usage: recordedUsage({ bind, agent, newTally: () => new PiUsageTally(), follow }),
   chat: {
     prompt: undefined,
     requests: undefined,
     session: (wiring) => ({
-      ...boundBy(PI_BIND, wiring),
+      ...boundBy(bind, wiring),
       newConversation: () => new PiConversation(),
       follow: (target, transcript) => follow(wiring, target, transcript),
-      commands: async () => ({ kind: "unknown", reason: "Pi's commands are not listed to the chat" }),
+      commands: async () => ({ kind: "unknown", reason: `${name}'s commands are not listed to the chat` }),
     }),
   },
-};
+});
+
+export const pi: HarnessAdapter = adapterOf({ bind: PI_BIND, agent: "pi", name: "Pi" });
+export const pig: HarnessAdapter = adapterOf({ bind: PIG_BIND, agent: "pig", name: "PiG" });
+export const ohMyPi: HarnessAdapter = adapterOf({ bind: OH_MY_PI_BIND, agent: "oh-my-pi", name: "oh-my-pi" });
+export const prime: HarnessAdapter = adapterOf({ bind: PRIME_BIND, agent: "prime", name: "Prime" });

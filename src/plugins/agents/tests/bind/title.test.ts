@@ -26,6 +26,11 @@ describe("the part of a terminal's title that stays with its conversation", () =
     assert.deepEqual(["⠙ - Thinking - grok", "⠙ - grok", "grok"].map(steadyTitle), ["grok", "grok", "grok"]);
   });
 
+  it("leaves out what oh-my-pi says it is doing before its session's name", () => {
+    for (const title of ["π > Fix it", "π ⠸ Fix it", "π ! Fix it"]) assert.equal(steadyTitle(title), "Fix it", title);
+    assert.equal(steadyTitle("π - Fix it"), "π - Fix it");
+  });
+
   it("takes only the spinner from another agent's title that reads like one of Grok's", () => {
     assert.equal(steadyTitle("⠙ - one - two | work"), "- one - two | work");
     assert.equal(steadyTitle("⠙ Move to - grok"), "Move to - grok");

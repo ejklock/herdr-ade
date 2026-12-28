@@ -52,7 +52,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok and Antigravity by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok, Antigravity, PiG, oh-my-pi and Prime by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -66,6 +66,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("copilot"), undefined);
     assert.notEqual(choose("grok"), undefined);
     assert.notEqual(choose("antigravity"), undefined);
+    for (const key of ["pig", "omp", "prime-agent"]) assert.notEqual(choose(key), undefined, key);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
 
@@ -243,6 +244,14 @@ describe("the registry's adapter object per harness", () => {
     assert.equal(promptReaderFor("pi"), undefined);
     assert.equal(requestAdapterFor("pi"), undefined);
     assert.notEqual(adapterChooser(runners, clock, noExec)("pi"), undefined);
+  });
+
+  it("holds an adapter with a chat and the usage for each agent that keeps Pi's format", () => {
+    for (const key of ["pig", "omp", "prime-agent"]) {
+      assert.deepEqual(harnessFor(key)?.newConversation().turns(), [], key);
+      assert.notEqual(harnessFor(key)?.usage, undefined, key);
+      assert.equal(hasChatAdapter(key), true, key);
+    }
   });
 
   it("answers every lookup with nothing for a harness it does not hold, whatever the key (Proves: the five lookups for an unknown harness)", () => {
@@ -449,9 +458,9 @@ describe("the session adapter the chat view chooses for OpenCode", () => {
     assert.deepEqual(runs[1]?.target, target);
   });
 
-  it("is bound by its title, as Codex, Copilot and Grok are, with no prompt, request or command reading yet", async () => {
+  it("is bound by its title, as Codex, Copilot, Grok and oh-my-pi are, with no prompt, request or command reading yet", async () => {
     const adapter = adapterChooser(fakeRunners(answers).runners, clock, noExec)(OPENCODE_KEY);
-    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY, COPILOT_KEY, GROK_KEY]);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY, COPILOT_KEY, GROK_KEY, "omp"]);
     assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
     assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
     assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);

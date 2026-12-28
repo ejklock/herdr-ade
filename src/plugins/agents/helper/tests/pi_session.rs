@@ -18,6 +18,11 @@
 //! | where the state is         | `XDG_STATE_HOME`, one that is not absolute, no `HOME`               | read there; from `HOME`; "can't tell" |
 //! | refused pids               | 0, a word, none, two                                               | exit 2, nothing printed          |
 //! | read back                  | the file answered, given to `follow`                               | its line                         |
+//! | PiG                        | `pig --session <id>`, its own folder; Pi's words                    | the file in `~/.pig`; "can't tell" |
+//! | oh-my-pi                   | `<program> --restore <file> [flags]`, also below a launcher's words | the file                         |
+//! | oh-my-pi with no session   | the program alone, a relative file, a name that is not a session's  | "can't tell"                     |
+//! | Prime                      | `prime-agent --resume <file>`, the file named by its id alone       | the file                         |
+//! | Prime at its list          | `--resume` with no file, anything after it, another program         | "can't tell"                     |
 #![cfg(unix)]
 
 use std::fs;
@@ -60,7 +65,12 @@ impl Scratch {
     }
 
     fn asked(&self) -> String {
-        let (code, out) = run(&["pi-session", &own_pid().to_string()], &[("HOME", &self.text(""))]);
+        self.asked_by("pi-session")
+    }
+
+    /// What `command` answers for the test's own process.
+    fn asked_by(&self, command: &str) -> String {
+        let (code, out) = run(&[command, &own_pid().to_string()], &[("HOME", &self.text(""))]);
         assert_eq!(code, 0);
         assert!(!out.contains(TOKEN));
         out
@@ -297,5 +307,82 @@ fn follow_reads_the_file_pi_session_names_and_refuses_a_name_that_is_not_pis() {
         let other = scratch.0.join(folder).join(name);
         write(&other, "{}\n");
         assert_eq!(run(&["follow", &root, "0", "1000", &other.to_string_lossy(), "0"], &[]), (2, String::new()), "{}", other.display());
+    }
+}
+
+#[test]
+fn pig_session_reads_pis_report_and_folders_under_its_own_names() {
+    let scratch = Scratch::new();
+    let file = scratch.session(".pig/agent/sessions/--work--", SESSION);
+    scratch.session(DEFAULT_FOLDER, SESSION);
+    write(&scratch.core("default"), &state(&Record::of(&["pig", "--session", SESSION]).json()));
+    assert_eq!(scratch.asked_by("pig-session"), answer(SESSION, &file));
+    assert_eq!(scratch.asked(), CANT_TELL);
+    write(&scratch.core("default"), &state(&Record::of(REPORTED).json()));
+    assert_eq!(scratch.asked_by("pig-session"), CANT_TELL);
+}
+
+#[test]
+fn omp_session_prints_the_file_after_the_first_restore_flag() {
+    let scratch = Scratch::new();
+    let file = scratch.session(".omp/agent/sessions/-work", SESSION);
+    let other = scratch.session(".omp/agent/sessions/-work", OTHER);
+    let (path, later) = (file.to_string_lossy().into_owned(), other.to_string_lossy().into_owned());
+    let cases: [&[&str]; 4] = [
+        &["/usr/bin/omp", "--restore", &path],
+        &["omp", "--restore", &path, "--model", "x", "--cwd", "/work"],
+        &["bun", "/opt/omp/cli.js", "--restore", &path],
+        &["wrapper", "--", "omp", "--restore", &path, "--restore", &later],
+    ];
+    for argv in cases {
+        write(&scratch.core("default"), &state(&Record::of(argv).json()));
+        assert_eq!(scratch.asked_by("omp-session"), answer(SESSION, &file), "{argv:?}");
+    }
+}
+
+#[test]
+fn omp_session_cannot_tell_without_the_file_of_a_session() {
+    let scratch = Scratch::new();
+    let named = scratch.0.join(".omp/agent/sessions/-work/notes.jsonl");
+    write(&named, "{}\n");
+    let named = named.to_string_lossy().into_owned();
+    let missing = scratch.text(&format!(".omp/agent/sessions/-work/{STAMP}_{SESSION}.jsonl"));
+    let cases: [&[&str]; 6] =
+        [&[], &["omp"], &["omp", "--restore"], &["omp", "--restore", "x.jsonl"], &["omp", "--restore", &named], &["omp", "--restore", &missing]];
+    for argv in cases {
+        write(&scratch.core("default"), &state(&Record::of(argv).json()));
+        assert_eq!(scratch.asked_by("omp-session"), CANT_TELL, "{argv:?}");
+    }
+}
+
+#[test]
+fn prime_session_prints_the_one_file_prime_resumes() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join(".prime/agent/sessions").join(format!("{SESSION}.jsonl"));
+    write(&file, "{\"type\":\"session\"}\n");
+    let path = file.to_string_lossy().into_owned();
+    write(&scratch.core("default"), &state(&Record::of(&["prime-agent", "--resume", &path]).json()));
+    assert_eq!(scratch.asked_by("prime-session"), answer(SESSION, &file));
+    let root = scratch.text(".prime/agent");
+    assert_eq!(run(&["follow", &root, "0", "1000", &path, "0"], &[]).0, 0);
+    let cases: [&[&str]; 5] = [
+        &["prime-agent"],
+        &["prime-agent", "--resume"],
+        &["prime-agent", "--resume", &path, "x"],
+        &["prime-agent", "--resume", SESSION],
+        &["pi", "--resume", &path],
+    ];
+    for argv in cases {
+        write(&scratch.core("default"), &state(&Record::of(argv).json()));
+        assert_eq!(scratch.asked_by("prime-session"), CANT_TELL, "{argv:?}");
+    }
+}
+
+#[test]
+fn the_commands_of_pis_family_refuse_what_is_not_a_pid() {
+    for command in ["pig-session", "omp-session", "prime-session"] {
+        for args in [&[command][..], &[command, "0"], &[command, "4242", "/root"]] {
+            assert_eq!(run(args, &[]), (2, String::new()), "{args:?}");
+        }
     }
 }
