@@ -2,8 +2,8 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `crush-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
-for the databases of OpenCode, goose and Crush; `follow` and `image` keep the file's bytes as they are. It runs on
+the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `crush-session`, `hermes-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+for the databases of OpenCode, goose, Crush and Hermes; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
@@ -30,6 +30,8 @@ Every argument is checked before anything is read. No value read from a file is 
 | `goose-sessions DB FOLDER COUNT` | The goose sessions of a folder, newest first. |
 | `crush-session PID` | The session id of a Crush process and the database it is in, from what Crush told herdr-core, or `can't tell`, with the database and `another empty` below it for a new conversation, or `unknown schema`. |
 | `crush-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of a Crush session, and where to go on. Waits for a change when `WHERE` is a `from`. |
+| `hermes-session PID` | The session id of a Hermes process and the database it is in, from what Hermes told herdr-core, or `can't tell`, with the database and `another empty` below it for a session not saved yet, or `unknown schema`. |
+| `hermes-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of a Hermes session, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `kimi-session PID` | The session id and file of a Kimi Code process, from what Kimi told herdr-core, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
@@ -286,6 +288,28 @@ the messages after `LAST` and, of the 64 latest, those written since the last se
 compaction is undone, is told as `R`. A look costs 6 to 11 ms with 1,000 messages and with 100,000, the start of the process
 included. The schema is known by the last migration of 1.2.1, while every statement of the helper compiles against it, and an
 authorizer refuses every column but the listed ones (`src/crush/store.rs`).
+
+### hermes-session
+
+`hermes-session PID` prints two lines: the id of the session Hermes process `PID` is in and the database it is kept in. The
+session is the one of the command Hermes told herdr-core to bring it back with, read as `pi-session` reads Pi's:
+`hermes -p <profile> --cli|--tui [options] --resume <id>`. With no `--resume` the session is not saved yet, and the answer is
+`can't tell`, the database and `another empty`. Each profile has its database, `state.db`: in `~/.hermes` for `default`, else in
+`~/.hermes/profiles/<profile>`. Hermes tells no command while its data is anywhere else. The session is told only when the
+database holds it. Measured on Hermes 1.1.2; not tried on macOS or Windows.
+
+### hermes-rows
+
+`hermes-rows` answers as `opencode-rows` does, with one line for each message:
+`{"role","at","finish","kind","note","summary","session","callId","tool","calls","content"}`. `kind` and `note` say what the
+message is when it is not the plain words of its role, `session` holds the figures of the whole session at that moment
+(`{"model","input","output","cacheRead","cacheWrite","cost"}`), each call is `{"id","name","input"}`, and what a tool answered is
+given as JSON when it is. A compaction puts away the messages the model is not given any more and writes those it keeps again:
+each is given once, at its first place, and the summary where it was written (`summary` is true). Messages taken back are not
+given, and are a reset for one that waits; when Hermes writes a message again, `from` gives the latest 64 again. The query uses
+the session's index, so a call costs the messages it gives and not those of the session. A database whose schema is older than
+the known one, or whose tables the queries do not fit, is `unknown schema`. The authorizer refuses every column but the listed
+ones (`src/hermes/store.rs`).
 
 ### kimi-session
 
