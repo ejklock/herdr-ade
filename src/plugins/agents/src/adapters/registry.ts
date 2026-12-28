@@ -10,8 +10,11 @@ import {
   COPILOT_KEY,
   GEMINI_KEY,
   GROK_KEY,
+  OH_MY_PI_KEY,
   OPENCODE_KEY,
+  PIG_KEY,
   PI_KEY,
+  PRIME_KEY,
   type ChatProgramKey,
 } from "./chat-programs.ts";
 import type { HarnessAdapter, SessionWiring, TerminalWatcher, UsageWiring } from "./harness.ts";
@@ -22,7 +25,7 @@ import { copilot } from "./harnesses/copilot.ts";
 import { gemini } from "./harnesses/gemini.ts";
 import { grok } from "./harnesses/grok.ts";
 import { openCode } from "./harnesses/opencode.ts";
-import { pi } from "./harnesses/pi.ts";
+import { ohMyPi, pi, pig, prime } from "./harnesses/pi.ts";
 import type { ChoiceMemory } from "#bind/choice.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import type { Clock } from "#follow/follow.ts";
@@ -38,6 +41,9 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [COPILOT_KEY]: copilot,
   [GROK_KEY]: grok,
   [ANTIGRAVITY_KEY]: antigravity,
+  [PIG_KEY]: pig,
+  [OH_MY_PI_KEY]: ohMyPi,
+  [PRIME_KEY]: prime,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
