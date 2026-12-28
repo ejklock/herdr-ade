@@ -8,6 +8,7 @@ import {
   CLAUDE_CODE_KEY,
   CODEX_KEY,
   COPILOT_KEY,
+  CRUSH_KEY,
   GEMINI_KEY,
   GOOSE_KEY,
   GROK_KEY,
@@ -24,6 +25,7 @@ import { antigravity } from "./harnesses/antigravity.ts";
 import { claudeCode } from "./harnesses/claude-code.ts";
 import { codex } from "./harnesses/codex.ts";
 import { copilot } from "./harnesses/copilot.ts";
+import { crush } from "./harnesses/crush.ts";
 import { gemini } from "./harnesses/gemini.ts";
 import { goose } from "./harnesses/goose.ts";
 import { grok } from "./harnesses/grok.ts";
@@ -50,6 +52,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [PRIME_KEY]: prime,
   [KIMI_KEY]: kimi,
   [GOOSE_KEY]: goose,
+  [CRUSH_KEY]: crush,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
