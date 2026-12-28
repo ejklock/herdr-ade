@@ -13,7 +13,17 @@ describe("the agent kit", () => {
     const folder = join(dirname(fileURLToPath(import.meta.url)), "../src");
     for (const file of readdirSync(folder)) {
       const code = readFileSync(join(folder, file), "utf8").replace(/^\s*(\/\/|\/?\*).*$/gm, "");
-      for (const agent of ["claude", "codex", "opencode", "gemini", "antigravity", "kimi", "toolUse", "tool_use"])
+      for (const agent of [
+        "claude",
+        "codex",
+        "opencode",
+        "gemini",
+        "antigravity",
+        "kimi",
+        "goose",
+        "toolUse",
+        "tool_use",
+      ])
         assert.equal(code.toLowerCase().includes(agent.toLowerCase()), false, `${file} names ${agent}`);
     }
   });

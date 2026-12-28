@@ -7,17 +7,16 @@
 // tells a background sub-agent ended settles the call that started it. OpenCode writes a message again while its step
 // runs, so a line of a position held already takes the place of the one before.
 import {
+  AgentEnds,
   PlacedTurns,
   addValue,
   callItems,
   compactionNotice,
-  firstFrom,
   interruptedNotice,
   isFields,
   isName,
   isWhole,
   nameOf,
-  putInPlace,
   recordOfLine,
   textItem,
   type Fields,
@@ -134,11 +133,6 @@ function readRow(line: Fields, seq: number): Row | undefined {
 const agentViewOf = (item: TurnItem): AgentView | undefined =>
   item.kind === "tool-call" && item.view.kind === "agent" ? item.view : undefined;
 
-/** The position of a message that says something of a sub-agent: its end, or undefined where a call starts it. */
-type AgentMark = { seq: number; end: AgentEnd | undefined };
-
-const seqOfMark = ({ seq }: AgentMark): number => seq;
-
 /**
  * OpenCode's conversation: holds what each message adds, in the order of their positions, and draws their turns.
  *
@@ -147,8 +141,7 @@ const seqOfMark = ({ seq }: AgentMark): number => seq;
 export class OpenCodeConversation implements ConversationSource {
   private readonly parse: ParseLine;
   private readonly placed = new PlacedTurns<Row>((item, seq) => this.settled(item, seq));
-  /** The calls that started or took up again each sub-agent and the ends told of it, in order. */
-  private readonly marks = new Map<string, AgentMark[]>();
+  private readonly agentEnds = new AgentEnds<AgentEnd>((seq) => this.placed.touch(seq));
   /** OpenCode runs a line the person starts with an exclamation mark as a shell command. */
   readonly shellPrefix = "!";
 
@@ -159,7 +152,7 @@ export class OpenCodeConversation implements ConversationSource {
 
   reset(lines: readonly FollowLine[]): void {
     this.placed.reset([]);
-    this.marks.clear();
+    this.agentEnds.clear();
     this.take(lines);
   }
 
@@ -199,40 +192,15 @@ export class OpenCodeConversation implements ConversationSource {
   /** Marks what a message says of a sub-agent: that a call starts it, or its end, which settles that call. */
   private note(row: Row): void {
     for (const agentId of row.items.flatMap((item) => agentViewOf(item)?.agentId ?? []))
-      this.mark(agentId, { seq: row.seq, end: undefined });
-    if (row.agentEnd !== undefined) this.mark(row.agentEnd.agentId, { seq: row.seq, end: row.agentEnd });
-  }
-
-  /** Holds what a message says of a sub-agent; the call before it is drawn again, for its end may be another one now. */
-  private mark(agentId: string, mark: AgentMark): void {
-    const marks = this.marks.get(agentId) ?? [];
-    this.marks.set(agentId, marks);
-    putInPlace(marks, mark, seqOfMark);
-    for (let index = firstFrom(marks, mark.seq, seqOfMark) - 1; index >= 0; index -= 1) {
-      const before = marks[index];
-      if (before === undefined || before.end !== undefined) continue;
-      this.placed.touch(before.seq);
-      return;
-    }
-  }
-
-  /** The end told last of a sub-agent after the call at a position, before another call took it up again. */
-  private endAfter(agentId: string, seq: number): AgentEnd | undefined {
-    const marks = this.marks.get(agentId) ?? [];
-    let end: AgentEnd | undefined;
-    for (let index = firstFrom(marks, seq + 1, seqOfMark); index < marks.length; index += 1) {
-      const mark = marks[index];
-      if (mark?.end === undefined) break;
-      end = mark.end;
-    }
-    return end;
+      this.agentEnds.started(agentId, row.seq);
+    if (row.agentEnd !== undefined) this.agentEnds.ended(row.agentEnd.agentId, row.seq, row.agentEnd);
   }
 
   /** A sub-agent's call with the end that was told after it; any other item as it is. */
   private settled(item: TurnItem, seq: number): TurnItem {
     const view = agentViewOf(item);
     if (item.kind !== "tool-call" || view?.agentId == null) return item;
-    const end = this.endAfter(view.agentId, seq);
+    const end = this.agentEnds.after(view.agentId, seq);
     return end === undefined ? item : { ...item, view: { ...view, state: end.state, summary: end.summary } };
   }
 }
