@@ -2,8 +2,8 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
-for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
+the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+for the databases of OpenCode and goose; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
@@ -25,6 +25,9 @@ Every argument is checked before anything is read. No value read from a file is 
 | `copilot-session PID [TITLE]` | The session id and file of a Copilot CLI process, from what it told herdr-core, or the sessions it holds and the title of its terminal, or `no transcript yet <session id>`, or `can't tell`. |
 | `grok-session PID` | The session id and file of a Grok process, from the sessions Grok lists as open in it and its log, and the size of the model's context, or `no transcript yet <session id>`, or `can't tell`. |
 | `antigravity-session PID` | The id and file of the conversation an Antigravity CLI process is in, from the lock it has open, or `no transcript yet <id>`, or `can't tell`, with `another empty` below it for one nobody wrote in yet. |
+| `goose-session PID` | The session id of a goose process and the database it is in, or `can't tell` with the database and the ids that fit, or `unknown schema`. |
+| `goose-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of a goose session, and where to go on. Waits for a change when `WHERE` is a `from`. |
+| `goose-sessions DB FOLDER COUNT` | The goose sessions of a folder, newest first. |
 | `kimi-session PID` | The session id and file of a Kimi Code process, from what Kimi told herdr-core, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
@@ -230,6 +233,34 @@ A process with no lock open is in a conversation nobody wrote in yet: below `can
 `~/.gemini/antigravity-cli/brain`, of the process's `HOME`, and `another empty`. One that works through a shared server
 (started with `--server`, or with `sharedServer` in `<app>/settings.json`) is `can't tell` alone, since the server may hold the
 lock. That mode needs an account, so it was not measured. Two locks open at once are `can't tell` too.
+
+### goose-session
+
+Prints the session's id and the database's path on two lines; or `can't tell`, below it the database, where there is one, and the
+id of each session that fits, newest first; or `unknown schema`. Exit 0 in every case. The database is
+`<data>/sessions/sessions.db`, `<data>` being `data` in `GOOSE_PATH_ROOT` of the process, else `goose` in its `XDG_DATA_HOME`, else
+its `~/.local/share/goose`. Measured on goose 1.64.0, which makes a session in its folder less than a second after its start:
+
+1. A process started anew, or with `--fork`, is in the one session made in its folder within 5 seconds of its start.
+2. One started with `--resume` is in the session of the id, the name or the path it was given; else in the one written since it
+   started among those made before it, since goose writes in it at once.
+3. A session made in that folder later may be the process's own, by `/new`, which goose writes nowhere. It is another goose's
+   when the log of that one (`<state>/logs/cli`) says it started within the 5 seconds before. With one that no log explains the
+   answer is `can't tell`.
+
+Nothing is told on Windows, where neither the folder nor the start of a process is read.
+
+### goose-rows
+
+The arguments and the records are those of `opencode-rows`. A message's `seq` is its row's number, and its JSON is
+`{"id","role","at","content","metadata"}`, the last two being goose's own JSON. goose writes a message once, whole, so `from`
+gives those after `LAST`; `/clear` deletes them all, which is told as `R`. Each read goes by the messages' key: 6 ms with
+1,000 messages and with 200,000. The schema is known when every statement of the helper compiles against it, and an
+authorizer refuses every column but the listed ones (`src/goose/store.rs`).
+
+### goose-sessions
+
+As `opencode-sessions`; `title` is `null` for a session goose has not named.
 
 ### kimi-session
 

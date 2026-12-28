@@ -9,9 +9,10 @@
 //! The database is the process's own: `OPENCODE_DB`, else `opencode/opencode.db` below `XDG_DATA_HOME` or
 //! `HOME/.local/share`. A process told to use another server (`--server`) keeps its sessions elsewhere and is "can't tell".
 
-use super::store::{self, Opened, failed, sql};
+use super::store::{self, sql};
 use crate::bind::{CANT_TELL, Launch, Proc, launch_of, process_id};
 use crate::failure::Failure;
+use crate::sqlite::{Opened, failed};
 use rusqlite::Connection;
 use std::io::Write;
 use std::path::PathBuf;

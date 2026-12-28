@@ -18,6 +18,9 @@
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
+//! - `goose-session PID`: the session a goose process is in and its database, or "can't tell" (see `goose`);
+//! - `goose-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of a goose session (see `goose`);
+//! - `goose-sessions DB FOLDER COUNT`: the goose sessions of a folder, newest first (see `goose`);
 //! - `image ROOT PATH START END`: the bytes of a range, one chunk at most (see `image`);
 //! - `subagents ROOT PATH`: the sub-agents a session started, from their meta files (see `subagents`).
 //!
@@ -42,13 +45,16 @@ pub mod follow;
 pub mod gemini_session;
 pub mod gemini_sessions;
 mod gemini_store;
+pub mod goose;
 pub mod grok_session;
 pub mod image;
 pub mod kimi_session;
 pub mod opencode;
 pub mod pi_session;
 mod processes;
+pub mod rows;
 mod session_list;
+mod sqlite;
 pub mod subagents;
 pub mod usage;
 
@@ -223,16 +229,45 @@ fn opencode_session_command(rest: &[String], out: &mut impl Write) -> Result<(),
     opencode::session::run(pid, title, out)
 }
 
-fn opencode_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+/// What a command that gives a session's messages is asked for: the database, the session, which messages and how they are
+/// waited for.
+struct Asked<'a> {
+    database: &'a Path,
+    session: &'a str,
+    wanted: rows::Wanted,
+    bounds: rows::Bounds,
+}
+
+/// The arguments of the rows command of an agent whose session ids begin with `prefix`.
+fn asked_rows<'a>(rest: &'a [String], agent: &str, prefix: &str) -> Result<Asked<'a>, Failure> {
     let (tick, rest) = tick_option(rest, follow::TICK)?;
     let [database, session, seconds, budget, wanted] = rest else {
-        return Err(Failure::refused("usage: opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE"));
+        return Err(Failure::refused(format!("usage: {agent}-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE")));
     };
-    let session = opencode::rows::session_id(session)?;
-    let seconds = seconds_of(seconds)?;
-    let budget = budget_of(budget)?;
-    let wanted = opencode::rows::Wanted::parse(wanted)?;
-    opencode::rows::run(Path::new(database), session, seconds, budget, &wanted, tick, out)
+    let session = rows::session_id(session, prefix)?;
+    let bounds = rows::Bounds { seconds: seconds_of(seconds)?, tick, budget: budget_of(budget)? };
+    Ok(Asked { database: Path::new(database), session, wanted: rows::Wanted::parse(wanted)?, bounds })
+}
+
+fn opencode_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let Asked { database, session, wanted, bounds } = asked_rows(rest, "opencode", "ses_")?;
+    opencode::rows::run(database, session, &wanted, bounds, out)
+}
+
+fn goose_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    goose::session::run(only_pid(rest, "goose-session")?, out)
+}
+
+fn goose_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let Asked { database, session, wanted, bounds } = asked_rows(rest, "goose", "")?;
+    goose::rows::run(database, session, &wanted, bounds, out)
+}
+
+fn goose_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let [database, folder, most] = rest else {
+        return Err(Failure::refused("usage: goose-sessions DB FOLDER COUNT"));
+    };
+    goose::list::run(Path::new(database), folder, most, out)
 }
 
 fn opencode_sessions_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
@@ -265,7 +300,7 @@ type Command<Out> = fn(&[String], &mut Out) -> Result<(), Failure>;
 
 /// The command of a name.
 fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
-    let commands: [(&str, Command<Out>); 20] = [
+    let commands: [(&str, Command<Out>); 23] = [
         ("follow", follow_command),
         ("usage", usage_command),
         ("bind", bind_command),
@@ -284,6 +319,9 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
         ("opencode-session", opencode_session_command),
         ("opencode-rows", opencode_rows_command),
         ("opencode-sessions", opencode_sessions_command),
+        ("goose-session", goose_session_command),
+        ("goose-rows", goose_rows_command),
+        ("goose-sessions", goose_sessions_command),
         ("image", image_command),
         ("subagents", subagents_command),
     ];
@@ -296,7 +334,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((name, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|kimi-session|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|kimi-session|opencode-session|opencode-rows|opencode-sessions|goose-session|goose-rows|goose-sessions|image|subagents ..."));
     };
     let command = command_of(name).ok_or_else(|| Failure::refused(format!("unknown command: {name}")))?;
     command(rest, out)
