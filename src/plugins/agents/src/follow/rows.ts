@@ -7,7 +7,7 @@ import { HelperCalls, IDLE, type CallKind, type Stopped } from "./calls.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, ReadAgainFirst, TranscriptFollower } from "./follow.ts";
 
 /** Which session to follow: the helper's command for the agent's database, its absolute path on the terminal's machine and the session's id. */
-export type RowsSource = { command: "opencode-rows" | "goose-rows"; database: string; session: string };
+export type RowsSource = { command: "opencode-rows" | "goose-rows" | "crush-rows"; database: string; session: string };
 
 /** How many messages the first window and a page hold at most, besides the bytes below. */
 const PAGE_MESSAGES = 200;

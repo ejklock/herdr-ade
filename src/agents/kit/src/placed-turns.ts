@@ -16,6 +16,8 @@ export type PlacedRow = {
   /** True for the message that ends a turn, false for one that goes on with it, undefined for one that says neither. */
   readonly ends: boolean | undefined;
   readonly items: readonly TurnItem[];
+  /** Whether it is something that happened beside the turn, which leaves its end as it is and is over by itself. */
+  readonly aside?: boolean;
 };
 
 /** A turn drawn and the place of its first message. */
@@ -56,6 +58,12 @@ export function putInPlace<Entry>(entries: Entry[], entry: Entry, seqOf: (entry:
 
 const seqOfRow = ({ seq }: PlacedRow): number => seq;
 const seqOfDrawn = ({ from }: Drawn): number => from;
+
+/** Moves the end of the last turn to a message; one beside a turn is the end only where it stands alone. */
+function touchBy(drafts: TurnDrafts, { at, ends, aside }: PlacedRow, isAlone: boolean): void {
+  if (aside !== true) drafts.touch(at, ends);
+  else if (isAlone) drafts.touch(at, true);
+}
 
 /** The messages of one conversation, by their places, and the turns they make. */
 export class PlacedTurns<Row extends PlacedRow> {
@@ -147,11 +155,12 @@ export class PlacedTurns<Row extends PlacedRow> {
     const drafts = new TurnDrafts(({ ended }) => ended || !last);
     const starts: number[] = [];
     for (const row of rows) {
+      const isAlone = starts.length === 0;
       for (const item of row.items) {
         if (starts.length === 0 || item.kind === "person") starts.push(row.seq);
         drafts.add(this.settled(item, row.seq), row.at);
       }
-      drafts.touch(row.at, row.ends);
+      touchBy(drafts, row, isAlone);
     }
     return drafts.turns().map((turn, index) => ({ from: starts[index] ?? 0, turn }));
   }

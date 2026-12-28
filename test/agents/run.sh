@@ -89,6 +89,8 @@
 # `kimi-chat` does the same with Kimi Code 2.11.1, which asks before it runs its tool: it checks too that no message goes out
 # while it asks, that a line after an exclamation mark runs as a shell command and that the chat follows Kimi back to the
 # first session from its list, with shots, to $AGENTS_OUT/kimi-chat.
+# `crush-chat` does the same with Crush 1.2.1, whose new conversation and list are opened by its own keys, with shots, to
+# $AGENTS_OUT/crush-chat.
 # `goose-chat` starts goose 1.64.0 on the fake server in a Herdr terminal, turns its pane into the chat before any message, and
 # checks that the chat follows the session goose made as it started, also beside a second goose of the same folder and after `/clear`,
 # that a message typed while goose works waits for the turn to end, which Stop ends, that the usage is goose's, and that after
@@ -126,11 +128,11 @@
 # follows the file Antigravity writes to, also after `/clear` and `/resume`, that a line after an exclamation mark is refused and
 # reaches no model, that the usage is Antigravity's and that Stop ends a turn, with shots, to $AGENTS_OUT/antigravity-chat
 # (antigravity-chat-proof.sh); it ends with the count line.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -191,7 +193,7 @@ fi
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
-  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
+  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
     sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || host_fails "the reader helper did not build"
     ;;
 esac
@@ -199,7 +201,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
 # The editor's five mods are bundled the same way for the modes that install them.
@@ -247,7 +249,7 @@ elif [ "$mode" = editor ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/editor-proof.sh || status=$?
 elif [ "$mode" = chat-remote ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/chat-remote-proof.sh || status=$?
-elif [ "$mode" = pi-chat ] || [ "$mode" = pig-chat ] || [ "$mode" = omp-chat ] || [ "$mode" = prime-chat ] || [ "$mode" = kimi-chat ]; then
+elif [ "$mode" = pi-chat ] || [ "$mode" = pig-chat ] || [ "$mode" = omp-chat ] || [ "$mode" = prime-chat ] || [ "$mode" = kimi-chat ] || [ "$mode" = crush-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/pi-chat-proof.sh "${mode%-chat}" || status=$?
 elif [ "$mode" = goose-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/goose-chat-proof.sh || status=$?

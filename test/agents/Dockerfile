@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code and goose, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code, goose and Crush, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -181,5 +181,14 @@ RUN mkdir -p /opt/goose \
  && echo "${GOOSE_SHA256}  /tmp/goose.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/goose.tar.gz -C /opt/goose \
  && rm /tmp/goose.tar.gz && chmod -R a+rX /opt/goose && test -x /opt/goose/goose
+
+# Crush from its GitHub release.
+ARG CRUSH_VERSION=1.2.1
+ARG CRUSH_SHA256=08ce8cb885c354d0a6585b48e6cfc188229b192efe31547581cd55a3827908f3
+RUN mkdir -p /opt/crush \
+ && curl -fsSL "https://github.com/charmbracelet/crush/releases/download/v${CRUSH_VERSION}/crush_${CRUSH_VERSION}_Linux_x86_64.tar.gz" -o /tmp/crush.tar.gz \
+ && echo "${CRUSH_SHA256}  /tmp/crush.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/crush.tar.gz -C /opt/crush --strip-components 1 \
+ && rm /tmp/crush.tar.gz && chmod -R a+rX /opt/crush && test -x /opt/crush/crush
 
 COPY serve.mjs /opt/fake-server/serve.mjs

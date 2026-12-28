@@ -5,6 +5,7 @@
 // | again      | a message put at a place that is held                  | takes it; only its turn is a new object      |
 // | joined     | a page before a reply that had no person's message     | one turn with both                           |
 // | same array | nothing changed since the last draw                    | the same array                               |
+// | aside      | what the person did beside a turn, or before any       | the turn as it was; one that is over         |
 // | settled    | what another message says of an item, its turn touched | drawn with it                                |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -61,6 +62,17 @@ describe("the turns of messages held by their places", () => {
     assert.deepEqual(idsIn(placed.turns()), [["r3"], ["p4"]]);
     placed.put([person(1), reply(2)]);
     assert.deepEqual(idsIn(placed.turns()), [["p1", "r2", "r3"], ["p4"]]);
+  });
+
+  it("stay as they were beside what the person did meanwhile, which is over by itself when nothing came before", () => {
+    const aside = (seq: number): PlacedRow => ({ ...reply(seq), ends: undefined, aside: true });
+    const stateOf = (...rows: PlacedRow[]) =>
+      heldOf(...rows)
+        .turns()
+        .map(({ items, endedAt, finished }) => [items.length, endedAt, finished]);
+    assert.deepEqual(stateOf(person(1), aside(2)), [[2, 1, false]]);
+    assert.deepEqual(stateOf(person(1), reply(2), aside(3)), [[3, 2, true]]);
+    assert.deepEqual(stateOf(aside(3)), [[1, 3, true]]);
   });
 
   it("are the same array while nothing changed, and none after a reset to nothing", () => {

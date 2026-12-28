@@ -32,6 +32,13 @@ export {
   type ParseLine,
 } from "./record-fields.ts";
 export {
+  ToldConversation,
+  type AgentEnd,
+  type MessageReader,
+  type ToldConversationOptions,
+  type ToldRow,
+} from "./told-conversation.ts";
+export {
   OTHER_VIEW,
   askedQuestions,
   commandView,
