@@ -93,6 +93,9 @@ export type MessageAreaEnv = {
  * a press in it that lands beside a text, which takes the focus itself otherwise, so the copy key finds a holder in the
  * chat whatever the drag began on.
  *
+ * Its id holds a selection: Herdr 0.1.21 names an element that hears events and has no id by its place in the draw, which a
+ * new turn moves, and then takes every text in it as another one, with nothing selected.
+ *
  * @param {Element} rows - The rows' scroll area.
  * @param {MessageAreaEnv} env - What hears a press, and the handle.
  * @returns {Element} The area, which takes what else stands over the rows as further children.
