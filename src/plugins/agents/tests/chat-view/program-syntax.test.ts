@@ -74,6 +74,14 @@ describe("the lines of a program in runs by syntax", () => {
     );
   });
 
+  it("leave what follows the first 2000 characters of a long line plain", () => {
+    const [runs = []] = programLines(["if(a);".repeat(700), "if"]);
+    assert.equal(runs.map(({ text }) => text).join(""), "if(a);".repeat(700));
+    assert.ok((runs.at(-1)?.text.length ?? 0) >= 2200);
+    assert.equal(runs.at(-1)?.color, undefined);
+    assert.deepEqual(programLines(["x".repeat(2000), "if"])[1], [{ text: "if", color: undefined }]);
+  });
+
   it("leave the lines past the first 2000 characters plain", () => {
     const line = `if (${"x".repeat(994)})`;
     const colored = programLines([line, line, line]).map((runs) => runs.some(({ color }) => color !== undefined));

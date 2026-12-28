@@ -134,8 +134,30 @@ for (const look of LOOKS)
         "Copy command": "false",
         "Copy output": "Exit code 1\nboom",
       });
-      for (const answer of ["", null])
+      // Claude Code writes words of its own where a command printed nothing, or went on in the background.
+      for (const answer of ["", null, "(Bash completed with no output)"])
         assert.deepEqual(Object.keys(drawn(look, call("Bash", view, answer)).copies()), ["Copy command"]);
+    });
+
+    it("have none for a text the conversation does not hold all of", () => {
+      const left: TextPart = { kind: "elided", line: 0, start: 0, end: 96_000, bytes: 96_000 };
+      const answered = {
+        ...call("Lookup", { kind: "other" }, ""),
+        result: { body: [part("a"), left], isError: false, images: [] },
+      };
+      assert.deepEqual(drawn(look, answered).copies(), {});
+      const view: ToolView = { kind: "command", command: part("ls"), output: [part("a"), left], exitCode: 0 };
+      assert.deepEqual(Object.keys(drawn(look, call("Bash", view, "a")).copies()), ["Copy command"]);
+      const unheld: ToolView = { ...view, command: left, output: [] };
+      assert.deepEqual(drawn(look, call("Bash", unheld, "")).copies(), {});
+      const lined = hunk(["add", "a"]);
+      const changes: Partial<EditView>[] = [
+        { hunks: [{ ...lined, lines: [...lined.lines, { op: "add", text: left }] }] },
+        { hunks: [lined], written: left },
+      ];
+      for (const change of changes) assert.deepEqual(drawn(look, edit(change)).copies(), {});
+      const removed = { ...lined, lines: [...lined.lines, { op: "remove", text: left } as const] };
+      assert.deepEqual(drawn(look, edit({ hunks: [removed] })).copies(), { "Copy new text": "a" });
     });
 
     it("copy all of a result the conversation cuts", () => {
@@ -186,6 +208,24 @@ for (const look of LOOKS)
         answer.marks().map(({ press }) => press()),
         ["const a = 1;\n\n  b();", "ls", "pwd"],
       );
+    });
+
+    it("have none for an empty block of code, and copy a console's with no command whole", () => {
+      const said = "```ts\n```\n\n```sh\n```\n\n```console\nready\n```";
+      const answer = drawn(look, { kind: "agent-text", id: "a1", body: [part(said)] });
+      assert.deepEqual(answer.copies(), { "Copy code": "ready" });
+    });
+
+    it("have a change and a shell's block of code drawn again once theirs copied", () => {
+      for (const item of [
+        edit({ hunks: [hunk(["add", "a"])] }),
+        { kind: "agent-text", id: "a1", body: [part("```sh\nls\n```")] } satisfies TurnItem,
+      ]) {
+        const shown = drawn(look, item);
+        const before = shown.stamps();
+        shown.marks()[0]?.press();
+        assert.notEqual(shown.stamps(), before);
+      }
     });
 
     it("say they copied, the one pressed last alone, and have their block drawn again", () => {

@@ -50,7 +50,7 @@ const shell = (scrolls?: Scrolls) =>
   commandBlock(
     env(scrolls),
     "c1",
-    "cat log",
+    { text: "cat log", leftOut: false },
     { lines: LINES, whole: undefined, failed: false, fold: { id: "c1#output", defaultOpen: false }, more: 0 },
     0,
   );

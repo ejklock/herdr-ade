@@ -46,7 +46,7 @@ function linesOf(command: string, column: number): Run[][] {
     if (node.calls.some((call) => call.name === "flex_wrap")) lines.push(node);
     else node.children.forEach(walk);
   };
-  walk(elementTree(commandBlock(env, "block", command, undefined, 0)));
+  walk(elementTree(commandBlock(env, "block", { text: command, leftOut: false }, undefined, 0)));
   for (const line of lines) assert.equal(argOf(line, "font_family"), "Menlo");
   return lines.map(runsOf);
 }

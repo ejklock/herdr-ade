@@ -36,11 +36,13 @@ export type AgentTextRow = { kind: "agent-text"; id: string; markdown: string };
 
 /**
  * A tool call's outcome as drawn: its text (cut when long), whether it failed and each image it returned. `whole` is all
- * the text the chat holds of it, as it came, made each time it is read: only a press that copies it does.
+ * of the text, as it came, made each time it is read: only a press that copies it does. `copies` is whether there is one to
+ * copy: it holds something the call itself answered, and no part of it was left out for its size.
  */
 export type ToolResultRow = {
   text: string;
   readonly whole: string;
+  readonly copies: boolean;
   failed: boolean;
   images: readonly ImageReference[];
 };
@@ -69,7 +71,8 @@ export type CallCode = { head: readonly string[]; more: number; rest: readonly s
  * holds nothing the links do not (`hidesResult`). A program says what was said of it, else how many lines it has, and
  * holds its `code`; a message says who it went to and about what; a search for tools names what it asked for and holds
  * those loaded; a tool of an MCP server has the tool's name before its main field. A command also holds what was said
- * of it (`about`), when something was. `did` says what kind of call it was, for a look that marks each kind: a read, a
+ * of it (`about`), when something was, and says when the text of the command itself was left out for its size
+ * (`commandLeftOut`). `did` says what kind of call it was, for a look that marks each kind: a read, a
  * search, a web search, a page read, a program or a message; absent for any other.
  */
 export type CallContent =
@@ -81,6 +84,7 @@ export type CallContent =
       rest: string;
       status: string | undefined;
       about?: string;
+      commandLeftOut?: true;
     }
   | { kind: "line"; did: "read" | "search"; folder: string; target: string; detail: string | undefined }
   | {
@@ -168,7 +172,8 @@ export type DiffLineRow = {
  * the hunks' lines. `head` is the hunks cut to their first lines, drawn until the person asks for the `more` lines after
  * them, when `hunks` is drawn whole, both made when they are first read; the `omitted` lines of a made file are not held
  * at all. `newText` is what the change left, made each time it is read: all of a file written whole, else the kept and the
- * added lines of each hunk, with a blank line between two hunks. `result` is undefined while the call runs.
+ * added lines of each hunk, with a blank line between two hunks. `copies` is whether there is such a text and no part of it
+ * was left out for its size. `result` is undefined while the call runs.
  */
 export type EditRow = {
   kind: "edit";
@@ -184,6 +189,7 @@ export type EditRow = {
   hunks: readonly (readonly DiffLineRow[])[];
   omitted: number;
   readonly newText: string;
+  readonly copies: boolean;
   result: ToolResultRow | undefined;
 };
 
@@ -541,16 +547,21 @@ function fieldsContent(input: Readonly<Record<string, unknown>>): FieldsContent 
   return { kind: "fields", main: cutInput(line, MAIN_VALUE_LIMIT), fields };
 }
 
+const isHeld = (part: TextPart): boolean => part.kind === "text";
+
 /** A call's outcome: the text its result holds, and whether it failed. What differs for a kind of call is in `said`. */
 function resultRow(
   result: ToolResult,
-  said: { text?: string; whole?: () => string; failed?: boolean } = {},
+  said: { text?: string; whole?: () => string; copies?: () => boolean; failed?: boolean } = {},
 ): ToolResultRow {
   const text = said.text ?? textOf(result.body);
   return {
     text: cut(text, RESULT_LIMIT),
     get whole() {
       return said.whole?.() ?? text;
+    },
+    get copies() {
+      return said.copies?.() ?? (holdsText(text) && (said.text !== undefined || result.body.every(isHeld)));
     },
     failed: said.failed ?? result.isError,
     images: result.images,
@@ -566,6 +577,7 @@ function commandContent(view: CommandView): CallContent {
   const about = oneLine(view.about ?? "");
   return {
     ...(about === "" ? {} : { about: cutInput(about, MAIN_VALUE_LIMIT) }),
+    ...(isHeld(view.command) ? {} : { commandLeftOut: true }),
     kind: "command",
     command: partText(view.command),
     head: lines.slice(0, OUTPUT_HEAD_LINES),
@@ -758,7 +770,7 @@ function drawnName({ name, view }: ToolCallItem): string {
 
 /**
  * A call's outcome as drawn: a message's is what was said of the sending, and one not sent failed with no error flag. All
- * of a command that ran well is what it printed, without what its agent writes around it.
+ * of a command that ran well is what it printed, without what its agent writes around it or in place of nothing.
  */
 function outcomeRow({ view, result }: ToolCallItem): ToolResultRow | undefined {
   if (result === null) return undefined;
@@ -766,8 +778,11 @@ function outcomeRow({ view, result }: ToolCallItem): ToolResultRow | undefined {
     const failed = result.isError || view.sent === false;
     return resultRow(result, view.answer === null ? { failed } : { text: view.answer, failed });
   }
-  if (view.kind !== "command" || result.isError || view.output.length === 0) return resultRow(result);
-  return resultRow(result, { whole: () => view.output.map(partText).join("\n") });
+  if (view.kind !== "command" || result.isError) return resultRow(result);
+  return resultRow(result, {
+    whole: () => view.output.map(partText).join("\n"),
+    copies: () => view.output.every(isHeld) && view.output.some((line) => holdsText(partText(line))),
+  });
 }
 
 function contentOf(call: ToolCallItem): CallContent {
@@ -863,9 +878,16 @@ function newTextOf({ written, hunks }: EditView): string {
     .join("\n\n");
 }
 
+/** Whether a change left a line, and the chat holds all of what it left. */
+function copiesNewText({ written, hunks }: EditView): boolean {
+  const left = hunks.flatMap(({ lines }) => lines.filter(({ op }) => op !== "remove").map(({ text }) => text));
+  return left.length > 0 && (written === undefined ? left.every(isHeld) : isHeld(written));
+}
+
 function editRow(call: ToolCallItem, view: EditView): EditRow {
   const lines = view.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
   const hunks = whenAsked(() => view.hunks.map(hunkRows));
+  const copies = whenAsked(() => copiesNewText(view));
   const head = whenAsked(() => (lines > EDIT_OPEN_LINES ? headOf(hunks(), EDIT_OPEN_LINES) : hunks()));
   return {
     kind: "edit",
@@ -885,6 +907,9 @@ function editRow(call: ToolCallItem, view: EditView): EditRow {
     omitted: view.omitted,
     get newText() {
       return newTextOf(view);
+    },
+    get copies() {
+      return copies();
     },
     result: call.result === null ? undefined : resultRow(call.result),
   };

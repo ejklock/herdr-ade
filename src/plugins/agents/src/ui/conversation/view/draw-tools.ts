@@ -164,10 +164,10 @@ export const markOf = (env: ToolDrawEnv, of: string, copied: Omit<Copied, "color
  * @param {ToolDrawEnv} env - The colors and the button pressed last.
  * @param {string} id - The call's id.
  * @param {ToolResultRow} result - The call's outcome.
- * @returns {Element[]} The button; none for a result with no text.
+ * @returns {Element[]} The button; none for a result with nothing to copy.
  */
 export const resultMark = (env: ToolDrawEnv, id: string, result: ToolResultRow): Element[] =>
-  holdsText(result.text)
+  result.copies
     ? [markOf(env, `${id}-result`, { what: result.failed ? "error" : "result", text: () => result.whole })]
     : [];
 
@@ -640,12 +640,10 @@ export function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): 
  *
  * @param {ToolDrawEnv} env - The colors and the button pressed last.
  * @param {EditRow} row - The change.
- * @returns {Element[]} The button; none for a change that shows no kept or added line.
+ * @returns {Element[]} The button; none for a change that left no text the chat holds all of.
  */
 export const changeMark = (env: ToolDrawEnv, row: EditRow): Element[] =>
-  row.hunks.some((hunk) => hunk.some(({ op }) => op !== "remove"))
-    ? [markOf(env, `${row.id}-change`, { what: "new text", text: () => row.newText })]
-    : [];
+  row.copies ? [markOf(env, `${row.id}-change`, { what: "new text", text: () => row.newText })] : [];
 
 /** The fold of a change's lines past its first ones. */
 export const moreFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({

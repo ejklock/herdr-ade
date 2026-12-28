@@ -17,10 +17,11 @@ const GROUPS = ["comment", "string", "number"] as const;
 
 /**
  * A comment; a quoted text, open to its line's end, or a template, open to the program's; a number; a slash where a value
- * can start, which may open a pattern; a word.
+ * can start, which may open a pattern, looked back from only once it is there, or each blank of a long run would look back
+ * over the run; a word.
  */
 const TOKEN =
-  /(\/\/.*|\/\*[^]*?(?:\*\/|$))|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?)|(\b\d[\w.]*)|(?<=(?:[(,=:[!&|?{;>]|\breturn)\s*)\/|[\p{L}_$][\p{L}\p{N}_$]*/gu;
+  /(\/\/.*|\/\*[^]*?(?:\*\/|$))|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?)|(\b\d[\w.]*)|\/(?<=(?:[(,=:[!&|?{;>]|\breturn)\s*\/)|[\p{L}_$][\p{L}\p{N}_$]*/gu;
 
 /** The longest pattern looked for, in characters: each slash of a hostile program would else read all that follows it. */
 const MOST_PATTERN = 100;
@@ -90,19 +91,21 @@ function runsOf(code: string): ProgramRun[] {
  * The lines of a program in runs by syntax.
  *
  * @param {readonly string[]} lines - The program's lines, from its first one, with no line end.
- * @returns {ProgramRun[][]} One list of runs per line, which join back into the line; an empty line has none. A line that
- *   starts past the first 2000 characters is one plain run.
+ * @returns {ProgramRun[][]} One list of runs per line, which join back into the line; an empty line has none. What follows
+ *   the first 2000 characters is plain.
  */
 export function programLines(lines: readonly string[]): ProgramRun[][] {
-  let read = 0;
+  let count = 0;
   let characters = 0;
-  while (read < lines.length && characters < MOST_READ) characters += (lines[read++]?.length ?? 0) + 1;
+  while (count < lines.length && characters < MOST_READ) characters += (lines[count++]?.length ?? 0) + 1;
+  const read = lines.slice(0, count).join("\n");
+  const runs = [...runsOf(read.slice(0, MOST_READ)), { text: read.slice(MOST_READ), color: undefined }];
   const drawn: ProgramRun[][] = [[]];
-  for (const { text, color } of runsOf(lines.slice(0, read).join("\n")))
+  for (const { text, color } of runs)
     text.split("\n").forEach((part, index) => {
       if (index > 0) drawn.push([]);
       if (part !== "") drawn.at(-1)?.push({ text: part, color });
     });
-  const plain = lines.slice(read).map((text) => (text === "" ? [] : [{ text, color: undefined }]));
+  const plain = lines.slice(count).map((text) => (text === "" ? [] : [{ text, color: undefined }]));
   return lines.length === 0 ? [] : [...drawn, ...plain];
 }

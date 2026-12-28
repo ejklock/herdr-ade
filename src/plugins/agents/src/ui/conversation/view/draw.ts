@@ -53,7 +53,7 @@ import {
 } from "./draw-cards.ts";
 import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { copiedIn, copyMark, type CopyEnv } from "./copy-mark.ts";
-import { answerParts, type MarkdownPart } from "#chat-view/shell-syntax.ts";
+import { answerParts, type MarkdownPart } from "#chat-view/answer-parts.ts";
 import { asTyped } from "#chat-view/typed-text.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
@@ -150,10 +150,20 @@ function bubbleBox(env: DrawEnv): Element {
   return env.look === "cards" ? accentBubble(env.palette, box) : box.bg(env.palette.get("raised"));
 }
 
+/** Each person's text as the Markdown that shows it: a message of 65,000 characters took 20 ms to write at each draw. */
+const typed = new WeakMap<PersonRow, string>();
+
+function typedText(row: PersonRow): string {
+  const known = typed.get(row) ?? asTyped(row.text);
+  typed.set(row, known);
+  return known;
+}
+
 /** A person's text, which can be selected; a blank one, as of a message of images alone, holds nothing to select. */
-function personText(env: DrawEnv, { id, text }: PersonRow): Element {
+function personText(env: DrawEnv, row: PersonRow): Element {
+  const { id, text } = row;
   if (text.trim() === "") return div().text_size(BODY_TEXT).child(text);
-  return TextView.markdown(`person-text-${id}`, asTyped(text))
+  return TextView.markdown(`person-text-${id}`, typedText(row))
     .raw_html(false)
     .text_size(BODY_TEXT)
     .text_color(env.palette.get(env.look === "cards" ? "accent_foreground" : "foreground"))
@@ -299,8 +309,9 @@ export function drawQueued(env: QueueEnv, rows: readonly QueuedRow[]): Element[]
 }
 
 /**
- * A block of code under a strip with its language and the button that copies all of it. The block is the kit's, which can
- * be selected; its own label of the language stands where the button goes, so the strip says it instead.
+ * A block of code under a strip with its language and the button that copies all of it, unless it is empty. The block is
+ * the kit's, which can be selected; its own label of the language stands where the button goes, so the strip says it
+ * instead.
  */
 function codeBlock(env: DrawEnv, id: string, { language, code: text }: CodePart, block: Element): Element {
   const color = env.palette.get("muted");
@@ -323,7 +334,7 @@ function codeBlock(env: DrawEnv, id: string, { language, code: text }: CodePart,
         .min_w(0)
         .truncate(),
     )
-    .child(copyMark(env, id, { what: "code", text: () => text, color }));
+    .children(text === "" ? [] : [copyMark(env, id, { what: "code", text: () => text, color })]);
   return v_flex().w_full().child(strip).child(block);
 }
 

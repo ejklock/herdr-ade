@@ -15,7 +15,7 @@ import {
   type Color,
   type Palette,
 } from "@herdr-ade/look";
-import { commandOutputLines, holdsText, type CallContent, type Disclosure, type ToolCallRow } from "#chat-view/rows.ts";
+import { commandOutputLines, type CallContent, type Disclosure, type ToolCallRow } from "#chat-view/rows.ts";
 import {
   consoleLines,
   legibleOn,
@@ -64,8 +64,11 @@ export type ShellDrawEnv = CopyEnv & {
 /** What a fence's block needs of it: it holds nothing that opens. */
 type FenceDrawEnv = CopyEnv & Pick<ShellDrawEnv, "palette" | "mono" | "column">;
 
+/** A command as it ran, or what stands for one whose text was left out for its size. */
+export type ShellCommand = { text: string; leftOut: boolean };
+
 /**
- * What a command printed: its lines, all of it as the button copies it (undefined when it printed nothing), whether it
+ * What a command printed: its lines, all of it as the button copies it (undefined for nothing to copy), whether it
  * failed, and how many more lines show once "… +N lines" is pressed.
  */
 export type ShellOutput = {
@@ -173,8 +176,15 @@ function commandLines(
 const besideMark = (held: Element, mark: Element): Element =>
   h_flex().w_full().items_start().gap(GAP).child(held.flex_1().min_w(0)).child(mark);
 
-/** The black box: the code beside the button that copies it, then whatever comes under it. */
-function block(env: CopyEnv, id: string, copied: Omit<Copied, "color">, code: Element[], under: Element[]): Element {
+/** The black box: the code beside the button that copies it, when there is one, then whatever comes under it. */
+function block(
+  env: CopyEnv,
+  id: string,
+  copied: Omit<Copied, "color"> | undefined,
+  code: Element[],
+  under: Element[],
+): Element {
+  const held = v_flex().gap(STACK).children(code);
   return v_flex()
     .id(id)
     .w_full()
@@ -184,7 +194,7 @@ function block(env: CopyEnv, id: string, copied: Omit<Copied, "color">, code: El
     .py(PAD_Y)
     .gap(STACK)
     .overflow_x_hidden()
-    .child(besideMark(v_flex().gap(STACK).children(code), copyMark(env, id, { ...copied, color: SHELL_TEXT })))
+    .child(copied === undefined ? held : besideMark(held, copyMark(env, id, { ...copied, color: SHELL_TEXT })))
     .children(under);
 }
 
@@ -227,7 +237,7 @@ function outputLines(env: ShellDrawEnv, id: string, output: ShellOutput): Elemen
  *
  * @param {ShellDrawEnv} env - The colors, the code font, the column's width and the rows kept open.
  * @param {string} id - The block's id, unique in the conversation.
- * @param {string} command - The command as it ran; the copy button copies it.
+ * @param {ShellCommand} command - The command as it ran; the copy button copies it, unless its text was left out.
  * @param {ShellOutput | undefined} output - What it printed; undefined while it runs.
  * @param {number} inset - How far the block's sides sit in from the column's, in pixels.
  * @returns {Element} The block.
@@ -235,14 +245,14 @@ function outputLines(env: ShellDrawEnv, id: string, output: ShellOutput): Elemen
 export function commandBlock(
   env: ShellDrawEnv,
   id: string,
-  command: string,
+  { text: command, leftOut }: ShellCommand,
   output: ShellOutput | undefined,
   inset: number,
 ): Element {
   return block(
     env,
     id,
-    { what: "command", text: () => command },
+    leftOut ? undefined : { what: "command", text: () => command },
     commandLines(env, command, inset, PROMPT),
     output === undefined ? [] : outputLines(env, id, output),
   );
@@ -271,8 +281,9 @@ export function shellCallBlock(
   inset: number,
 ): Element {
   const fold = outputFold(row);
+  const command = { text: content.command, leftOut: content.commandLeftOut === true };
   const { result } = row;
-  const whole = result !== undefined && holdsText(result.text) ? () => result.whole : undefined;
+  const whole = result?.copies === true ? () => result.whole : undefined;
   const output: ShellOutput | undefined =
     result === undefined
       ? undefined
@@ -285,7 +296,7 @@ export function shellCallBlock(
             fold,
             more: content.more,
           };
-  return commandBlock(env, `${row.id}-shell`, content.command, output, inset);
+  return commandBlock(env, `${row.id}-shell`, command, output, inset);
 }
 
 /**
@@ -295,11 +306,12 @@ export function shellCallBlock(
  * @param {FenceDrawEnv} env - The colors, the code font, the column's width and the copy buttons.
  * @param {string} id - The block's id, unique in the conversation.
  * @param {{ code: string; console: boolean }} fence - The fence's code and whether it is a console fence.
- * @returns {Element} The block; its copy button copies the script, or a console fence's commands.
+ * @returns {Element} The block; its copy button copies the script, or a console fence's commands when it has any. An empty
+ *   fence has no button.
  */
 export function fenceBlock(env: FenceDrawEnv, id: string, fence: { code: string; console: boolean }): Element {
+  const script = fence.code === "" ? undefined : { what: "code", text: () => fence.code };
   if (!fence.console) {
-    const script = { what: "code", text: () => fence.code };
     return block(env, id, script, commandLines(env, fence.code, 0, ""), []);
   }
   const lines = consoleLines(fence.code);
@@ -312,5 +324,5 @@ export function fenceBlock(env: FenceDrawEnv, id: string, fence: { code: string;
     .filter((line) => line.kind === "command")
     .map((line) => line.text)
     .join("\n");
-  return block(env, id, { what: "commands", text: () => commands }, drawn, []);
+  return block(env, id, commands === "" ? script : { what: "commands", text: () => commands }, drawn, []);
 }
