@@ -151,7 +151,20 @@ describe("reading the limits from Claude Code's answer", () => {
     assert.deepEqual(reading, { kind: "windows", windows: [] });
   });
 
-  it("reads the answer Claude Code 2.1.354 gave on a team subscription as no window now", () => {
+  it("reads the windows of the answer Claude Code 2.1.358 gives on a team subscription", () => {
+    const captured = JSON.parse(readFileSync(new URL("fixtures/get-usage-2.1.358-team.json", import.meta.url), "utf8"));
+    const weekly = "2026-12-26T04:00:00.000Z";
+    assert.deepEqual(readLimitsAnswer(output(INITIALIZED, JSON.stringify(captured))), {
+      kind: "windows",
+      windows: [
+        { id: "five_hour", label: "5h", usedPercent: 40, resetsAt: "2026-12-21T15:00:00.000Z", minutes: 300 },
+        { id: "seven_day", label: "7d", usedPercent: 10, resetsAt: weekly, minutes: 10_080 },
+        { id: "model:Fable", label: "Fable", usedPercent: 3, resetsAt: weekly, minutes: null },
+      ],
+    });
+  });
+
+  it("reads the answer Claude Code 2.1.354 gave with its nonessential traffic off as no window now", () => {
     const captured = JSON.parse(readFileSync(new URL("fixtures/get-usage-2.1.354-team.json", import.meta.url), "utf8"));
     assert.deepEqual(readLimitsAnswer(output(INITIALIZED, JSON.stringify(captured))), { kind: "windows", windows: [] });
   });
