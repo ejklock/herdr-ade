@@ -2,7 +2,7 @@
 type: Issue
 title: Each tool call of the chat says what it did in one line
 description: Tool calls with no drawing of their own show raw JSON and a cut result; each gets one readable line with its result folded, in the Terminal and Cards looks.
-status: in-progress
+status: closed
 timestamp: 2026-12-28T14:20:09Z
 ---
 

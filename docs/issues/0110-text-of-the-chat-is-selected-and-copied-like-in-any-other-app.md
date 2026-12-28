@@ -2,7 +2,7 @@
 type: Issue
 title: Text of the chat is selected and copied like in any other app
 description: The copy key does nothing on text selected in the chat, because the click gives the keyboard to the message field; it is fixed, messages become selectable and the rest gets copy buttons.
-status: in-progress
+status: closed
 timestamp: 2026-12-28T14:39:10Z
 ---
 
