@@ -39,6 +39,7 @@
     "@herdr-ade/agent-copilot": "*",
     "@herdr-ade/agent-grok": "*",
     "@herdr-ade/agent-gemini": "*",
+    "@herdr-ade/agent-kimi": "*",
     "@herdr-ade/agent-kit": "*",
     "@herdr-ade/agent-opencode": "*",
     "@herdr-ade/agent-pi": "*",

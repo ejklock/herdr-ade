@@ -36,6 +36,9 @@ export const OH_MY_PI_KEY = "omp";
 /** The key of Prime Agent in Herdr's program table. */
 export const PRIME_KEY = "prime-agent";
 
+/** The key of Kimi Code in Herdr's program table. */
+export const KIMI_KEY = "kimi";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
@@ -51,6 +54,7 @@ export const CHAT_PROGRAM_KEYS = [
   PIG_KEY,
   OH_MY_PI_KEY,
   PRIME_KEY,
+  KIMI_KEY,
 ] as const;
 
 /** The key of a program the chat has an adapter for. */
@@ -70,4 +74,11 @@ export function hasChatAdapter(programKey: string): programKey is ChatProgramKey
  */
 export const isBoundByTitle = (programKey: string): boolean => BOUND_BY_TITLE.has(programKey);
 
-const BOUND_BY_TITLE: ReadonlySet<string> = new Set([OPENCODE_KEY, CODEX_KEY, COPILOT_KEY, GROK_KEY, OH_MY_PI_KEY]);
+const BOUND_BY_TITLE: ReadonlySet<string> = new Set([
+  OPENCODE_KEY,
+  CODEX_KEY,
+  COPILOT_KEY,
+  GROK_KEY,
+  OH_MY_PI_KEY,
+  KIMI_KEY,
+]);

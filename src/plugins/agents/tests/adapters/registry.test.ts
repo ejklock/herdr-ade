@@ -66,6 +66,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("copilot"), undefined);
     assert.notEqual(choose("grok"), undefined);
     assert.notEqual(choose("antigravity"), undefined);
+    assert.notEqual(choose("kimi"), undefined);
     for (const key of ["pig", "omp", "prime-agent"]) assert.notEqual(choose(key), undefined, key);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
@@ -460,7 +461,14 @@ describe("the session adapter the chat view chooses for OpenCode", () => {
 
   it("is bound by its title, as Codex, Copilot, Grok and oh-my-pi are, with no prompt, request or command reading yet", async () => {
     const adapter = adapterChooser(fakeRunners(answers).runners, clock, noExec)(OPENCODE_KEY);
-    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [OPENCODE_KEY, CODEX_KEY, COPILOT_KEY, GROK_KEY, "omp"]);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(isBoundByTitle), [
+      OPENCODE_KEY,
+      CODEX_KEY,
+      COPILOT_KEY,
+      GROK_KEY,
+      "omp",
+      "kimi",
+    ]);
     assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
     assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
     assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);
