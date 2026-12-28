@@ -1,5 +1,6 @@
 // The rows a chat view draws from a conversation's turns, whatever the agent: the port's turns in, plain rows out. It
 // knows no gpui and no agent, so what is drawn can be tested as data.
+import { mcpView } from "@herdr-ade/agent-kit";
 import type {
   AgentView,
   Body,
@@ -9,8 +10,12 @@ import type {
   DiffOp,
   EditView,
   ImageReference,
+  LoadedToolsView,
+  McpView,
+  MessageView,
   NoticeItem,
   PlanView,
+  ProgramView,
   QuestionsView,
   TextPart,
   ToolCallItem,
@@ -41,13 +46,18 @@ export type CallField = { name: string; value: string };
  */
 export type CallLink = { title: string; site: string | undefined; url: string | undefined };
 
+/** A program's lines as its call holds them: the first ones, how many follow and those, cut where a result's text is. */
+export type CallCode = { head: readonly string[]; more: number; rest: readonly string[] };
+
 /**
  * What a call in a group shows, by what it did: a command with its first lines of output, the rest behind a count, and
  * its exit status when it ended with one; a read (its file's name after its folder) or a search (its pattern, no
  * folder) as one line with its detail; any other call as its input's main field on its line, when it has one, and its
  * other fields in the input's order. A search of the web and a page read from it also say, each only when there is
  * something to say, what came back (`detail`, at the line's right), the `links` they open to, and that the result's text
- * holds nothing the links do not (`hidesResult`).
+ * holds nothing the links do not (`hidesResult`). A program says what was said of it, else how many lines it has, and
+ * holds its `code`; a message says who it went to and about what; a search for tools names what it asked for and holds
+ * those loaded; a tool of an MCP server has the tool's name before its main field.
  */
 export type CallContent =
   | {
@@ -66,6 +76,7 @@ export type CallContent =
       detail?: string;
       links?: readonly CallLink[];
       hidesResult?: boolean;
+      code?: CallCode;
     };
 
 /** One call in a group; `result` is undefined while the call runs. */
@@ -271,6 +282,17 @@ const RESULT_LIMIT = 4000;
 
 /** The lines of a command's output shown before the count of the rest, as the agent's terminal shows them. */
 const OUTPUT_HEAD_LINES = 4;
+
+/** The lines of a program shown before the count of the rest. */
+const CODE_HEAD_LINES = 3;
+
+/** A sub-agent's id as Claude Code makes it, and how many of its characters name it on a line. */
+const SUB_AGENT_ID = /^a[\da-f]{16}$/i;
+const SHORT_ID_LENGTH = 7;
+
+/** What starts a search for tools by their names, and what starts the name of a server a plugin brought. */
+const SELECT = "select:";
+const PLUGIN_PREFIX = "plugin_";
 
 /** The lines of a change shown open before the count of the rest. */
 const EDIT_OPEN_LINES = 40;
@@ -604,6 +626,113 @@ function webPageContent(view: WebPageView, input: ToolCallItem["input"]): Fields
   };
 }
 
+/** A program's lines from its first that holds something to its last, each as written. */
+function codeLines(code: string): string[] {
+  const lines = code.split(/\r?\n/);
+  return lines.slice(lines.findIndex(holdsText), lastIndexOf(lines, holdsText) + 1);
+}
+
+/** A program a call ran: what was said of it, else how many lines it has, and its lines, split here and nowhere else. */
+function programContent(view: ProgramView): FieldsContent {
+  const lines = codeLines(view.code);
+  const rest = lines.slice(CODE_HEAD_LINES);
+  const about = oneLine(view.about ?? "");
+  const size = `${counted(lines.length, "line")} of ${view.language}`;
+  return {
+    kind: "fields",
+    main: about === "" ? size : cutInput(about, MAIN_VALUE_LIMIT),
+    fields: [],
+    code: {
+      head: lines.slice(0, CODE_HEAD_LINES).map((line) => cut(line, RESULT_LIMIT)),
+      more: rest.length,
+      rest: rest.length === 0 ? [] : cut(rest.join("\n"), RESULT_LIMIT).split("\n"),
+    },
+  };
+}
+
+/** A field of a value that reads as it stands, cut where a main value is; none for any other value. */
+function heldField(name: string, value: unknown): CallField[] {
+  const text = plainText(value, MAIN_VALUE_LIMIT);
+  return text === undefined ? [] : [{ name, value: text }];
+}
+
+/**
+ * A message to another agent: who it went to and about what (its first line that holds something when nothing was said
+ * of it), whether it was sent, and who and what in full.
+ */
+function messageContent(view: MessageView, input: ToolCallItem["input"]): FieldsContent {
+  const who = SUB_AGENT_ID.test(view.to) ? view.to.slice(0, SHORT_ID_LENGTH) : oneLine(view.to);
+  const about = oneLine(view.about ?? "") || (view.text?.match(/\S.*/)?.[0].trimEnd() ?? "");
+  const line = about === "" ? `→ ${who}` : `→ ${who} · ${about}`;
+  return {
+    kind: "fields",
+    main: cutInput(line, MAIN_VALUE_LIMIT),
+    // A message the view holds no text of is shown as its input has it: one the reader helper left out, or an object.
+    fields: [
+      ...heldField("to", view.to),
+      ...(view.text === null ? fieldsOf({ message: input["message"] }) : heldField("message", view.text)),
+    ],
+    ...detailOf([view.sent === null ? undefined : view.sent ? "sent" : "not sent"]),
+  };
+}
+
+/** A tool's name without its server's, for one of an MCP server; any other name as it is. */
+function toolName(name: string): string {
+  const view = mcpView(name);
+  return view.kind === "mcp" ? view.tool : name;
+}
+
+/** The tools a search by name asked for, each by its tool's name; empty for a search by words. */
+function selectedNames(query: string): string {
+  if (!query.startsWith(SELECT)) return "";
+  const asked = query.slice(SELECT.length).split(",");
+  return asked
+    .map((name) => toolName(name.trim()))
+    .filter(holdsText)
+    .join(", ");
+}
+
+/** A search for tools: what it asked for, how many it loaded and their names. Only one that found none has a text. */
+function loadedToolsContent({ query, names }: LoadedToolsView, result: ToolResult | null): FieldsContent {
+  const loaded = names === null ? undefined : names.length === 0 ? "none loaded" : `${names.length} loaded`;
+  return {
+    kind: "fields",
+    main: cutInput(selectedNames(query) || oneLine(query), MAIN_VALUE_LIMIT),
+    fields: names === null || names.length === 0 ? [] : [{ name: "loaded", value: names.join(", ") }],
+    ...detailOf([loaded]),
+    ...(result !== null && holdsText(textOf(result.body)) ? {} : { hidesResult: true }),
+  };
+}
+
+/** A tool of an MCP server: its name, then its input's main field when it has one. */
+function mcpContent(view: McpView, input: ToolCallItem["input"]): FieldsContent {
+  const content = fieldsContent(input);
+  return { ...content, main: content.main === undefined ? view.tool : `${view.tool} · ${content.main}` };
+}
+
+/** A server's name as its calls are named: a plugin's server by the plugin, once when the server's name repeats it. */
+function serverName(server: string): string {
+  const plugin = server.startsWith(PLUGIN_PREFIX) ? server.slice(PLUGIN_PREFIX.length) : "";
+  if (plugin === "") return server;
+  const half = plugin.slice(0, (plugin.length - 1) / 2);
+  return half !== "" && plugin === `${half}_${half}` ? half : plugin;
+}
+
+/** The name a call is drawn by: a tool of an MCP server by the server, a program by its tool, any other by its own. */
+function drawnName({ name, view }: ToolCallItem): string {
+  if (view.kind === "mcp") return serverName(view.server);
+  return view.kind === "program" ? toolName(name) : name;
+}
+
+/** A call's outcome as drawn: a message's is what was said of the sending, and one not sent failed with no error flag. */
+function outcomeRow({ view, result }: ToolCallItem): ToolResultRow | undefined {
+  if (result === null) return undefined;
+  const row = resultRow(result);
+  if (view.kind !== "message") return row;
+  const text = view.answer === null ? row.text : cut(view.answer, RESULT_LIMIT);
+  return { ...row, text, failed: row.failed || view.sent === false };
+}
+
 function contentOf(call: ToolCallItem): CallContent {
   const { view } = call;
   switch (view.kind) {
@@ -615,10 +744,27 @@ function contentOf(call: ToolCallItem): CallContent {
     }
     case "search":
       return { kind: "line", folder: "", target: view.pattern, detail: view.detail ?? undefined };
+    default:
+      return fieldsViewContent(call);
+  }
+}
+
+/** What a call shows that is drawn as its line and what the line opens to. */
+function fieldsViewContent(call: ToolCallItem): FieldsContent {
+  const { view } = call;
+  switch (view.kind) {
     case "web-search":
       return webSearchContent(view, call.input);
     case "web-page":
       return webPageContent(view, call.input);
+    case "program":
+      return programContent(view);
+    case "message":
+      return messageContent(view, call.input);
+    case "loaded-tools":
+      return loadedToolsContent(view, call.result);
+    case "mcp":
+      return mcpContent(view, call.input);
     default:
       return fieldsContent(call.input);
   }
@@ -627,9 +773,9 @@ function contentOf(call: ToolCallItem): CallContent {
 function callRow(call: ToolCallItem): ToolCallRow {
   return {
     id: call.id,
-    name: call.name,
+    name: drawnName(call),
     content: contentOf(call),
-    result: call.result === null ? undefined : resultRow(call.result),
+    result: outcomeRow(call),
   };
 }
 
@@ -684,8 +830,8 @@ function editRow(call: ToolCallItem, view: EditView): EditRow {
   };
 }
 
-/** The names of the calls' tools in the order each first ran, with "×N" after one that ran more than once. */
-function countedNames(calls: readonly ToolCallItem[]): string {
+/** The names the calls are drawn by, in the order each first ran, with "×N" after one that ran more than once. */
+function countedNames(calls: readonly ToolCallRow[]): string {
   const times = new Map<string, number>();
   for (const { name } of calls) times.set(name, (times.get(name) ?? 0) + 1);
   return [...times].map(([name, count]) => (count === 1 ? name : `${name} ×${count}`)).join(", ");
@@ -693,15 +839,16 @@ function countedNames(calls: readonly ToolCallItem[]): string {
 
 function groupRow(calls: readonly ToolCallItem[], defaultOpen: boolean): ToolGroupRow {
   const first = calls[0];
+  const rows = calls.map(callRow);
   return {
     kind: "tool-group",
     id: `${first?.id ?? ""}#group`,
     title: `${calls.length} ${calls.length === 1 ? "tool" : "tools"}`,
-    names: countedNames(calls),
+    names: countedNames(rows),
     running: calls.some((call) => call.result === null),
-    failed: calls.some((call) => call.result?.isError === true),
+    failed: rows.some((row) => row.result?.failed === true),
     defaultOpen,
-    calls: calls.map(callRow),
+    calls: rows,
   };
 }
 

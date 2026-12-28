@@ -597,3 +597,160 @@ for (const look of LOOKS) {
     });
   });
 }
+
+const CODE = ["const a = 1;", "for (const f of files)", "  read(f);", "text(a);", "exit();"];
+
+const programCall = (code: string, outcome: ToolResult | null): ToolCallItem => ({
+  ...item({ code }, outcome, "mcp__codemode__codemode"),
+  view: { kind: "program", language: "JavaScript", code, about: null },
+});
+const programRow = (code = CODE.join("\n"), outcome: ToolResult | null = result(lines(7))): ToolCallRow =>
+  rowFrom(programCall(code, outcome));
+
+type Message = Extract<ToolView, { kind: "message" }>;
+const messageRow = (over: Partial<Message> = {}): ToolCallRow => {
+  const view: ToolView = {
+    kind: "message",
+    to: "coder",
+    about: "Fix the nits",
+    text: "Please fix them",
+    sent: true,
+    answer: "Message queued",
+    ...over,
+  };
+  return webRow("SendMessage", {}, view, result('{"success":true}'));
+};
+
+const codeIn = (texts: readonly string[]): string[] => texts.filter((text) => CODE.includes(text));
+
+for (const look of LOOKS) {
+  describe(`a program, a message and a search for tools, in the ${look} look`, () => {
+    it("shows the first three lines of a program under its line, and the rest once their count is pressed", () => {
+      const call = drawnCall(look, programRow());
+      assert.deepEqual(call.texts(), ["codemode", "5 lines of JavaScript", ...CODE.slice(0, 3), "…", "+2 lines"]);
+      assert.deepEqual(call.chevronsAtEnd(), ["chevron-right"]);
+
+      call.press("+2 lines");
+      assert.deepEqual(call.texts(), ["codemode", "5 lines of JavaScript", ...CODE]);
+      assert.deepEqual(resultIn(call.texts()), [], "the result stays closed");
+    });
+
+    it("opens a program's result under its code when its line is pressed, without unfolding the code", () => {
+      const call = drawnCall(look, programRow());
+      call.press("codemode");
+      const open = call.texts();
+      assert.deepEqual(codeIn(open), CODE.slice(0, 3));
+      assert.deepEqual(resultIn(open), lines(4).split("\n"));
+      assert.ok(open.indexOf("+2 lines") < open.indexOf("line 1"), open.join(" | "));
+      assert.ok(open.includes("+3 lines"), open.join(" | "));
+    });
+
+    it("cuts a line of code at the edge while the call is closed and wraps it once open", () => {
+      const call = drawnCall(look, programRow());
+      assert.equal(call.layout(CODE[0] as string), "cut");
+      call.press("codemode");
+      assert.equal(call.layout(CODE[0] as string), "wrapped");
+
+      const long = drawnCall(look, programRow("x".repeat(5000), null));
+      assert.ok(long.texts().includes(`${"x".repeat(200)}…`), "200 characters and the mark");
+      assert.ok(long.texts().every((text) => text.length <= 201));
+      long.press("codemode");
+      assert.ok(long.texts().includes(`${"x".repeat(4000)}… 1000 more characters`), "as much as a result shows");
+    });
+
+    it("shows a failed program's code, then its whole error, closed or open", () => {
+      const call = drawnCall(look, programRow(CODE.join("\n"), result(ERROR.join("\n"), true)));
+      const check = (): void => {
+        const errors = call.runs().filter((run) => run.color === PALETTE.get("blocked"));
+        assert.deepEqual(
+          errors.map((run) => run.text),
+          ERROR,
+        );
+        const texts = call.texts();
+        const code = texts.indexOf(CODE[2] as string);
+        assert.ok(code >= 0 && code < texts.indexOf("boom"), texts.join(" | "));
+      };
+      check();
+      call.press("codemode");
+      check();
+    });
+
+    it("shows the code of a program that still runs", () => {
+      const call = drawnCall(look, programRow(CODE.join("\n"), null));
+      assert.deepEqual(codeIn(call.texts()), CODE.slice(0, 3));
+    });
+
+    it("draws the call again when the count of a program's lines is pressed", () => {
+      let disclosure = new Disclosure();
+      const stamps = new Map<string, string>();
+      const turns = new ConversationRows().of([turnOf(programCall(CODE.join("\n"), result("ok")))]);
+      const draw = (): ElementNode => {
+        const env: DrawEnv = {
+          palette: PALETTE,
+          look,
+          mono: "",
+          disclosure,
+          mounted: new Set(),
+          heights: new Map(),
+          entering: new Set(),
+          toggle: (fold) => void (disclosure = disclosure.toggled(fold)),
+          measured: () => undefined,
+          width: 700,
+          column: 700,
+          turnMeasured: () => undefined,
+          images: {
+            stateOf: () => ({ kind: "loading" }),
+            retry: () => undefined,
+            isOpen: () => false,
+            toggle: () => undefined,
+            appeared: () => false,
+          },
+          block: (place, stamp, drawBlock) => {
+            stamps.set(place, stamp);
+            return drawBlock();
+          },
+        };
+        const [turn] = turns;
+        assert.ok(turn !== undefined);
+        return treeOf(drawTurn(env, turn));
+      };
+      const closedTree = draw();
+      const closed = stamps.get("call-c1");
+      pressOn(closedTree, "+2 lines");
+      const unfolded = draw();
+      assert.notEqual(stamps.get("call-c1"), closed);
+      assert.ok(runs(unfolded).some((run) => run.text === CODE[4]));
+    });
+
+    it("shows a sent message's line alone while closed, and who, what and the answer once open", () => {
+      const call = drawnCall(look, messageRow());
+      assert.deepEqual(call.texts(), ["SendMessage", "→ coder · Fix the nits", "sent"]);
+      call.press("SendMessage");
+      const open = call.texts().filter((text) => text !== "⎿");
+      assert.deepEqual(open.slice(3), ["to coder", "message Please fix them", "Message queued"]);
+    });
+
+    it("shows the answer of a message that was not sent while closed, in the blocked color", () => {
+      const call = drawnCall(look, messageRow({ sent: false, answer: "No agent of that name" }));
+      const blocked = call.runs().filter((run) => run.color === PALETTE.get("blocked"));
+      assert.deepEqual(
+        blocked.map((run) => run.text),
+        ["No agent of that name"],
+      );
+    });
+
+    it("never says (No output) of a search for tools, whose result holds no text", () => {
+      for (const names of [["WebSearch"], [], null]) {
+        const view: ToolView = { kind: "loaded-tools", query: "select:WebSearch", names };
+        const call = drawnCall(look, webRow("ToolSearch", { query: "select:WebSearch" }, view, result("")));
+        assert.ok(!call.texts().includes("(No output)"));
+        assert.equal(call.presses(), names?.length === 1 ? 1 : 0, JSON.stringify(names));
+        if (names?.length === 1) {
+          call.press("ToolSearch");
+          assert.ok(call.texts().includes("loaded WebSearch"), call.texts().join(" | "));
+          assert.ok(!call.texts().includes("(No output)"));
+        }
+      }
+    });
+  });
+}

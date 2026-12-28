@@ -4,7 +4,8 @@
 // search its pattern, each with its detail at the right. A call of any other tool is its name and its main field, with a
 // chevron when a press on that line opens its other fields, its result's first lines and a long main field, all of it
 // wrapped beside the name; a name too long for the line is cut so that the chevron stays in sight. Its error shows at
-// once. A web search and a page read say what came back at the right and open to their links too.
+// once. A web search and a page read say what came back at the right and open to their links too. A call that ran a
+// program shows its first lines under its line, at once, over a "… +N lines" of their own.
 // A change to a file is its "Update <folder>/<file> +A −R" line
 // over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
 // one), the - or + mark, the lines and their changed words on the colors of the look package's `diffTints`. A line cut at the right
@@ -26,6 +27,7 @@ import {
   callResultLines,
   foldedResultLines,
   holdsText,
+  type CallCode,
   type CallField,
   type CallLink,
   type DiffLineRow,
@@ -190,18 +192,19 @@ export const callFold = (row: { id: string }): { id: string; defaultOpen: boolea
 });
 
 /**
- * Whether a call's line opens to anything: other fields, a main value too long for the line, links, or the text of a
- * result, which a failed call shows without it.
+ * Whether a call's line opens to anything: other fields, a main value too long for the line, links, a program, whose
+ * lines then wrap, or the text of a result, unless it is hidden or the call failed, which shows it without a press.
  *
  * @param {ToolCallRow} row - The call and its result.
- * @param {FieldsContent} content - The main field of its line, the fields it leaves out and its links.
+ * @param {FieldsContent} content - What its line holds and what it opens to.
  * @returns {boolean} True when a press on the line would show something.
  */
-export const opensUp = ({ result }: ToolCallRow, { main, fields, links }: FieldsContent): boolean =>
-  fields.length > 0 ||
-  links !== undefined ||
-  (main?.length ?? 0) > MAIN_FITS ||
-  (result !== undefined && !result.failed && holdsText(result.text));
+export const opensUp = ({ result }: ToolCallRow, content: FieldsContent): boolean =>
+  content.fields.length > 0 ||
+  content.links !== undefined ||
+  content.code !== undefined ||
+  (content.main?.length ?? 0) > MAIN_FITS ||
+  (content.hidesResult !== true && result !== undefined && !result.failed && holdsText(result.text));
 
 /**
  * The links of a call that was opened, in the look's box, over "… +N links" while some are hidden.
@@ -228,10 +231,56 @@ export function linksUnder(
   return [box(lines), ...showMore(env, fold, more, indent, "link")];
 }
 
+/** What a closed line draws of a long text: its first characters, with "…" after them. */
+const shownClosed = (text: string): string => (text.length > LINE_SHOWN ? `${text.slice(0, LINE_SHOWN)}…` : text);
+
 /** A main value on its line: its start, cut at the right edge, while closed; all of it, wrapped, once open. */
 function mainValue(env: ToolDrawEnv, main: string, open: boolean): Element {
   if (open) return mono(env, main, "muted").flex_1().min_w(0).whitespace_normal();
-  return clipped(env, main.length > LINE_SHOWN ? `${main.slice(0, LINE_SHOWN)}…` : main, "muted");
+  return clipped(env, shownClosed(main), "muted");
+}
+
+/** The fold of a program's lines past its first ones. */
+export const codeFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({
+  id: `${row.id}#code`,
+  defaultOpen: false,
+});
+
+/** A line of a program: cut at the edge while its call is closed, wrapped once it is open. */
+function codeLine(env: ToolDrawEnv, line: string, open: boolean): Element {
+  // A blank line takes a space, which holds its height.
+  const text = line === "" ? " " : line;
+  return open ? mono(env, text).whitespace_normal() : clipped(env, shownClosed(text));
+}
+
+/**
+ * The lines of a call's program, in the look's box that scrolls past a height, over "… +N lines" while some are hidden.
+ * Only the lines shown are drawn.
+ *
+ * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
+ * @param {ToolCallRow} row - The call.
+ * @param {{ code: CallCode | undefined, open: boolean, box: (lines: Element[]) => Element, indent: number }} drawn - The
+ *   call's program, whether the call is open, the look's box for the lines, and how far the count sits in, in pixels.
+ * @returns {Element[]} The box and the count; nothing for a call with no program.
+ */
+export function codeUnder(
+  env: ToolDrawEnv,
+  row: ToolCallRow,
+  {
+    code,
+    open,
+    box,
+    indent,
+  }: { code: CallCode | undefined; open: boolean; box: (lines: Element[]) => Element; indent: number },
+): Element[] {
+  if (code === undefined) return [];
+  const fold = codeFold(row);
+  const lines = env.disclosure.isOpen(fold) ? [...code.head, ...code.rest] : code.head;
+  const drawn = box(lines.map((line) => codeLine(env, line, open)));
+  return [
+    scrollBox(`${row.id}-code`, drawn, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.input }),
+    ...showMore(env, fold, code.more, indent),
+  ];
 }
 
 /**
@@ -338,7 +387,7 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
   ];
 }
 
-/** A call with no drawing of its own: its line with its main field, pressed to open what else it holds. */
+/** A call with no drawing of its own: its line with its main field, pressed to open what else it holds, over its program. */
 function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent): Element[] {
   const opens = opensUp(row, content);
   const open = opens && env.disclosure.isOpen(callFold(row));
@@ -350,7 +399,12 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
     opens,
     open,
   });
-  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content, open)];
+  const indented = (lines: Element[]): Element => v_flex().w_full().pl(INDENT).gap(0).children(lines);
+  return [
+    opens ? pressedToOpen(env, row, line) : line,
+    ...codeUnder(env, row, { code: content.code, open, box: indented, indent: INDENT }),
+    ...fieldsAndResult(env, row, content, open),
+  ];
 }
 
 /** A file's folder, muted, and its name: what a read or a change acted on. */
@@ -362,8 +416,8 @@ const fileTarget = (env: ToolDrawEnv, folder: string, file: string): Element[] =
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call: its name, what it did and its result.
- * @returns {Element} The call's first line, and under it a command's output, the fields and result of a call that was
- *   opened, or a failure.
+ * @returns {Element} The call's first line, and under it a command's output, a program's lines, the fields and result
+ *   of a call that was opened, or a failure.
  */
 export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const { content } = row;

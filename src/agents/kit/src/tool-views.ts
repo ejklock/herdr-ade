@@ -21,9 +21,33 @@ const DELETED_FILE_LINES = 10;
 /** The view of a call no other view fits. */
 export const OTHER_VIEW: ToolView = { kind: "other" };
 
-/** A text that holds anything but blanks, or nothing when the value is not one. */
-const wordsOf = (value: unknown): string | undefined =>
+/**
+ * A text that holds anything but blanks, or nothing when the value is not one.
+ *
+ * @param {unknown} value - A value read from a transcript line.
+ * @returns {string | undefined} The value as it is, when it is such a text; undefined otherwise.
+ */
+export const wordsOf = (value: unknown): string | undefined =>
   typeof value === "string" && /\S/.test(value) ? value : undefined;
+
+/** What starts the name of a tool of an MCP server, and what parts the server's name from the tool's. */
+const MCP_PREFIX = "mcp__";
+const MCP_SPLIT = "__";
+
+/**
+ * A tool of an MCP server, read from the name it is called by.
+ *
+ * @param {string} name - The tool's name, as the agent calls it.
+ * @returns {ToolView} The server and the tool of a name `mcp__<server>__<tool>`, split at the first "__" after the
+ *   prefix; other for any other name and when either part is empty.
+ */
+export function mcpView(name: string): ToolView {
+  if (!name.startsWith(MCP_PREFIX)) return OTHER_VIEW;
+  const at = name.indexOf(MCP_SPLIT, MCP_PREFIX.length);
+  if (at === -1) return OTHER_VIEW;
+  const [server, tool] = [name.slice(MCP_PREFIX.length, at), name.slice(at + MCP_SPLIT.length)];
+  return server === "" || tool === "" ? OTHER_VIEW : { kind: "mcp", server, tool };
+}
 
 /**
  * A change to a file that was there.

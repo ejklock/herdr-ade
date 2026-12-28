@@ -1,7 +1,7 @@
 // Draws the conversation's cards look, chosen in Settings > Look beside the terminal's: a tool group is a rounded card
 // whose header opens it, its calls inside under a line, each with its kind's icon, its name in the app's font and a
 // command's output in a sunken well, the fields, links and result of any other call in wells once its line, which holds
-// a chevron, is pressed; a change to a file is a card whose header bar holds its file and its counts in
+// a chevron, is pressed, a program's first lines in one at once; a change to a file is a card whose header bar holds its file and its counts in
 // pills, and whose lines sit under two gutters (the old file's number and the new file's) with a bar in the change's
 // color at the left of each changed line; the person's message is a bubble in the theme's accent color. The texts,
 // folds and "… +N lines" are draw-tools.ts's, so both looks read the same rows.
@@ -12,6 +12,7 @@ import { STATUS_PULSE, type ChangeTint, type Palette } from "@herdr-ade/look";
 import {
   callFold,
   clipped,
+  codeUnder,
   editTints,
   fieldText,
   fieldsLine,
@@ -214,7 +215,7 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
   ];
 }
 
-/** A call with no drawing of its own: its line with its main field, pressed to open what else it holds. */
+/** A call with no drawing of its own: its line with its main field, pressed to open what else it holds, over its program. */
 function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent): Element[] {
   const opens = opensUp(row, content);
   const open = opens && env.disclosure.isOpen(callFold(row));
@@ -226,7 +227,11 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
     opens,
     open,
   });
-  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content, open)];
+  return [
+    opens ? pressedToOpen(env, row, line) : line,
+    ...codeUnder(env, row, { code: content.code, open, box: (lines) => sunken(env, lines), indent: PAD_X - 2 }),
+    ...fieldsAndResult(env, row, content, open),
+  ];
 }
 
 /**
@@ -234,8 +239,8 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call: its name, what it did and its result.
- * @returns {Element} The call's line, and under it a command's output, the fields and result of a call that was
- *   opened, or a failure.
+ * @returns {Element} The call's line, and under it a command's output, a program's lines, the fields and result of a
+ *   call that was opened, or a failure.
  */
 export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const { content } = row;

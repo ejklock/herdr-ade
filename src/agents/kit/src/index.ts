@@ -50,6 +50,7 @@ export {
   commandView,
   counted,
   deletedFileView,
+  mcpView,
   newFileView,
   planTitle,
   readView,
@@ -57,5 +58,6 @@ export {
   updateView,
   webPageView,
   webSearchView,
+  wordsOf,
 } from "./tool-views.ts";
 export { TurnDrafts, type ItemPlace, type TurnDraft } from "./turn-drafts.ts";

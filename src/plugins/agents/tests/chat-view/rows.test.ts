@@ -1482,3 +1482,238 @@ describe("how the tool calls show, as chosen in Settings > Look", () => {
     assert.deepEqual(kinds(open[0]?.rows ?? []), ["person", "tool-group", "agent-text"]);
   });
 });
+
+/** The group of these calls of a turn at work. */
+const groupOf = (...calls: ToolCallItem[]): ToolGroupRow =>
+  groupIn(rowsOfTurn(turnOf([person("p1", "go"), ...calls], { finished: false })).rows);
+/** The row of one call with this view. */
+const rowOfView = (
+  name: string,
+  input: Record<string, unknown>,
+  view: ToolView,
+  outcome: ToolResult | null = result("ok"),
+) => {
+  const [row] = groupOf(call("c1", name, input, outcome, view)).calls;
+  assert.ok(row !== undefined, "there is a call");
+  return row;
+};
+const fieldsContentOf = (content: CallContent): Extract<CallContent, { kind: "fields" }> => {
+  assert.equal(content.kind, "fields");
+  return content as Extract<CallContent, { kind: "fields" }>;
+};
+
+describe("a program a call ran", () => {
+  const program = (code: string, about: string | null = null) =>
+    rowOfView("mcp__codemode__codemode", { code }, { kind: "program", language: "JavaScript", code, about });
+  const content = (code: string, about: string | null = null) => fieldsContentOf(program(code, about).content);
+
+  it("is named by its tool, counts its lines and holds its first three, how many follow and the rest", () => {
+    assert.deepEqual(program("a\nb\nc\nd\ne"), {
+      id: "c1",
+      name: "codemode",
+      content: {
+        kind: "fields",
+        main: "5 lines of JavaScript",
+        fields: [],
+        code: { head: ["a", "b", "c"], more: 2, rest: ["d", "e"] },
+      },
+      result: { text: "ok", failed: false, images: [] },
+    });
+    assert.equal(content("a").main, "1 line of JavaScript");
+    assert.deepEqual(content("a").code, { head: ["a"], more: 0, rest: [] });
+  });
+
+  it("leaves nothing to count at three lines and one at four", () => {
+    assert.deepEqual(content("a\nb\nc").code, { head: ["a", "b", "c"], more: 0, rest: [] });
+    assert.deepEqual(content("a\nb\nc\nd").code, { head: ["a", "b", "c"], more: 1, rest: ["d"] });
+  });
+
+  it("says its description on one line in place of the count", () => {
+    assert.equal(content("a", "Read the\n  files").main, "Read the files");
+  });
+
+  it("drops the blank lines around the code and keeps one between and the indentation", () => {
+    const { main, code } = content("\n  \nif (a) {\n\n  b();\n}\r\n\n  \n");
+    assert.equal(main, "4 lines of JavaScript");
+    assert.deepEqual(code, { head: ["if (a) {", "", "  b();"], more: 1, rest: ["}"] });
+  });
+
+  it("cuts the rest where a result's text is cut, saying how much was left out", () => {
+    const { code } = content(`a\nb\nc\n${"x".repeat(4100)}`);
+    assert.deepEqual(code?.rest, [`${"x".repeat(4000)}… 100 more characters`]);
+    assert.equal(code?.more, 1);
+  });
+
+  it("cuts each of its first lines at the same limit", () => {
+    assert.deepEqual(content(`${"x".repeat(4000)}\n${"y".repeat(4100)}`).code?.head, [
+      "x".repeat(4000),
+      `${"y".repeat(4000)}… 100 more characters`,
+    ]);
+  });
+});
+
+describe("a message sent to another agent", () => {
+  type Message = Extract<ToolView, { kind: "message" }>;
+  const message = (over: Partial<Message> = {}, outcome: ToolResult | null = result("ok"), input = {}) =>
+    rowOfView(
+      "SendMessage",
+      input,
+      {
+        kind: "message",
+        to: "coder",
+        about: "Fix the nits",
+        text: "Please\nfix",
+        sent: true,
+        answer: "Queued",
+        ...over,
+      },
+      outcome,
+    );
+  const content = (over: Partial<Message> = {}, input = {}) =>
+    fieldsContentOf(message(over, result("ok"), input).content);
+
+  it("says who it went to and about what, holds them whole and answers with the record's words", () => {
+    assert.deepEqual(message(), {
+      id: "c1",
+      name: "SendMessage",
+      content: {
+        kind: "fields",
+        main: "→ coder · Fix the nits",
+        fields: [
+          { name: "to", value: "coder" },
+          { name: "message", value: "Please\nfix" },
+        ],
+        detail: "sent",
+      },
+      result: { text: "Queued", failed: false, images: [] },
+    });
+  });
+
+  it("says the message's first line that holds something when it has no summary", () => {
+    assert.equal(content({ about: null, text: "\n   \n  First words  \nmore" }).main, "→ coder · First words");
+    assert.equal(content({ about: null, text: null }).main, "→ coder");
+    assert.deepEqual(content({ about: null, text: null }).fields, [{ name: "to", value: "coder" }]);
+    assert.equal(content({ about: null, text: " \n " }).main, "→ coder");
+  });
+
+  it("shortens a sub-agent's id on its line only", () => {
+    const id = "a767b8c0123456789";
+    const sent = content({ to: id });
+    assert.equal(sent.main, "→ a767b8c · Fix the nits");
+    assert.deepEqual(sent.fields[0], { name: "to", value: id });
+    for (const to of ["agent-1234567890abcdef", "a767b8c012345678", "a767b8c01234567890", "a767b8c012345678g"])
+      assert.equal(content({ to }).main, `→ ${to} · Fix the nits`);
+  });
+
+  it("cuts the message where a main value is cut", () => {
+    const [, field] = content({ text: "x".repeat(2100) }).fields;
+    assert.deepEqual(field, { name: "message", value: `${"x".repeat(2000)}… 100 more characters` });
+  });
+
+  it("says a message the reader helper cut was left out", () => {
+    const sent = content({ text: null }, { message: leftOut(2048) });
+    assert.deepEqual(sent.fields[1], { name: "message", value: "[2 KB left out]" });
+  });
+
+  it("holds what a message that is no text says, as the fields of any other call", () => {
+    const sent = content({ about: null, text: null }, { message: { type: "shutdown_request", reason: "done" } });
+    assert.equal(sent.main, "→ coder");
+    assert.deepEqual(sent.fields.slice(1), [
+      { name: "message.type", value: "shutdown_request" },
+      { name: "message.reason", value: "done" },
+    ]);
+  });
+
+  it("is a failed row, and fails its group, when it was not sent", () => {
+    const row = message({ sent: false, answer: "No such agent" });
+    assert.equal(fieldsContentOf(row.content).detail, "not sent");
+    assert.deepEqual(row.result, { text: "No such agent", failed: true, images: [] });
+    const view: ToolView = { kind: "message", to: "coder", about: null, text: null, sent: false, answer: "no" };
+    assert.equal(groupOf(call("c1", "SendMessage", {}, result("{}"), view)).failed, true);
+  });
+
+  it("shows its result as it is and no detail with no record, and nothing while it runs", () => {
+    const row = message({ sent: null, answer: null });
+    assert.ok(!("detail" in row.content));
+    assert.deepEqual(row.result, { text: "ok", failed: false, images: [] });
+    assert.equal(message({ sent: null, answer: null }, null).result, undefined);
+  });
+});
+
+describe("a search for tools to load", () => {
+  const load = (query: string, names: readonly string[] | null, told = "") =>
+    fieldsContentOf(rowOfView("ToolSearch", { query }, { kind: "loaded-tools", query, names }, result(told)).content);
+
+  it("names the tools it asked for by name, holds those it loaded in full and counts them", () => {
+    assert.deepEqual(load("select:WebSearch, mcp__a__b", ["WebSearch", "mcp__a__b"]), {
+      kind: "fields",
+      main: "WebSearch, b",
+      fields: [{ name: "loaded", value: "WebSearch, mcp__a__b" }],
+      detail: "2 loaded",
+      hidesResult: true,
+    });
+  });
+
+  it("keeps words as they were asked", () => {
+    assert.equal(load("notebook jupyter", null).main, "notebook jupyter");
+  });
+
+  it("says how many it loaded only when that is known", () => {
+    assert.equal(load("q", ["A"]).detail, "1 loaded");
+    assert.equal(load("q", []).detail, "none loaded");
+    assert.deepEqual(load("q", []).fields, []);
+    assert.ok(!("detail" in load("q", null)));
+    assert.deepEqual(load("q", null).fields, []);
+  });
+
+  it("opens to its result's text when it has one, and never to an empty one", () => {
+    assert.equal(load("select:Nope", null, "No matching deferred tools found").hidesResult, undefined);
+    assert.equal(load("q", null, " \n").hidesResult, true);
+  });
+});
+
+describe("a tool of an MCP server", () => {
+  const view = (server: string, tool: string): ToolView => ({ kind: "mcp", server, tool });
+  const explore = (input: Record<string, unknown>) =>
+    rowOfView("mcp__codegraph__codegraph_explore", input, view("codegraph", "codegraph_explore"));
+
+  it("is named by its server, with its tool before the main field on its line", () => {
+    const row = explore({ query: "rows", limit: 5 });
+    assert.equal(row.name, "codegraph");
+    assert.deepEqual(row.content, {
+      kind: "fields",
+      main: "codegraph_explore · rows",
+      fields: [{ name: "limit", value: "5" }],
+    });
+    assert.deepEqual(explore({}).content, { kind: "fields", main: "codegraph_explore", fields: [] });
+  });
+
+  it("names a plugin's server by the plugin, once", () => {
+    for (const [server, name] of [
+      ["plugin_agent-memory_agent-memory", "agent-memory"],
+      ["plugin_agent_memory_agent_memory", "agent_memory"],
+      ["plugin_a_b", "a_b"],
+      ["plugin_", "plugin_"],
+      ["claude-in-chrome", "claude-in-chrome"],
+      ["a_a", "a_a"],
+    ] as const)
+      assert.equal(rowOfView(`mcp__${server}__t`, {}, view(server, "t")).name, name, server);
+  });
+
+  it("keeps a main value past its limit among the fields too", () => {
+    const held = `${"q".repeat(2000)}… 100 more characters`;
+    assert.deepEqual(explore({ query: "q".repeat(2100) }).content, {
+      kind: "fields",
+      main: `codegraph_explore · ${held}`,
+      fields: [{ name: "query", value: held }],
+    });
+  });
+
+  it("counts two tools of one server as one name in the group's title", () => {
+    const server = "plugin_agent-memory_agent-memory";
+    const calls = ["memory_read", "memory_write"].map((tool, at) =>
+      call(`c${at}`, `mcp__${server}__${tool}`, {}, result("ok"), view(server, tool)),
+    );
+    assert.equal(groupOf(...calls).names, "agent-memory ×2");
+  });
+});

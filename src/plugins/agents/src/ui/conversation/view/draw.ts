@@ -29,7 +29,15 @@ import {
   type WorkedRow,
   type AgentTextRow,
 } from "#chat-view/rows.ts";
-import { INDENT as RESULT_IMAGE_INDENT, TOOL_TEXT, callFold, drawEdit, drawToolCall, moreFold } from "./draw-tools.ts";
+import {
+  INDENT as RESULT_IMAGE_INDENT,
+  TOOL_TEXT,
+  callFold,
+  codeFold,
+  drawEdit,
+  drawToolCall,
+  moreFold,
+} from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
 import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
 import { GAP as CARD_GAP, accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
@@ -376,6 +384,7 @@ function call(env: DrawEnv, row: ToolCallRow): Element {
     resultStamp(row.result),
     env.disclosure.isOpen(outputFold(row)),
     env.disclosure.isOpen(callFold(row)),
+    env.disclosure.isOpen(codeFold(row)),
     row.content.kind === "command" ? env.column : "",
   ];
   const drawn = blockOf(env, `call-${row.id}`, stamp, (scrolls) => drawCall({ ...env, scrolls }, row));

@@ -97,6 +97,31 @@ export type WebPageView = {
   durationMs: number | null;
 };
 
+/**
+ * A program a call ran: its language, as its name is written, its code, and the few words the agent wrote about it; null
+ * when it wrote none. What it answered is the call's result.
+ */
+export type ProgramView = { kind: "program"; language: string; code: string; about: string | null };
+
+/**
+ * A message the agent sent to another one: who to, the few words about it and its text, each null when the call holds
+ * none; whether it was sent and what was said of the sending, each null while nothing says.
+ */
+export type MessageView = {
+  kind: "message";
+  to: string;
+  about: string | null;
+  text: string | null;
+  sent: boolean | null;
+  answer: string | null;
+};
+
+/** Tools the agent asked to have loaded: what it asked for and the names of those loaded; null while nothing says. */
+export type LoadedToolsView = { kind: "loaded-tools"; query: string; names: readonly string[] | null };
+
+/** A tool of an MCP server: the server's name and the tool's, as the agent names them. */
+export type McpView = { kind: "mcp"; server: string; tool: string };
+
 /** Where a sub-agent is: at work, ended, or ended without finishing its task (an error, a stop). */
 export type SubAgentState = "running" | "done" | "failed";
 
@@ -140,7 +165,8 @@ export type DeniedView = { kind: "denied"; tool: string; subject: string };
 /**
  * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a search
  * of the web, a page read from it, a sub-agent started, questions to the person, a plan to approve, a call the person
- * denied, or another tool, which a view shows by its input and result.
+ * denied, a program run, a message to another agent, tools loaded, a tool of an MCP server, or another tool, which a
+ * view shows by its input and result.
  */
 export type ToolView =
   | EditView
@@ -153,6 +179,10 @@ export type ToolView =
   | QuestionsView
   | PlanView
   | DeniedView
+  | ProgramView
+  | MessageView
+  | LoadedToolsView
+  | McpView
   | { kind: "other" };
 
 /** A sub-agent of the conversation: the view of the call that started it, with the call's id. */

@@ -9,6 +9,7 @@
 // | read, search | named; an empty name                                    | the view; other                             |
 // | web          | a query, an address; none, blank, a number, left out    | the view; other                             |
 // | questions    | two, one that asks nothing between them; not a list     | answers by their place in the list; none    |
+// | mcp          | server and tool; "__" in the tool; one part empty       | split at the first "__"; other              |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -16,6 +17,7 @@ import {
   askedQuestions,
   commandView,
   counted,
+  mcpView,
   newFileView,
   readView,
   replacementHunks,
@@ -191,5 +193,22 @@ describe("the questions asked", () => {
       askedQuestions("One?", () => null),
       [],
     );
+  });
+});
+
+describe("the view of a tool of an MCP server", () => {
+  it('is its server and its tool, split at the first "__" after the prefix', () => {
+    assert.deepEqual(mcpView("mcp__a__b"), { kind: "mcp", server: "a", tool: "b" });
+    assert.deepEqual(mcpView("mcp__a__b__c"), { kind: "mcp", server: "a", tool: "b__c" });
+    assert.deepEqual(mcpView("mcp__plugin_agent-memory_agent-memory__memory_write"), {
+      kind: "mcp",
+      server: "plugin_agent-memory_agent-memory",
+      tool: "memory_write",
+    });
+  });
+
+  it("is other for a name that does not hold both parts", () => {
+    for (const name of ["mcp__a", "mcp____b", "mcp__a__", "mcp__", "Bash", "", "xmcp__a__b"])
+      assert.equal(mcpView(name), OTHER_VIEW, name);
   });
 });
