@@ -1,0 +1,11 @@
+GOOSE_PROVIDER: openai
+GOOSE_MODEL: fake-model
+OPENAI_HOST: http://127.0.0.1:8788
+GOOSE_MODE: approve
+GOOSE_TELEMETRY_ENABLED: false
+extensions:
+  developer:
+    enabled: true
+    type: builtin
+    name: developer
+    timeout: 900

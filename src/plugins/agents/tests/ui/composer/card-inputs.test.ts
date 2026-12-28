@@ -27,6 +27,7 @@ const card: Card = {
   notice: undefined,
   held: undefined,
   mode: "steer",
+  steers: true,
   queueable: false,
   queued: [],
 };

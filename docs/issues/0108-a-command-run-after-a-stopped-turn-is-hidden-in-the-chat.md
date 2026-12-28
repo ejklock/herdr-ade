@@ -2,7 +2,7 @@
 type: Issue
 title: A command run after a stopped turn is hidden in the chat
 description: After a turn stopped before the agent said anything, the chat folded the Interrupted line and a command the person ran next; both stay in sight.
-status: open
+status: closed
 timestamp: 2026-12-28T02:14:55Z
 ---
 

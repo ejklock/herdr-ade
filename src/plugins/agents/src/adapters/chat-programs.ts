@@ -39,6 +39,9 @@ export const PRIME_KEY = "prime-agent";
 /** The key of Kimi Code in Herdr's program table. */
 export const KIMI_KEY = "kimi";
 
+/** The key of goose in Herdr's program table. */
+export const GOOSE_KEY = "goose";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
@@ -55,6 +58,7 @@ export const CHAT_PROGRAM_KEYS = [
   OH_MY_PI_KEY,
   PRIME_KEY,
   KIMI_KEY,
+  GOOSE_KEY,
 ] as const;
 
 /** The key of a program the chat has an adapter for. */

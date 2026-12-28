@@ -122,3 +122,5 @@ export const requestAdapterFor = (): RequestAdapter | undefined => requests.adap
 export const stopKeysFor = (): readonly string[] | undefined => undefined;
 /** The bench's program takes a shell command with its prefix before it. */
 export const shellKeysFor = (): readonly string[] | undefined => undefined;
+/** The bench's program takes a message while it works. */
+export const holdsMessagesFor = (): boolean => false;

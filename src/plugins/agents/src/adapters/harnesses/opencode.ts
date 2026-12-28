@@ -19,7 +19,12 @@ export const openCode: HarnessAdapter = {
       ...boundByChoice(OPENCODE_BIND, OPENCODE_CHOICE, wiring),
       newConversation: () => new OpenCodeConversation(),
       follow: (target, database, session) =>
-        createRowsFollower(wiring.runners, target, { database, session }, { clock: wiring.clock }),
+        createRowsFollower(
+          wiring.runners,
+          target,
+          { command: "opencode-rows", database, session },
+          { clock: wiring.clock },
+        ),
       commands: async () => ({ kind: "unknown", reason: "OpenCode's commands are not listed to the chat" }),
     }),
   },

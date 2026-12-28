@@ -120,7 +120,7 @@ class Rig {
   readonly clock = new ManualClock();
   readonly published: UsageSnapshot[] = [];
   readonly binds: BindableTerminal[] = [];
-  readonly follows: { target: HelperTarget; transcript: string }[] = [];
+  readonly follows: { target: HelperTarget; transcript: string; session: string }[] = [];
   readonly tallies: CountingTally[] = [];
   /** What tells each tally the size of the model's context. */
   readonly windowSizes: (() => number | undefined)[] = [];
@@ -153,8 +153,8 @@ class Rig {
         this.binds.push(terminal);
         return Promise.resolve((this.bindings.length > 1 ? this.bindings.shift() : this.bindings[0]) ?? bound);
       },
-      follow: (target, transcript) => {
-        this.follows.push({ target, transcript });
+      follow: (target, transcript, session) => {
+        this.follows.push({ target, transcript, session });
         const follower = this.followers.length > 1 ? this.followers.shift() : this.followers[0];
         if (follower === undefined) throw new Error("no follower scripted");
         return follower;
@@ -271,7 +271,7 @@ describe("the usage watch of an agent that records its usage in its transcript",
       turn: 0,
     });
     assert.deepEqual(rig.follows, [
-      { target: { terminal: "box/t4", machine: "box", local: false }, transcript: TRANSCRIPT },
+      { target: { terminal: "box/t4", machine: "box", local: false }, transcript: TRANSCRIPT, session: SESSION },
     ]);
     rig.watch?.close();
   });

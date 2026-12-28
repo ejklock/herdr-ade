@@ -50,6 +50,8 @@ type Setup = {
   shell: { keys: readonly string[] | undefined };
   /** What the person chose Enter to do while the agent works. */
   chosen: { mode: SendMode };
+  /** Whether the terminals' program takes no message while it works. */
+  holds: { messages: boolean };
 };
 
 /** `runTimers` runs each action the composer asks to run later at the next turn of the event loop, instead of leaving it to the test. */
@@ -66,11 +68,13 @@ function setup(runTimers = false): Setup {
   const stop: Setup["stop"] = { keys: undefined };
   const shell: Setup["shell"] = { keys: undefined };
   const chosen: Setup["chosen"] = { mode: "steer" };
+  const holds: Setup["holds"] = { messages: false };
   const composer = new Composer({
     sendMode: () => chosen.mode,
     promptReader: () => prompt.reader,
     stopKeys: () => stop.keys,
     shellKeys: () => shell.keys,
+    holdsMessages: () => holds.messages,
     now: () => clock.now,
     pickFiles: async () => {
       if (picker.next instanceof Error) throw picker.next;
@@ -104,6 +108,7 @@ function setup(runTimers = false): Setup {
     stop,
     shell,
     chosen,
+    holds,
   };
 }
 
@@ -2414,6 +2419,79 @@ describe("a message typed while the agent works", () => {
   });
 });
 
+describe("a message for an agent that takes none while it works", () => {
+  const holding = () => {
+    const made = setup();
+    made.holds.messages = true;
+    return made;
+  };
+  const queuedIn = (composer: Composer, status: Status) =>
+    composer.card("t1", status).queued.map(({ text, waits }) => [text, waits]);
+
+  it("waits for the turn to end, whichever key is pressed and whatever the person chose", async () => {
+    for (const mode of ["steer", "queue"] as const) {
+      const { composer, calls, chosen } = holding();
+      chosen.mode = mode;
+      for (const press of ["submit", "submitOther", "press"] as const) {
+        composer.edit("t1", press);
+        await composer[press]("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+      }
+      assert.deepEqual(calls, [], mode);
+      const waiting = [
+        ["submit", true],
+        ["submitOther", true],
+        ["press", true],
+      ];
+      assert.deepEqual(queuedIn(composer, "working"), waiting);
+      assert.equal(composer.card("t1", "working").steers, false);
+    }
+  });
+
+  it("goes out one a turn once each has ended, and at once to an idle agent", async () => {
+    const { composer, calls } = holding();
+    for (const text of ["one", "two"]) {
+      composer.edit("t1", text);
+      await composer.submit("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+    }
+    await turnEnds(composer);
+    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "one"]]);
+    await turnEnds(composer);
+    assert.equal(sendsOf(calls).length, 2);
+    composer.edit("t1", "three");
+    await composer.submit("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    assert.equal(sendsOf(calls).length, 3);
+  });
+
+  it("is not sent by Send now while the agent works, and is once it is idle", async () => {
+    const { composer, calls } = holding();
+    composer.edit("t1", "one");
+    await composer.submit("t1", composer.draft("t1"), "send", "working", BANG, view(EARLIER));
+    const id = composer.card("t1", "working").queued[0]?.id ?? 0;
+    await composer.sendQueuedNow("t1", id, "working", view(EARLIER));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(queuedIn(composer, "idle"), [["one", false]]);
+    await composer.sendQueuedNow("t1", id, "idle", view(EARLIER));
+    assert.equal(sendsOf(calls).length, 1);
+  });
+
+  it("does not follow the send in flight, whose turn it would be typed into", async () => {
+    const { composer, calls, answer } = holding();
+    const sending = held();
+    answer.next = sending.answer;
+    composer.edit("t1", "one");
+    const first = composer.submit("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    await settle();
+    composer.edit("t1", "two");
+    await composer.submit("t1", composer.draft("t1"), "send", "idle", BANG, view(EARLIER));
+    sending.release();
+    answer.next = OK;
+    await first;
+    assert.deepEqual(sendsOf(calls), [["send", "t1", "--", "one"]]);
+    await turnEnds(composer);
+    assert.equal(sendsOf(calls).length, 2);
+  });
+});
+
 describe("the queued messages when the turn ends", () => {
   async function queued(composer: Composer, ...messages: string[]): Promise<void> {
     for (const text of messages) {
@@ -3584,6 +3662,7 @@ describe("the buttons of a queued row", () => {
     files: [],
     state,
     issued,
+    waits: false,
   });
 
   it("keep the usual text and all three buttons while the row waits", () => {
@@ -3593,6 +3672,11 @@ describe("the buttons of a queued row", () => {
       remove: true,
       sendNow: true,
     });
+  });
+
+  it("offer no Send now for a message that has to wait for the turn to end", () => {
+    const shown = queuedActions({ ...row("waiting"), waits: true });
+    assert.deepEqual(shown, { ...queuedActions(row("waiting")), sendNow: false });
   });
 
   it("say the message goes next, with no Send now, while it follows the send in flight", () => {
@@ -3752,18 +3836,26 @@ describe("forgetting the terminals that closed", () => {
 describe("the field's placeholder", () => {
   it("names the agent and the two keys while it works, swapped with the choice", () => {
     assert.equal(
-      fieldPlaceholder({ queueable: true, mode: "steer" }, "Claude Code", "⌘"),
+      fieldPlaceholder({ queueable: true, steers: true, mode: "steer" }, "Claude Code", "⌘"),
       "Message Claude Code — Enter to steer, ⌘Enter to queue",
     );
     assert.equal(
-      fieldPlaceholder({ queueable: true, mode: "queue" }, "Claude Code", "Ctrl+"),
+      fieldPlaceholder({ queueable: true, steers: true, mode: "queue" }, "Claude Code", "Ctrl+"),
       "Message Claude Code — Enter to queue, Ctrl+Enter to steer",
     );
   });
 
+  it("names the one thing Enter does for an agent that takes no message while it works", () => {
+    for (const mode of ["steer", "queue"] as const)
+      assert.equal(
+        fieldPlaceholder({ queueable: true, steers: false, mode }, "goose", "⌘"),
+        "Message goose — Enter to queue",
+      );
+  });
+
   it("is the usual one when no message can wait", () => {
     assert.equal(
-      fieldPlaceholder({ queueable: false, mode: "queue" }, "Claude Code", "⌘"),
+      fieldPlaceholder({ queueable: false, steers: true, mode: "queue" }, "Claude Code", "⌘"),
       "Ask anything. @ files, / commands",
     );
   });

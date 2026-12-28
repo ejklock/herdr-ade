@@ -46,6 +46,12 @@ describe("the keys pressed in a terminal", () => {
     assert.equal(readsOf("claude").shellKeys("t1"), undefined);
     assert.equal(listed().reads.shellKeys("gone"), undefined);
   });
+
+  it("wait for the end of its turn, when they are a message, for a program that takes none while it works", () => {
+    assert.equal(readsOf("goose").holdsMessages("t1"), true);
+    assert.equal(readsOf("claude").holdsMessages("t1"), false);
+    assert.equal(listed().reads.holdsMessages("gone"), false);
+  });
 });
 
 describe("the branch the drawing shows", () => {

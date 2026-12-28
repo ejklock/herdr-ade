@@ -8,6 +8,7 @@ import {
   CHAT_PROGRAM_KEYS,
   CODEX_KEY,
   COPILOT_KEY,
+  GOOSE_KEY,
   GROK_KEY,
   OPENCODE_KEY,
   hasChatAdapter,
@@ -16,6 +17,7 @@ import {
 import {
   adapterChooser,
   harnessFor,
+  holdsMessagesFor,
   promptReaderFor,
   requestAdapterFor,
   shellKeysFor,
@@ -52,7 +54,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok, Antigravity, PiG, oh-my-pi and Prime by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok, Antigravity, PiG, oh-my-pi, Prime, Kimi and goose by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -67,6 +69,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("grok"), undefined);
     assert.notEqual(choose("antigravity"), undefined);
     assert.notEqual(choose("kimi"), undefined);
+    assert.notEqual(choose(GOOSE_KEY), undefined);
     for (const key of ["pig", "omp", "prime-agent"]) assert.notEqual(choose(key), undefined, key);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
@@ -409,22 +412,22 @@ describe("the session adapter the chat view chooses for Pi", () => {
 });
 
 describe("the keys that stop a program's turn", () => {
-  it("are two presses of Esc for OpenCode, Ctrl+C for Copilot and Grok, and Herdr's own stop for every other program", () => {
+  it("are two presses of Esc for OpenCode, Ctrl+C for Copilot, Grok and goose, and Herdr's own stop for every other program", () => {
     const named = CHAT_PROGRAM_KEYS.filter((key) => stopKeysFor(key) !== undefined);
-    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY, GROK_KEY]);
-    assert.deepEqual(named.map(stopKeysFor), [["esc", "esc"], ["ctrl+c"], ["ctrl+c"]]);
+    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY, GROK_KEY, GOOSE_KEY]);
+    assert.deepEqual(named.map(stopKeysFor), [["esc", "esc"], ["ctrl+c"], ["ctrl+c"], ["ctrl+c"]]);
     for (const key of ["", "shell"]) assert.equal(stopKeysFor(key), undefined, key);
   });
 });
 
 describe("the keys that have a program take a shell command", () => {
-  it("are those of an exclamation mark for Grok, an empty list for Antigravity, and nothing for every program that takes one pasted", () => {
+  it("are those of an exclamation mark for Grok, an empty list for Antigravity and goose, and nothing for every program that takes one pasted", () => {
     assert.deepEqual(
       CHAT_PROGRAM_KEYS.filter((key) => shellKeysFor(key) !== undefined),
-      [GROK_KEY, ANTIGRAVITY_KEY],
+      [GROK_KEY, ANTIGRAVITY_KEY, GOOSE_KEY],
     );
     assert.deepEqual(shellKeysFor(GROK_KEY), ["shift+1"]);
-    assert.deepEqual(shellKeysFor(ANTIGRAVITY_KEY), []);
+    for (const key of [ANTIGRAVITY_KEY, GOOSE_KEY]) assert.deepEqual(shellKeysFor(key), []);
     assert.equal(shellKeysFor("shell"), undefined);
   });
 });
@@ -472,5 +475,32 @@ describe("the session adapter the chat view chooses for OpenCode", () => {
     assert.deepEqual([promptReaderFor(OPENCODE_KEY), requestAdapterFor(OPENCODE_KEY)], [undefined, undefined]);
     assert.equal((await adapter?.commands({ on: null, folder: "/work", foreground: null }))?.kind, "unknown");
     assert.deepEqual(harnessFor(OPENCODE_KEY)?.newConversation().turns(), []);
+  });
+});
+
+describe("the programs that take no message while they work", () => {
+  it("are goose alone, which makes one of those typed meanwhile", () => {
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(holdsMessagesFor), [GOOSE_KEY]);
+    assert.equal(holdsMessagesFor("shell"), false);
+  });
+});
+
+describe("the adapter of goose", () => {
+  const DATABASE = "/home/me/.local/share/goose/sessions/sessions.db";
+  const target = { terminal: "t4", machine: null, local: true };
+
+  it("follows one session of goose's database, for the chat and for its usage", async () => {
+    const { runners, runs } = fakeRunners(() => ({
+      kind: "ran",
+      code: 0,
+      stdout: "C\t0\t0\t0\t-\t-\t0\n",
+      stderr: "",
+    }));
+    const follower = adapterChooser(runners, clock, noExec)(GOOSE_KEY)?.follow(target, DATABASE, "20261228_1");
+    const opened = await follower?.open();
+    follower?.close();
+    assert.equal(opened?.kind, "lines");
+    assert.deepEqual(runs[0]?.args.slice(0, 3), ["goose-rows", DATABASE, "20261228_1"]);
+    assert.notEqual(harnessFor(GOOSE_KEY)?.usage, undefined);
   });
 });

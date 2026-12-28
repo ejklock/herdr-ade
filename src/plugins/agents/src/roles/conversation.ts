@@ -182,6 +182,7 @@ function sharedComposer(): SharedComposer {
     promptReader: reads.promptReader,
     stopKeys: reads.stopKeys,
     shellKeys: reads.shellKeys,
+    holdsMessages: reads.holdsMessages,
     sendMode: () => sendMode(layoutOptions()),
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),
@@ -317,7 +318,10 @@ export default class ChatView extends View {
     });
     const link = linkSession({ hc, adapterFor: adapterChooser(runners, clock, exec, choices), exec, clock, worksIn });
     const images = linkImages({ runners, exec, writeTextFile, appHome, token: uniqueName, sleep: clock.sleep });
-    const field = makeComposerField(fieldPlaceholder({ queueable: false, mode: "steer" }, "", ""), FIELD_MAX_ROWS);
+    const field = makeComposerField(
+      fieldPlaceholder({ queueable: false, steers: true, mode: "steer" }, "", ""),
+      FIELD_MAX_ROWS,
+    );
     const macOS = window()?.platform === "macos";
     const focusWatch = new FocusWatch();
     const paneToken = uniqueName();

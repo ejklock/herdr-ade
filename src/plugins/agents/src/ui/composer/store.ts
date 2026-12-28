@@ -59,6 +59,8 @@ export type ComposerDeps = {
   stopKeys?(terminal: string): readonly string[] | undefined;
   /** The keys that have the program in the terminal take the next line as a shell command; empty for one that takes none from here, undefined, or absent, for one that takes it with its prefix before it. */
   shellKeys?(terminal: string): readonly string[] | undefined;
+  /** Whether the program in the terminal takes no message while it works, so each waits for the turn to end; not so when absent. */
+  holdsMessages?(terminal: string): boolean;
 };
 
 /**
@@ -104,6 +106,8 @@ export type Card = {
   mode: SendMode;
   /** Whether a message can wait for the turn to end: the agent works and shell mode, whose commands are never queued, is off. */
   queueable: boolean;
+  /** Whether a message can go into the turn that runs now; when not, both keys queue it. */
+  steers: boolean;
   /** The messages waiting for the turn to end, oldest first. */
   queued: readonly QueuedRow[];
 };
@@ -115,10 +119,17 @@ export type Card = {
 export type QueuedState = "waiting" | "next" | "sending" | "unknown";
 
 /**
- * A queued message as the card lists it: the text, the names of its files, where it stands and whether its `hc send` was
- * issued, which is when the message may start to land.
+ * A queued message as the card lists it: the text, the names of its files, where it stands, whether its `hc send` was
+ * issued, which is when the message may start to land, and whether it has to wait for the turn that runs now to end.
  */
-export type QueuedRow = { id: number; text: string; files: readonly string[]; state: QueuedState; issued: boolean };
+export type QueuedRow = {
+  id: number;
+  text: string;
+  files: readonly string[];
+  state: QueuedState;
+  issued: boolean;
+  waits: boolean;
+};
 
 const QUEUED_NOTE = "Queued · sends when the turn ends";
 const NEXT_NOTE = "Queued · sends next";
@@ -129,7 +140,7 @@ const UNKNOWN_NOTE = "May have been sent · check the terminal";
 export type QueuedActions = { note: string; edit: boolean; remove: boolean; sendNow: boolean };
 
 /**
- * The note and the buttons of a queued row. A row that waits has all three buttons, and one that is next after the send
+ * The note and the buttons of a queued row. A row that waits has all three buttons, with no Send now for an agent that takes no message while it works, and one that is next after the send
  * in flight has no Send now, as it goes by itself. One whose send is being made ready
  * can only be removed, which stops it; once `hc send` was issued it has none, as the message may be about to land, and
  * one whose send went unanswered for long can only be removed: the message may be in the terminal already.
@@ -141,7 +152,7 @@ export function queuedActions(row: QueuedRow): QueuedActions {
   if (row.state === "sending") return { note: SENDING_NOTE, edit: false, remove: !row.issued, sendNow: false };
   if (row.state === "unknown") return { note: UNKNOWN_NOTE, edit: false, remove: true, sendNow: false };
   if (row.state === "next") return { note: NEXT_NOTE, edit: true, remove: true, sendNow: false };
-  return { note: QUEUED_NOTE, edit: true, remove: true, sendNow: true };
+  return { note: QUEUED_NOTE, edit: true, remove: true, sendNow: !row.waits };
 }
 
 const IDLE_PLACEHOLDER = "Ask anything. @ files, / commands";
@@ -151,15 +162,24 @@ const OTHER_MODE: Record<SendMode, SendMode> = { steer: "queue", queue: "steer" 
  * What the empty field says: how to message the agent and which key does what while it works, or the usual line when
  * no message can be queued.
  *
- * @param {Pick<Card, "queueable" | "mode">} card - Whether a message can be queued, and what Enter does.
+ * @param {Pick<Card, "queueable" | "steers" | "mode">} card - Whether a message can be queued or go into the turn, and what Enter does.
  * @param {string} agent - The agent's name.
  * @param {string} modifier - How the key held with Enter is written, such as `⌘` or `Ctrl+`.
  * @returns {string} The placeholder.
  */
-export function fieldPlaceholder(card: Pick<Card, "queueable" | "mode">, agent: string, modifier: string): string {
+export function fieldPlaceholder(
+  card: Pick<Card, "queueable" | "steers" | "mode">,
+  agent: string,
+  modifier: string,
+): string {
   if (!card.queueable) return IDLE_PLACEHOLDER;
+  if (!card.steers) return `Message ${agent} — Enter to queue`;
   return `Message ${agent} — Enter to ${card.mode}, ${modifier}Enter to ${OTHER_MODE[card.mode]}`;
 }
+
+/** Whether a send waits for the turn to end; `other` says that it was pressed with the key held with Enter. */
+const queues = ({ queueable, steers, mode }: Card, other: boolean): boolean =>
+  queueable && (!steers || (mode === "queue") !== other);
 
 /**
  * How the key held with Enter is written in the field's placeholder.
@@ -619,6 +639,8 @@ export class Composer {
     const stop = showsStop(status, filled);
     const stopWaits = this.stopped.has(terminal);
     const stopping = stop && stopWaits;
+    // Asked only of an agent that works, as the answer reads the app's list of terminals and a card is asked for at every look.
+    const waits = status === "working" && this.holdsMessages(terminal);
     return {
       button: stop ? "stop" : "send",
       enabled:
@@ -634,14 +656,20 @@ export class Composer {
       held: heldNotice(entry.held, entry.heldFor !== undefined),
       mode: this.deps.sendMode(),
       queueable: status === "working" && !entry.shell,
+      steers: !waits,
       queued: this.queue.list(terminal).map(({ id, text, files }) => ({
         id,
         text,
         files: files.map((file) => file.name),
         state: this.stateOf(terminal, id),
         issued: this.issuedFor(terminal, id),
+        waits,
       })),
     };
+  }
+
+  private holdsMessages(terminal: string): boolean {
+    return this.deps.holdsMessages?.(terminal) === true;
   }
 
   /**
@@ -994,7 +1022,7 @@ export class Composer {
     const card = this.cardTaking(terminal, text, button, status);
     if (card === undefined) return;
     const entry = this.entry(terminal);
-    if (card.button === "send" && card.queueable && (card.mode === "queue") !== other) {
+    if (card.button === "send" && queues(card, other)) {
       this.queueDraft(terminal, entry, text, true);
       return;
     }
@@ -1003,8 +1031,7 @@ export class Composer {
       return;
     }
     if (this.inFlight.has(terminal)) {
-      const { id } = this.queueDraft(terminal, entry, text, status === "working");
-      entry.following = [...entry.following, { id, status, shown }];
+      this.queueBehindSend(terminal, entry, text, status, shown);
       return;
     }
     const send = this.takeOut(terminal, entry, text, card.shell ? shellPrefix : undefined, shown, policy);
@@ -1024,6 +1051,22 @@ export class Composer {
       true,
     );
     await this.sendFollowing(terminal, entry);
+  }
+
+  /**
+   * Queues a message pressed while a send is in flight: it goes out as soon as that one landed, or, to an agent that takes none
+   * while it works, once the turn that one starts has ended.
+   */
+  private queueBehindSend(
+    terminal: string,
+    entry: Entry,
+    text: string,
+    status: Status | undefined,
+    shown: Shown | undefined,
+  ): void {
+    const waits = this.holdsMessages(terminal);
+    const { id } = this.queueDraft(terminal, entry, text, waits || status === "working");
+    if (!waits) entry.following = [...entry.following, { id, status, shown }];
   }
 
   /** Sends the next message pressed during the send that just landed, which sends the one after it in turn; one removed or edited meanwhile is passed over. */
@@ -1415,6 +1458,7 @@ export class Composer {
     policy: PromptPolicy,
   ): Promise<void> {
     if (status === "blocked" || this.inFlight.has(terminal)) return;
+    if (status === "working" && this.holdsMessages(terminal)) return;
     const message = this.queue.list(terminal).find((candidate) => candidate.id === id);
     if (message === undefined) return;
     this.dropHeldNotice(this.entry(terminal), id);

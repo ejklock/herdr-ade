@@ -91,13 +91,30 @@ describe("a message sent and shown as pending", () => {
     assert.deepEqual(texts(drawnRows(pending, T, shown(typed), AT + 1)), ["hello"]);
   });
 
-  it("stays when a turn with the same text started at or before the baseline", () => {
+  it("stays when a turn with the same text was held at the press or started before the baseline", () => {
     const pending = new PendingMessages();
     const before = [turn("t1", "hello", 100, 200)];
     pending.record(T, sent("hello"), shown(before));
     assert.deepEqual(texts(drawnRows(pending, T, shown(before), AT + 1)), ["hello"]);
-    const equal = [...before, turn("t2", "hello", 200)];
-    assert.deepEqual(texts(drawnRows(pending, T, shown(equal), AT + 2)), ["hello"]);
+    const earlierPage = [turn("t0", "hello", 199), ...before];
+    assert.deepEqual(texts(drawnRows(pending, T, shown(earlierPage), AT + 2)), ["hello"]);
+  });
+
+  it("lands on a turn that came at the baseline itself, as for an agent that times its messages by the second", () => {
+    const pending = new PendingMessages();
+    const before = [turn("t1", "hello", 2000), turn("t2", "hello", 2000)];
+    pending.record(T, sent("hello"), shown(before));
+    assert.deepEqual(texts(drawnRows(pending, T, shown(before), AT + 1)), ["hello"]);
+    assert.deepEqual(drawnRows(pending, T, shown([...before, turn("t3", "hello", 2000)]), AT + 2), []);
+  });
+
+  it("goes once the conversation it was sent in was emptied, as by a command that clears it", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("/clear"), shown([turn("t1", "earlier", 100, 200)]));
+    assert.deepEqual(pending.rows(T, shown([]), AT + 1), []);
+    assert.deepEqual(drawnRows(pending, T, shown([]), AT + 1), []);
+    pending.record(T, sent("next"), shown([]));
+    assert.deepEqual(texts(drawnRows(pending, T, shown([]), AT + 2)), ["next"]);
   });
 
   it("stays when the same text is in a turn that has no start time", () => {

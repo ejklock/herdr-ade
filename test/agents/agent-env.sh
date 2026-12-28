@@ -1,12 +1,12 @@
 #!/bin/bash
 # Sourced inside the container: gives each agent its own fake model server and its provider config, with a dummy
-# key and no network. Ports: Claude Code 8787, Pi, the agents of its format and Kimi Code 8788, OpenCode 8789, Codex 8790, Gemini 8791, Copilot 8792, Grok 8793, Antigravity 8794 (the container's own loopback). `opencode2` is
+# key and no network. Ports: Claude Code 8787, Pi, the agents of its format, Kimi Code and goose 8788, OpenCode 8789, Codex 8790, Gemini 8791, Copilot 8792, Grok 8793, Antigravity 8794 (the container's own loopback). `opencode2` is
 # OpenCode 2.x, which names its shell tool otherwise.
 export HOME=/root
 WORK=/work
 # shellcheck disable=SC2034 # read by turn.sh and herdr.sh, which source this file
 PROMPT=$(node -p 'require("/agents/replies.json").prompt')
-declare -A PORT=([claude]=8787 [pi]=8788 [prime]=8788 [kimi]=8788 [opencode]=8789 [opencode2]=8789 [codex]=8790 [gemini]=8791 [copilot]=8792 [grok]=8793 [antigravity]=8794)
+declare -A PORT=([claude]=8787 [pi]=8788 [prime]=8788 [kimi]=8788 [goose]=8788 [opencode]=8789 [opencode2]=8789 [codex]=8790 [gemini]=8791 [copilot]=8792 [grok]=8793 [antigravity]=8794)
 
 # serve <agent>: starts the fake server with that agent's canned replies and waits until it answers.
 serve() {
@@ -37,6 +37,7 @@ configure() {
       # Gemini reads its key and its server from the environment or from this file; a terminal does not inherit the app's.
       printf 'GEMINI_API_KEY=%s\nGOOGLE_GEMINI_BASE_URL=%s\n' fake-key-for-the-fake-model-server "http://127.0.0.1:${PORT[gemini]}" > "$HOME/.gemini/.env" ;;
     copilot) mkdir -p "$HOME/.copilot"; cp /agents/copilot/config.json "$HOME/.copilot/config.json" ;;
+    goose) mkdir -p "$HOME/.config/goose"; cp /agents/goose/config.yaml "$HOME/.config/goose/config.yaml" ;;
     grok) mkdir -p "$HOME/.grok"; cp /agents/grok/config.toml "$HOME/.grok/config.toml" ;;
     antigravity)
       mkdir -p "$HOME/.gemini/antigravity-cli/cache"

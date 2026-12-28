@@ -1,9 +1,10 @@
 //! `opencode-sessions`: the sessions of a folder for a person to choose from, when the terminal's title does not tell the one
 //! on screen. The newest come first; a sub-agent's is left out, since a person opens the session that started it.
 
-use super::store::{Opened, failed, open, sql};
+use super::store::{open, sql};
 use crate::failure::Failure;
 use crate::session_list::{Folder, Listed, count, start_of};
+use crate::sqlite::{Opened, failed};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use std::io::Write;
