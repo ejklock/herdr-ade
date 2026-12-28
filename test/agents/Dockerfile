@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code, goose and Crush, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code, goose, Crush and Hermes, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -190,5 +190,22 @@ RUN mkdir -p /opt/crush \
  && echo "${CRUSH_SHA256}  /tmp/crush.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/crush.tar.gz -C /opt/crush --strip-components 1 \
  && rm /tmp/crush.tar.gz && chmod -R a+rX /opt/crush && test -x /opt/crush/crush
+
+# Hermes from the archive of its tag, with the packages of its lock file and a Python of its own, which the image has none of
+# the right version of: uv reads both sums from what it was released with.
+ARG UV_VERSION=0.13.5
+ARG UV_SHA256=f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
+ARG HERMES_VERSION=1.1.2
+ARG HERMES_SHA256=286541abb2def8b508cc7b0e795efe30412b5e907cb4fb608f2a2d6c79ec908e
+RUN mkdir -p /opt/hermes \
+ && curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz \
+ && echo "${UV_SHA256}  /tmp/uv.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/uv.tar.gz -C /tmp --strip-components=1 uv-x86_64-unknown-linux-gnu/uv \
+ && curl -fsSL "https://github.com/NousResearch/hermes-agent/archive/refs/tags/v${HERMES_VERSION}.tar.gz" -o /tmp/hermes.tar.gz \
+ && echo "${HERMES_SHA256}  /tmp/hermes.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/hermes.tar.gz -C /opt/hermes --strip-components 1 --no-same-owner \
+ && cd /opt/hermes && export UV_NO_CONFIG=1 UV_PYTHON_INSTALL_DIR=/opt/python UV_CACHE_DIR=/tmp/uv-cache UV_LINK_MODE=copy \
+ && /tmp/uv sync --frozen --no-dev --python 3.14 \
+ && rm -rf /tmp/uv /tmp/uv.tar.gz /tmp/uv-cache /tmp/hermes.tar.gz && chmod -R a+rX /opt/hermes /opt/python
 
 COPY serve.mjs /opt/fake-server/serve.mjs

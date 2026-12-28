@@ -1,0 +1,12 @@
+model:
+  provider: custom
+  base_url: http://127.0.0.1:8788/v1
+  default: fake-model
+  api_key: fake-key-for-the-fake-model-server
+  context_length: 128000
+# Unanswered, the question of whether to share metrics takes the first message.
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
