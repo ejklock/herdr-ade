@@ -1420,6 +1420,36 @@ esc_interrupts() {
   wait_for "the card to show Send again after Esc" 30 send_is_back || echo "card: the tree did not show Send again within 30 s of the Esc (the transcript proves the interrupt)"
 }
 
+# press_card_button <label> <button name> <x> <y>: the button is found by its name and pressed through the tree, as a screen
+# reader does (the tree goes empty for ten seconds or so at times, and at others for minutes after a press, so the wait is
+# 30 s); when the tree stays empty the button is clicked at x, y where the shots place it, and the log says which way it went.
+press_card_button() {
+  if timeout 60 python3 /agents/atspi.py press "$2" 30; then
+    echo "$1: pressed through the accessibility tree"
+  else
+    echo "$1: the accessibility tree was empty, so the button was clicked"
+    at_chat "$3" "$4"
+    sleep 0.5
+    xdotool click 1
+    sleep 1
+    at_chat $((WINDOW_W / 2)) 300
+  fi
+}
+
+# press_until <seconds> <what> <label> <button name> <x> <y> <command...>: presses a card's button and waits for the command
+# to hold. The app can take a press through the tree and do nothing with it, when it draws the button anew meanwhile, so a
+# press with no effect is made once more, and the log says so. For a button that is safe to press twice.
+press_until() {
+  local seconds=$1 what=$2
+  local -a button=("${@:3:4}")
+  shift 6
+  press_card_button "${button[@]}"
+  wait_for "$what" "$seconds" "$@" && return 0
+  echo "${button[0]}: the press had no effect, so it is made again"
+  press_card_button "${button[@]}"
+  wait_for "$what" "$seconds" "$@"
+}
+
 check_input_card() {
 # --- The input card, under the conversation. Everything goes through the keyboard and the accessibility tree, as a
 # person or a screen reader would: the field has the keyboard when the chat is shown, and Send and Stop are buttons the
@@ -1558,10 +1588,8 @@ if [ "$SPINNING" -lt 5 ]; then
   exit 1
 fi
 echo "tab: a spinner turns while the agent works, shown as a chat ($SPINNING pixels of the tabs changed)"
-PRESSED=0
-timeout 90 python3 /agents/atspi.py press "Stop" 60 || PRESSED=$?
-if ! wait_for "Claude Code's transcript to record the interrupt" 60 grep -q 'Request interrupted by user' "$SECOND"; then
-  echo "the transcript holds no interrupt after Stop was pressed (the press ended with $PRESSED, the card is $(card_button "Stop" 1 && echo "still at Stop" || echo "past Stop"))" >&2
+if ! press_until 30 "Claude Code's transcript to record the interrupt" "stop" "Stop" 1303 816 grep -q 'Request interrupted by user' "$SECOND"; then
+  echo "the transcript holds no interrupt after Stop was pressed (the card is $(card_button "Stop" 1 && echo "still at Stop" || echo "past Stop"))" >&2
   exit 1
 fi
 echo "transcript: the interrupt is recorded"
@@ -1694,36 +1722,6 @@ request_card_scenario() {
   sleep 2
   card_shot "$SHOTS/request-answered.png"
   echo "shot: request-answered.png (the conversation's \"Asked 2 questions\" row with each answer)"
-}
-
-# press_card_button <label> <button name> <x> <y>: the button is found by its name and pressed through the tree, as a screen
-# reader does (the tree goes empty for ten seconds or so at times, and at others for minutes after a press, so the wait is
-# 30 s); when the tree stays empty the button is clicked at x, y where the shots place it, and the log says which way it went.
-press_card_button() {
-  if timeout 60 python3 /agents/atspi.py press "$2" 30; then
-    echo "$1: pressed through the accessibility tree"
-  else
-    echo "$1: the accessibility tree was empty, so the button was clicked"
-    at_chat "$3" "$4"
-    sleep 0.5
-    xdotool click 1
-    sleep 1
-    at_chat $((WINDOW_W / 2)) 300
-  fi
-}
-
-# press_until <seconds> <what> <label> <button name> <x> <y> <command...>: presses a card's button and waits for the command
-# to hold. The app can take a press through the tree and do nothing with it, when it draws the button anew meanwhile, so a
-# press with no effect is made once more, and the log says so. For a button that is safe to press twice.
-press_until() {
-  local seconds=$1 what=$2
-  local -a button=("${@:3:4}")
-  shift 6
-  press_card_button "${button[@]}"
-  wait_for "$what" "$seconds" "$@" && return 0
-  echo "${button[0]}: the press had no effect, so it is made again"
-  press_card_button "${button[@]}"
-  wait_for "$what" "$seconds" "$@"
 }
 
 check_shell_mark() {
@@ -3204,7 +3202,8 @@ sleep 3
 # moves, and only the main conversation taking the sub-agent's place changes it. The tree's names are logged as well.
 card_shot "$SHOTS/card-subagents-before-esc.png"
 app_do pane.focus "{\"pane\":\"$SUB_CHAT_PANE\"}" > /dev/null
-sleep 1
+wait_for "the focus to arrive at the first chat pane" 15 probe_holds "d.focused && d.focused.pane === \"$SUB_CHAT_PANE\"" || sub_agents_fail "pane.focus did not give the first chat pane the focus"
+sleep 2
 xdotool key Escape
 sleep 1.5
 card_shot "$SHOTS/card-subagents-done.png"
