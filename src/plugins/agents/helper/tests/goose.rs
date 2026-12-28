@@ -7,7 +7,7 @@
 //! | not of the process      | before the start, long after it, another folder, a sub-agent's      | "can't tell" and the database    |
 //! | two at once             | two of the folder within the same seconds                           | "can't tell" and both            |
 //! | another goose           | one the log of another start tells, before and after                | still its own                    |
-//! | `/new`                  | one more of the folder that no start tells                          | "can't tell", the newest first   |
+//! | `/new`                  | one more of the folder that no start tells                          | "newer", then the newest first   |
 //! | resumed                 | by id, by name, of a file; a name two have; the latest              | that one; "can't tell"           |
 //! | a copy                  | `--fork` of one named                                               | the new one                      |
 //! | where the database is   | `GOOSE_PATH_ROOT`, `XDG_DATA_HOME`; a relative root; no file        | read there; "can't tell" alone   |
@@ -212,7 +212,7 @@ fn a_session_another_goose_started_with_is_not_taken_for_one_this_one_went_on_to
     home.session("20261228_1", at).session("20261228_2", at + 21);
     assert_eq!(goose.told(), home.found("20261228_1"));
     home.session("20261228_3", at + 41);
-    assert_eq!(goose.told(), home.untold(&["20261228_3", "20261228_1"]), "one that is resumed makes none");
+    assert_eq!(goose.told(), home.untold(&["newer", "20261228_3", "20261228_1"]), "one that is resumed makes none");
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn after_a_new_session_of_the_same_process_none_is_told() {
     let home = Home::new();
     let goose = home.goose(&["session"]);
     home.started(goose.started, "new").session("20261228_1", goose.started).session("20261228_2", goose.started + 30);
-    assert_eq!(goose.told(), home.untold(&["20261228_2", "20261228_1"]));
+    assert_eq!(goose.told(), home.untold(&["newer", "20261228_2", "20261228_1"]));
 }
 
 #[test]

@@ -2010,6 +2010,21 @@ describe("choosing the conversation of a terminal", () => {
     assert.deepEqual(calls.lists, [["t7", STORE, "/work"]]);
   });
 
+  it("offers them in place of the conversation shown once the agent may have gone on to a newer one", async () => {
+    const { h } = await choosing(bound(SESSION_A));
+    assert.deepEqual(turnsOf(h.session), ["first"]);
+    const recheck = async (among: string) => {
+      h.binding.answer = { ...several, among };
+      await h.clock.advance(30_000);
+      h.session.observe(observation({ title: "OC | Greeting" }));
+      await settle();
+    };
+    await recheck(`${SESSION_B} ${SESSION_A}`);
+    assert.deepEqual(turnsOf(h.session), ["first"], "too little to tell is no sign that it left");
+    await recheck(`newer ${SESSION_B} ${SESSION_A}`);
+    assert.deepEqual([listOf(h.session), h.followers[0]?.closed], [[SESSION_A, SESSION_B], true]);
+  });
+
   it("follows the one chosen, says a person chose it, and offers to choose another", async () => {
     const { h, calls } = await choosing(several);
     h.session.choose(SESSION_B);

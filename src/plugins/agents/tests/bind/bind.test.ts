@@ -8,7 +8,13 @@ import { GROK_BIND } from "../../src/bind/grok.ts";
 import { KIMI_BIND } from "../../src/bind/kimi.ts";
 import { ANTIGRAVITY_BIND } from "../../src/bind/antigravity.ts";
 import { OH_MY_PI_BIND, PIG_BIND, PI_BIND, PRIME_BIND } from "../../src/bind/pi.ts";
-import { TerminalBinder, type BindHarness, type BindableTerminal, type Binding, hasLeft } from "../../src/bind/bind.ts";
+import {
+  TerminalBinder,
+  type BindHarness,
+  type BindableTerminal,
+  type Binding,
+  mayHaveLeft,
+} from "../../src/bind/bind.ts";
 import type { HelperRun, HelperRunner, HelperRunners, HelperTarget, MachineSystem } from "@herdr-ade/agent-port";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -820,9 +826,12 @@ describe("binding a terminal to its Antigravity conversation", () => {
 
   it("is in one with no message yet when it holds none, and in none that is known when that cannot be told", () => {
     const empty = told(`can't tell\n${BRAIN}\nanother empty\n`);
-    assert.deepEqual([empty.kind === "cant-tell" && empty.mayBeEmpty, hasLeft(empty, SESSION)], [true, true]);
+    assert.deepEqual([empty.kind === "cant-tell" && empty.mayBeEmpty, mayHaveLeft(empty, SESSION)], [true, true]);
     const untold = told("can't tell\n");
-    assert.deepEqual([untold.kind === "cant-tell" && untold.mayBeEmpty, hasLeft(untold, SESSION)], [undefined, false]);
+    assert.deepEqual(
+      [untold.kind === "cant-tell" && untold.mayBeEmpty, mayHaveLeft(untold, SESSION)],
+      [undefined, false],
+    );
   });
 });
 

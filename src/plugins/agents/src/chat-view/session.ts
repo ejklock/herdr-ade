@@ -4,7 +4,7 @@
 // from Herdr, so everything outside the process (`hc`, the helper, the clock) is a fake in its tests.
 import {
   describeTerminal,
-  hasLeft,
+  mayHaveLeft,
   type BindableTerminal,
   type Binding,
   type Described,
@@ -643,7 +643,7 @@ export class ChatSession {
 
   /**
    * Holds the title a binding was told from, for a program bound by its title. Another title is another conversation, or none, so what the one before
-   * showed is dropped when the binding does not say which one it is. So is one the agent is known to have left, as when it
+   * showed is dropped when the binding does not say which one it is. So is one the agent left or may have left, as when it
    * is told to be in another one, with no message yet.
    *
    * @returns {boolean} Whether the title is another one and the session the same: the agent may not have told its new one yet.
@@ -654,7 +654,7 @@ export class ChatSession {
     const moved = title !== this.toldTitle;
     this.toldTitle = title;
     if (sessionId !== undefined && binding.sessionId === sessionId) return moved;
-    const left = sessionId !== undefined && (binding.sessionId !== undefined || hasLeft(binding, sessionId));
+    const left = sessionId !== undefined && (binding.sessionId !== undefined || mayHaveLeft(binding, sessionId));
     if (binding.kind !== "bound" && (left || moved)) this.unfollow();
     return false;
   }

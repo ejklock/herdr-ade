@@ -246,7 +246,7 @@ its `~/.local/share/goose`. Measured on goose 1.64.0, which makes a session in i
    started among those made before it, since goose writes in it at once.
 3. A session made in that folder later may be the process's own, by `/new`, which goose writes nowhere. It is another goose's
    when the log of that one (`<state>/logs/cli`) says it started within the 5 seconds before. With one that no log explains the
-   answer is `can't tell`.
+   answer is `can't tell`, with `newer` on the line before the ids: the process may have left the session it was in.
 
 Nothing is told on Windows, where neither the folder nor the start of a process is read.
 

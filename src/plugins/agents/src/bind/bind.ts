@@ -27,7 +27,7 @@ export type BindableTerminal = HelperTarget & { foreground: Foreground; turn: nu
  * that `mayBeEmpty` comes from an agent that names no conversation until its first message, and named none.
  * One with a `store` comes from an agent whose conversations are kept there, for a person to choose from; `among` names
  * the ones the evidence points at, for an agent that tells more than one, and says whether the agent went on to one that
- * nothing names (`hasLeft`).
+ * nothing names, or may have gone on to a newer one (`mayHaveLeft`).
  */
 export type Binding =
   | {
@@ -44,17 +44,21 @@ export type Binding =
 /** What stands among the ids for a conversation the agent went on to and that nothing names; the time it did so follows it. */
 const ANOTHER = "another";
 
+/** What stands among the ids when one of them is newer than the one the agent was in and may be its own by now. */
+const NEWER = "newer";
+
 /**
- * Whether the agent is surely no longer in a conversation, though what is told does not say which one it is in.
+ * Whether the agent left a conversation, or may have, though what is told does not say which one it is in: what is written
+ * to it would then land where the chat does not show.
  *
  * @param {Binding} binding - What is told of the terminal.
  * @param {string} sessionId - The conversation it was in.
- * @returns {boolean} True when the agent went on to another one and this one is not among those that fit; false whenever the
- *   ask failed or the evidence only became too little.
+ * @returns {boolean} True when the agent went on to another one and this one is not among those that fit, or when a newer
+ *   one may be its own; false whenever the ask failed or the evidence only became too little.
  */
-export function hasLeft(binding: Binding, sessionId: string): boolean {
+export function mayHaveLeft(binding: Binding, sessionId: string): boolean {
   const among = binding.kind === "bound" ? [] : (binding.among ?? "").split(" ");
-  return among.includes(ANOTHER) && !among.includes(sessionId);
+  return among.includes(NEWER) || (among.includes(ANOTHER) && !among.includes(sessionId));
 }
 
 /** How long one ask may take once the helper is installed on a slow or distant machine. */

@@ -8,7 +8,7 @@
 //!   it is told while no other old session was written since.
 //! - `/new` makes another session in the same folder, and nothing says which goose it was that made it. A session made
 //!   there later is some other goose's own first one when the log of that one says so (see `starts`); while one is left
-//!   that no log explains, it is "can't tell", with the database to choose from.
+//!   that no log explains, it is "can't tell", with the database to choose from and `newer`, so a chat lets go of the first.
 //!
 //! On Windows nothing is told, since neither the folder nor the start of a process is read.
 
@@ -128,10 +128,12 @@ fn unexplained<'a>(goose: &Goose, first: &Session, since: &'a [Session]) -> Vec<
     left
 }
 
-/// The session a process is in, or the ids of the ones that may be it, newest first.
+/// The session a process is in, or the ids of the ones that may be it, newest first: too little tells it, or it was in the
+/// last of them and may have gone on to a newer one.
 enum Told {
     One(String),
     Among(Vec<String>),
+    MayHaveGoneOn(Vec<String>),
 }
 
 fn told(goose: &Goose, database: &Connection) -> rusqlite::Result<Told> {
@@ -144,7 +146,7 @@ fn told(goose: &Goose, database: &Connection) -> rusqlite::Result<Told> {
     if later.is_empty() {
         return Ok(Told::One(first.id));
     }
-    Ok(Told::Among(later.into_iter().map(|session| session.id.clone()).chain(std::iter::once(first.id.clone())).collect()))
+    Ok(Told::MayHaveGoneOn(later.into_iter().map(|session| session.id.clone()).chain(std::iter::once(first.id.clone())).collect()))
 }
 
 fn goose_of(proc: &Proc, pid: u64, launch: &Launch) -> Option<Goose> {
@@ -157,7 +159,7 @@ fn goose_of(proc: &Proc, pid: u64, launch: &Launch) -> Option<Goose> {
 }
 
 /// Prints the id of the session the goose process `pid` is in and the database it is kept in; or "can't tell" and below it,
-/// where there is one, the database, then the id of each session that fits. Prints `unknown schema` alone for a database of
+/// where there is one, the database, then `newer` when it may have gone on to another, then the id of each session that fits. Prints `unknown schema` alone for a database of
 /// another shape.
 ///
 /// # Errors
@@ -176,12 +178,11 @@ pub fn run(pid: &str, out: &mut impl Write) -> Result<(), Failure> {
     };
     let goose = proc.as_ref().zip(launch.as_ref()).and_then(|(proc, launch)| goose_of(proc, pid, launch));
     let told = goose.map_or_else(|| Ok(Told::Among(Vec::new())), |goose| told(&goose, &database)).map_err(failed)?;
-    match told {
-        Told::One(id) => writeln!(out, "{id}\n{}", path.display())?,
-        Told::Among(ids) => {
-            writeln!(out, "{CANT_TELL}\n{}", path.display())?;
-            ids.iter().try_for_each(|id| writeln!(out, "{id}"))?;
-        }
-    }
-    Ok(())
+    let (newer, ids) = match told {
+        Told::One(id) => return Ok(writeln!(out, "{id}\n{}", path.display())?),
+        Told::Among(ids) => ("", ids),
+        Told::MayHaveGoneOn(ids) => ("newer\n", ids),
+    };
+    write!(out, "{CANT_TELL}\n{}\n{newer}", path.display())?;
+    Ok(ids.iter().try_for_each(|id| writeln!(out, "{id}"))?)
 }

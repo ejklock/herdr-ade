@@ -3,13 +3,14 @@
 // | Case                     | Input                                                  | Asserts                               |
 // | one session              | the id and the database, on Unix and Windows           | bound, asked with the pid alone       |
 // | several fit              | `can't tell`, the database and the ids                 | why, where they are kept, which       |
+// | one made later           | the same with `newer`, or without it                   | may have left the one shown, or not   |
 // | no database, or another shape of it | `can't tell` alone, `unknown schema` alone  | why, with nothing to choose from      |
 // | an answer of other shape | a file of another name, a bad id, more lines           | says so                               |
 // | the list                 | a folder of the database                               | its command and the ids it takes      |
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { MachineSystem } from "@herdr-ade/agent-port";
-import { TerminalBinder, type Binding } from "../../src/bind/bind.ts";
+import { TerminalBinder, mayHaveLeft, type Binding } from "../../src/bind/bind.ts";
 import { GOOSE_BIND, GOOSE_CHOICE } from "../../src/bind/goose.ts";
 
 const DATABASE = "/home/me/.local/share/goose/sessions/sessions.db";
@@ -43,6 +44,13 @@ describe("binding a terminal to its goose session", () => {
       store: DATABASE,
       among: "20261228_2 20261228_1",
     });
+  });
+
+  it("may have left the session it was in once a newer one may be its own, and not while there is only too little to tell", async () => {
+    const { binding: newer } = await bound(`can't tell\n${DATABASE}\nnewer\n20261228_2\n20261228_1\n`);
+    assert.deepEqual([mayHaveLeft(newer, "20261228_1"), mayHaveLeft(newer, "20261228_2")], [true, true]);
+    const { binding: several } = await bound(`can't tell\n${DATABASE}\n20261228_2\n20261228_1\n`);
+    assert.equal(mayHaveLeft(several, "20261228_1"), false);
   });
 
   it("says why there is nothing to choose from", async () => {
