@@ -12,6 +12,7 @@ import {
   GEMINI_KEY,
   GOOSE_KEY,
   GROK_KEY,
+  HERMES_KEY,
   KIMI_KEY,
   OH_MY_PI_KEY,
   OPENCODE_KEY,
@@ -29,6 +30,7 @@ import { crush } from "./harnesses/crush.ts";
 import { gemini } from "./harnesses/gemini.ts";
 import { goose } from "./harnesses/goose.ts";
 import { grok } from "./harnesses/grok.ts";
+import { hermes } from "./harnesses/hermes.ts";
 import { kimi } from "./harnesses/kimi.ts";
 import { openCode } from "./harnesses/opencode.ts";
 import { ohMyPi, pi, pig, prime } from "./harnesses/pi.ts";
@@ -53,6 +55,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [KIMI_KEY]: kimi,
   [GOOSE_KEY]: goose,
   [CRUSH_KEY]: crush,
+  [HERMES_KEY]: hermes,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */

@@ -11,6 +11,7 @@ import {
   CRUSH_KEY,
   GOOSE_KEY,
   GROK_KEY,
+  HERMES_KEY,
   OPENCODE_KEY,
   hasChatAdapter,
   isBoundByTitle,
@@ -22,6 +23,7 @@ import {
   promptReaderFor,
   requestAdapterFor,
   shellKeysFor,
+  stopKeysCloseFor,
   stopKeysFor,
 } from "../../src/adapters/registry.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
@@ -55,7 +57,7 @@ const clock = { now: () => 0, sleep: () => Promise.resolve() };
 const noExec: Exec = () => Promise.reject(new Error("no program was expected to run"));
 
 describe("the adapter the chat view chooses", () => {
-  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok, Antigravity, PiG, oh-my-pi, Prime, Kimi, goose and Crush by the program key Herdr detects, and no other program", () => {
+  it("reads Claude Code, Pi, OpenCode, Codex, Gemini, Copilot, Grok, Antigravity, PiG, oh-my-pi, Prime, Kimi, goose, Crush and Hermes by the program key Herdr detects, and no other program", () => {
     const choose = adapterChooser(
       fakeRunners(() => ({ kind: "ran", code: 0, stdout: "", stderr: "" })).runners,
       clock,
@@ -72,6 +74,7 @@ describe("the adapter the chat view chooses", () => {
     assert.notEqual(choose("kimi"), undefined);
     assert.notEqual(choose(GOOSE_KEY), undefined);
     assert.notEqual(choose(CRUSH_KEY), undefined);
+    assert.notEqual(choose(HERMES_KEY), undefined);
     for (const key of ["pig", "omp", "prime-agent"]) assert.notEqual(choose(key), undefined, key);
     for (const key of ["", "shell", "Codex", "program"]) assert.equal(choose(key), undefined, key);
   });
@@ -414,28 +417,30 @@ describe("the session adapter the chat view chooses for Pi", () => {
 });
 
 describe("the keys that stop a program's turn", () => {
-  it("are two presses of Esc for OpenCode and three for Crush, Ctrl+C for Copilot, Grok and goose, and Herdr's own stop for every other program", () => {
+  it("are two presses of Esc for OpenCode and three for Crush, Ctrl+C for Copilot, Grok, goose and Hermes, and Herdr's own stop for every other program", () => {
     const named = CHAT_PROGRAM_KEYS.filter((key) => stopKeysFor(key) !== undefined);
-    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY, GROK_KEY, GOOSE_KEY, CRUSH_KEY]);
+    assert.deepEqual(named, [OPENCODE_KEY, COPILOT_KEY, GROK_KEY, GOOSE_KEY, CRUSH_KEY, HERMES_KEY]);
     assert.deepEqual(named.map(stopKeysFor), [
       ["esc", "esc"],
       ["ctrl+c"],
       ["ctrl+c"],
       ["ctrl+c"],
       ["esc", "esc", "esc"],
+      ["ctrl+c"],
     ]);
+    assert.deepEqual(CHAT_PROGRAM_KEYS.filter(stopKeysCloseFor), [GOOSE_KEY, HERMES_KEY]);
     for (const key of ["", "shell"]) assert.equal(stopKeysFor(key), undefined, key);
   });
 });
 
 describe("the keys that have a program take a shell command", () => {
-  it("are those of an exclamation mark for Grok, an empty list for Antigravity and goose, and nothing for every program that takes one pasted", () => {
+  it("are those of an exclamation mark for Grok, an empty list for Antigravity, goose and Hermes, and nothing for every program that takes one pasted", () => {
     assert.deepEqual(
       CHAT_PROGRAM_KEYS.filter((key) => shellKeysFor(key) !== undefined),
-      [GROK_KEY, ANTIGRAVITY_KEY, GOOSE_KEY],
+      [GROK_KEY, ANTIGRAVITY_KEY, GOOSE_KEY, HERMES_KEY],
     );
     assert.deepEqual(shellKeysFor(GROK_KEY), ["shift+1"]);
-    for (const key of [ANTIGRAVITY_KEY, GOOSE_KEY]) assert.deepEqual(shellKeysFor(key), []);
+    for (const key of [ANTIGRAVITY_KEY, GOOSE_KEY, HERMES_KEY]) assert.deepEqual(shellKeysFor(key), []);
     assert.equal(shellKeysFor("shell"), undefined);
   });
 });
@@ -531,5 +536,26 @@ describe("the adapter of Crush", () => {
     assert.equal(opened?.kind, "lines");
     assert.deepEqual(runs[0]?.args.slice(0, 3), ["crush-rows", DATABASE, SESSION]);
     assert.notEqual(harnessFor(CRUSH_KEY)?.usage, undefined);
+  });
+});
+
+describe("the adapter of Hermes", () => {
+  const DATABASE = "/home/me/.hermes/state.db";
+  const SESSION = "local-574bf0945bf7391002e5ee954b784115171ba2b274b17d17a68ff45776f0db3e";
+
+  it("follows one session of the profile's database, for the chat and for its usage", async () => {
+    const { runners, runs } = fakeRunners(() => ({
+      kind: "ran",
+      code: 0,
+      stdout: "C\t0\t0\t0\t-\t-\t0\n",
+      stderr: "",
+    }));
+    const target = { terminal: "t4", machine: null, local: true };
+    const follower = adapterChooser(runners, clock, noExec)(HERMES_KEY)?.follow(target, DATABASE, SESSION);
+    const opened = await follower?.open();
+    follower?.close();
+    assert.equal(opened?.kind, "lines");
+    assert.deepEqual(runs[0]?.args.slice(0, 3), ["hermes-rows", DATABASE, SESSION]);
+    assert.notEqual(harnessFor(HERMES_KEY)?.usage, undefined);
   });
 });

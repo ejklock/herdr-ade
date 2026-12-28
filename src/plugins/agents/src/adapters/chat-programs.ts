@@ -45,6 +45,9 @@ export const GOOSE_KEY = "goose";
 /** The key of Crush in Herdr's program table. */
 export const CRUSH_KEY = "crush";
 
+/** The key of Hermes in Herdr's program table. */
+export const HERMES_KEY = "hermes";
+
 /**
  * Every program the chat offers its button on; the registry keys its chat support by this list's type.
  */
@@ -63,6 +66,7 @@ export const CHAT_PROGRAM_KEYS = [
   KIMI_KEY,
   GOOSE_KEY,
   CRUSH_KEY,
+  HERMES_KEY,
 ] as const;
 
 /** The key of a program the chat has an adapter for. */
