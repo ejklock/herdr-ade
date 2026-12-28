@@ -1,0 +1,34 @@
+{
+  "options": {
+    "disable_metrics": true,
+    "disable_provider_auto_update": true
+  },
+  "providers": {
+    "fake": {
+      "type": "openai-compat",
+      "name": "Fake",
+      "base_url": "http://127.0.0.1:8788/v1",
+      "api_key": "fake-key-for-the-fake-model-server",
+      "models": [
+        {
+          "id": "fake-model",
+          "name": "Fake model",
+          "context_window": 128000,
+          "default_max_tokens": 4096,
+          "cost_per_1m_in": 1,
+          "cost_per_1m_out": 2
+        }
+      ]
+    }
+  },
+  "models": {
+    "large": {
+      "provider": "fake",
+      "model": "fake-model"
+    },
+    "small": {
+      "provider": "fake",
+      "model": "fake-model"
+    }
+  }
+}

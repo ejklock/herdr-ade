@@ -27,6 +27,7 @@ sh test/agents/run.sh pig-chat   # the same with PiG 0.9.6 from its release; pig
 sh test/agents/run.sh omp-chat   # the same with oh-my-pi 19.8.15 from its release; omp-chat/
 sh test/agents/run.sh prime-chat  # the same with Prime 0.10.10 from its release, whose Python does not start offline, so with no Stop; prime-chat/
 sh test/agents/run.sh kimi-chat  # the same with Kimi Code 2.11.1 from its release, which asks before it runs its tool: nothing is sent while it asks, a line after an exclamation mark runs as a shell command, and the chat follows the first session again once it is chosen in Kimi's list; kimi-chat/
+sh test/agents/run.sh crush-chat  # the same with Crush 1.2.1 from its release, whose new conversation and list are opened by its own keys in the terminal, and whose usage is its cost; crush-chat/
 sh test/agents/run.sh goose-chat  # goose 1.64.0 from its release, approvals on: its pane offers the chat, the chat opens on the session goose makes as it starts, sends the first message, sends nothing while goose asks, shows its usage, stays on it beside a second goose of the folder and after /clear, keeps a message typed while goose works until Stop ended the turn, asks which conversation it is after /new, follows the one chosen, and gives the pane back; goose-chat/
 sh test/agents/run.sh opencode-chat  # OpenCode 2.4.4: its pane offers the chat, the chat opens on the start screen, sends the first message, follows the session the terminal's title names and the next one after /new, lists the folder's sessions when two have one title, follows the one chosen, gives the pane back, and stops a turn from the card; opencode-chat/
 sh test/agents/run.sh codex-chat  # Codex 0.180.0 from npm: its pane offers the chat, the chat opens before the first message, sends it, follows the file Codex writes and, after /new, the one of the name in the terminal's title, shows Codex's usage, lists the folder's sessions when two have one name, follows the one chosen, gives the pane back, and stops a turn from the card; codex-chat/
@@ -38,7 +39,7 @@ sh test/agents/run.sh antigravity-chat  # Antigravity CLI 1.6.4 from its release
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `pig-chat/` for the `pig-chat` mode, `omp-chat/` for the `omp-chat` mode, `prime-chat/` for the `prime-chat` mode, `kimi-chat/` for the `kimi-chat` mode, `goose-chat/` for the `goose-chat` mode, `opencode-chat/` for the `opencode-chat` mode, `codex-chat/` for the `codex-chat` mode, `gemini-chat/` for the `gemini-chat` mode, `copilot-chat/` for the `copilot-chat` mode, `grok-chat/` for the `grok-chat` mode, `antigravity-chat/` for the `antigravity-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `pig-chat/` for the `pig-chat` mode, `omp-chat/` for the `omp-chat` mode, `prime-chat/` for the `prime-chat` mode, `kimi-chat/` for the `kimi-chat` mode, `crush-chat/` for the `crush-chat` mode, `goose-chat/` for the `goose-chat` mode, `opencode-chat/` for the `opencode-chat` mode, `codex-chat/` for the `codex-chat` mode, `gemini-chat/` for the `gemini-chat` mode, `copilot-chat/` for the `copilot-chat` mode, `grok-chat/` for the `grok-chat` mode, `antigravity-chat/` for the `antigravity-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -93,15 +94,15 @@ Checks: 12 passed, 1 failed, 3 skipped
   another Antigravity CLI 1.6.4 from its release, checked by sha512, as `/opt/antigravity/agy`, three more PiG
   0.9.6 (`/opt/pig/pig`), oh-my-pi 19.8.15 (`/opt/omp/omp`, 390 MB) and Prime 0.10.10 (`/opt/prime/prime-agent`) from their
   GitHub releases, checked by sha256, one more Kimi Code 2.11.1 (`/opt/kimi/kimi`) from its release, checked by sha256:
-  the one on npm needs a newer Node than the image has, and the last one goose 1.64.0 (`/opt/goose/goose`) from its GitHub release,
-  checked by sha256.
+  the one on npm needs a newer Node than the image has, one more goose 1.64.0 (`/opt/goose/goose`) and the last one Crush 1.2.1
+  (`/opt/crush/crush`) from their GitHub releases, checked by sha256.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
   snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
   fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
   newer versions of them.
 - The container runs with `--network none`: each agent reaches only its own fake server on the container's loopback
-  (Claude Code 8787, Pi, the agents of its format, Kimi Code and goose 8788, OpenCode 8789, Codex 8790, Gemini 8791, Copilot 8792, Grok 8793, Antigravity 8794). The only key is the dummy `fake-key-for-the-fake-model-server`.
-- `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`; `printf` for Gemini, which runs `echo` without asking, and piped to a file for Copilot, Grok, Kimi Code and goose, which ask only for a command that writes) and the final
+  (Claude Code 8787, Pi, the agents of its format, Kimi Code, Crush and goose 8788, OpenCode 8789, Codex 8790, Gemini 8791, Copilot 8792, Grok 8793, Antigravity 8794). The only key is the dummy `fake-key-for-the-fake-model-server`.
+- `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`; `printf` for Gemini, which runs `echo` without asking, and piped to a file for Copilot, Grok, Kimi Code, Crush and goose, which ask only for a command that writes) and the final
   Markdown text with a list and a code block. `serve.mjs` answers the request that carries the prompt and no tool
   result with the tool call, and every other request (the one carrying the tool result, a title request) with the
   final text. It uses the server's rule API because the server's JSON script matches only the last user message, and
@@ -127,7 +128,7 @@ Checks: 12 passed, 1 failed, 3 skipped
   `grok/config.toml` (a model on the server); `antigravity/settings.json` (a model by key, `/work` trusted) and
   `antigravity/onboarding.json` (its first screens seen), with the server's address and the key set by the script that starts it.
   PiG, oh-my-pi and Prime take Pi's `models.json`; the script writes the settings that skip their first screens;
-  `kimi/config.toml` (a model on the server); `goose/config.yaml` (a model on the server, every tool asked for), with the key set by the
+  `kimi/config.toml` and `crush/crush.json` (a model on the server); `goose/config.yaml` (a model on the server, every tool asked for), with the key set by the
   script that starts it.
 - `claude/claude.json` is copied to `~/.claude.json` in the `herdr` and `send` modes only. Its keys (onboarding done, the dummy
   key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the
