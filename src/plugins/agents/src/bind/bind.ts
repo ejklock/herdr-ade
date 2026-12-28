@@ -99,6 +99,8 @@ export type FileHarness = {
   isSession?(id: string): boolean;
   /** What a person reads when the helper cannot tell the session. */
   cantTell: string;
+  /** What a person reads when the helper knows no way to read what the harness keeps; absent for one it never says so of. */
+  cantRead?: string;
   /** Whether the helper's "can't tell" is also its answer for a process that had no message yet. */
   tellsNoneBeforeAMessage: boolean;
   /** Whether the title of the terminal, where there is one, helps to tell the session. */
@@ -177,6 +179,9 @@ const complaintOf = (stderr: string): string => {
   return first === "" ? "" : `: ${first}`;
 };
 
+/** The helper's answer for a database of a shape it does not know. */
+const UNKNOWN_SCHEMA = "unknown schema";
+
 /** Where an answer comes from: the harness asked about, and the system of the machine the helper ran on, when it is known. */
 type AskedOf = { harness: FileHarness; system: MachineSystem | undefined };
 
@@ -210,6 +215,8 @@ function answerOf(stdout: string, of: AskedOf): Answer {
   const lines = (stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout).split("\n");
   const [first, ...rest] = lines;
   if (first === CANT_TELL_ANSWER) return untoldOf(rest, of);
+  if (first === UNKNOWN_SCHEMA && rest.length === 0 && of.harness.cantRead !== undefined)
+    return { binding: cantTell(of.harness.cantRead), keptForMs: SESSION_KEPT_MS };
   if (lines.length === 1 && first?.startsWith(NO_TRANSCRIPT_YET_PREFIX) === true)
     return noTranscriptYetOf(first.slice(NO_TRANSCRIPT_YET_PREFIX.length));
   return boundOf(lines, of);

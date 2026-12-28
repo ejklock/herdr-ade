@@ -13,7 +13,7 @@ import {
   type TerminalRow,
 } from "#chat-view/state.ts";
 import type { AppSeen, SeenAgent, SeenRow } from "#ui/conversation/model.ts";
-import { promptReaderFor, requestAdapterFor, shellKeysFor, stopKeysFor } from "./registry.ts";
+import { holdsMessagesFor, promptReaderFor, requestAdapterFor, shellKeysFor, stopKeysFor } from "./registry.ts";
 import { statusWordOf } from "./status-word.ts";
 
 /** What the readings take from the host. */
@@ -52,6 +52,8 @@ export type TerminalReads = {
   readonly stopKeys: (terminal: string) => ReturnType<typeof stopKeysFor>;
   /** The keys that have the program in the terminal take a shell command; empty for one that takes none from the chat, undefined for one that takes it with its prefix. */
   readonly shellKeys: (terminal: string) => ReturnType<typeof shellKeysFor>;
+  /** Whether the program in the terminal takes no message while it works. */
+  readonly holdsMessages: (terminal: string) => boolean;
 };
 
 /** A terminal's row as the drawing reads it, with no other field of the app's row. */
@@ -124,6 +126,11 @@ export function terminalReads(host: TerminalHost): TerminalReads {
     const row = rows().find((candidate) => candidate.address === terminal);
     return row && programOf(row)?.key;
   };
+  /** What is read of the program in a terminal by its key; undefined for a terminal with none. */
+  const ofProgram = <T>(terminal: string, read: (key: string) => T): T | undefined => {
+    const key = programKeyOf(terminal);
+    return key === undefined ? undefined : read(key);
+  };
 
   return {
     rows,
@@ -152,21 +159,10 @@ export function terminalReads(host: TerminalHost): TerminalReads {
       const lists = statusLists();
       return lists.terminals.map((row) => [row.address, statusOfTerminal(row.address, lists)] as const);
     },
-    promptReader: (terminal) => {
-      const key = programKeyOf(terminal);
-      return key === undefined ? undefined : promptReaderFor(key);
-    },
-    requestAdapter: (terminal) => {
-      const key = programKeyOf(terminal);
-      return key === undefined ? undefined : requestAdapterFor(key);
-    },
-    stopKeys: (terminal) => {
-      const key = programKeyOf(terminal);
-      return key === undefined ? undefined : stopKeysFor(key);
-    },
-    shellKeys: (terminal) => {
-      const key = programKeyOf(terminal);
-      return key === undefined ? undefined : shellKeysFor(key);
-    },
+    promptReader: (terminal) => ofProgram(terminal, promptReaderFor),
+    requestAdapter: (terminal) => ofProgram(terminal, requestAdapterFor),
+    stopKeys: (terminal) => ofProgram(terminal, stopKeysFor),
+    shellKeys: (terminal) => ofProgram(terminal, shellKeysFor),
+    holdsMessages: (terminal) => ofProgram(terminal, holdsMessagesFor) === true,
   };
 }

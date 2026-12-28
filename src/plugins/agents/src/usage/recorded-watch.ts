@@ -49,8 +49,8 @@ export type RecordedWatchDeps = {
   hc: HcRun;
   /** Which session and transcript the terminal's agent is in; never rejects. */
   bind(terminal: BindableTerminal): Promise<Binding>;
-  /** Follows the transcript on the terminal's machine. */
-  follow(target: HelperTarget, transcript: string): TranscriptFollower;
+  /** Follows the transcript of the session on the terminal's machine. */
+  follow(target: HelperTarget, transcript: string, session: string): TranscriptFollower;
   /** A new, empty tally of the harness; `windowSize` answers the size of the model's context last told with the session. */
   newTally(windowSize: () => number | undefined): UsageTally;
   clock: Clock;
@@ -191,7 +191,7 @@ export class RecordedUsageWatch implements UsageWatch {
 
   private startFollower(target: HelperTarget, session: Session): void {
     this.follower?.close();
-    const follower = this.deps.follow(target, session.transcript);
+    const follower = this.deps.follow(target, session.transcript, session.id);
     this.follower = follower;
     this.refused = false;
     this.upcoming = "open";

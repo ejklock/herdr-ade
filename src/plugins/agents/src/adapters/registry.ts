@@ -9,6 +9,7 @@ import {
   CODEX_KEY,
   COPILOT_KEY,
   GEMINI_KEY,
+  GOOSE_KEY,
   GROK_KEY,
   KIMI_KEY,
   OH_MY_PI_KEY,
@@ -24,6 +25,7 @@ import { claudeCode } from "./harnesses/claude-code.ts";
 import { codex } from "./harnesses/codex.ts";
 import { copilot } from "./harnesses/copilot.ts";
 import { gemini } from "./harnesses/gemini.ts";
+import { goose } from "./harnesses/goose.ts";
 import { grok } from "./harnesses/grok.ts";
 import { kimi } from "./harnesses/kimi.ts";
 import { openCode } from "./harnesses/opencode.ts";
@@ -47,6 +49,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [OH_MY_PI_KEY]: ohMyPi,
   [PRIME_KEY]: prime,
   [KIMI_KEY]: kimi,
+  [GOOSE_KEY]: goose,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */
@@ -94,6 +97,14 @@ export function stopKeysFor(programKey: string): readonly string[] | undefined {
  */
 export function shellKeysFor(programKey: string): readonly string[] | undefined {
   return harnessFor(programKey)?.chat?.shellKeys;
+}
+
+/**
+ * @param {string} programKey - The key of the program in Herdr's program table.
+ * @returns {boolean} Whether the program takes no message while it works, so that the chat keeps each until the turn ends.
+ */
+export function holdsMessagesFor(programKey: string): boolean {
+  return harnessFor(programKey)?.chat?.holdsMessages === true;
 }
 
 /**

@@ -41,6 +41,8 @@ export type ChatSupport = {
    * has take it, so that the chat refuses the command; absent for one that takes a line pasted with its prefix before it.
    */
   shellKeys?: readonly string[];
+  /** The harness takes no message while it works, so the chat keeps each until the turn ends, whatever the person chose for Enter. */
+  holdsMessages?: true;
   /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
   session(wiring: SessionWiring): SessionAdapter;
 };
@@ -99,7 +101,8 @@ export type RecordedUsageHarness = {
   /** The agent's name in the snapshot. */
   agent: string;
   newTally: RecordedWatchDeps["newTally"];
-  follow(wiring: UsageWiring, target: HelperTarget, transcript: string): TranscriptFollower;
+  /** Follows the transcript; `session` is the one bound, for a harness that keeps them all in one database. */
+  follow(wiring: UsageWiring, target: HelperTarget, transcript: string, session: string): TranscriptFollower;
 };
 
 /**
@@ -118,7 +121,7 @@ export const recordedUsage = ({ bind, agent, newTally, follow }: RecordedUsageHa
           agent,
           hc,
           bind: (terminal) => binder.bindTerminal(terminal),
-          follow: (followed, transcript) => follow(wiring, followed, transcript),
+          follow: (followed, transcript, session) => follow(wiring, followed, transcript, session),
           newTally,
           clock,
         },

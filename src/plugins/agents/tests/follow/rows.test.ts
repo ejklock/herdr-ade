@@ -50,7 +50,12 @@ function harness(...replies: Reply[]) {
       time += milliseconds;
     },
   };
-  const follower = createRowsFollower(runners, TARGET, { database: DATABASE, session: SESSION }, { clock });
+  const follower = createRowsFollower(
+    runners,
+    TARGET,
+    { command: "opencode-rows", database: DATABASE, session: SESSION },
+    { clock },
+  );
   return { follower, calls, sleeps, wheres: () => calls.map(({ args }) => args[5]) };
 }
 

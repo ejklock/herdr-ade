@@ -1,4 +1,4 @@
-// Follows one OpenCode session on the machine its database lies on, through the reader helper's `opencode-rows` command: one
+// Follows one session an agent keeps in a database, on the machine it lies on, through the reader helper's command for it: one
 // long-poll exec at a time waits there until a message is written or written again and brings back those messages whole.
 import * as EffectClock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -6,8 +6,8 @@ import type { FollowLine, HelperRunners, HelperTarget } from "@herdr-ade/agent-p
 import { HelperCalls, IDLE, type CallKind, type Stopped } from "./calls.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, ReadAgainFirst, TranscriptFollower } from "./follow.ts";
 
-/** Which session to follow: the database's absolute path on the terminal's machine and the session's id. */
-export type RowsSource = { database: string; session: string };
+/** Which session to follow: the helper's command for the agent's database, its absolute path on the terminal's machine and the session's id. */
+export type RowsSource = { command: "opencode-rows" | "goose-rows"; database: string; session: string };
 
 /** How many messages the first window and a page hold at most, besides the bytes below. */
 const PAGE_MESSAGES = 200;
@@ -181,8 +181,8 @@ class RowsFollower implements TranscriptFollower {
     seconds = 0,
   ): Effect.Effect<Rows | { kind: "nothing" } | Stopped> {
     return Effect.gen({ self: this }, function* () {
-      const { database, session } = this.source;
-      const args = ["opencode-rows", database, session, String(seconds), String(budget), where];
+      const { command, database, session } = this.source;
+      const args = [command, database, session, String(seconds), String(budget), where];
       const run = yield* this.calls.exec(args, seconds, call);
       if (run.kind !== "ran") return run;
       const rows = run.stdout === "" && seconds > 0 ? ({ kind: "nothing" } as const) : rowsOf(run.stdout);
@@ -199,12 +199,12 @@ class RowsFollower implements TranscriptFollower {
 /* oxlint-enable no-unused-private-class-members */
 
 /**
- * Follows an OpenCode session on its machine. A line's `start` is the message's position in the session; a message OpenCode
+ * Follows a session on its machine. A line's `start` is the message's position in the session; a message the agent
  * writes again comes again with the position it had.
  *
  * @param {HelperRunners} runners - The helper runners; the follower uses the one of `target`.
  * @param {HelperTarget} target - The terminal the agent runs in, its machine and whether that is this computer.
- * @param {RowsSource} source - The database and the session, as the binder told them.
+ * @param {RowsSource} source - The helper's command, and the database and the session, as the binder told them.
  * @param {{ clock?: Clock }} [options] - The time and the pause; Effect's own clock when absent.
  * @returns {TranscriptFollower} The follower.
  */

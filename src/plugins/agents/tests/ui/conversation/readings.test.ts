@@ -54,7 +54,7 @@ function readingsOf(held: string | undefined, over: Partial<ReadingParts> = {}) 
     composer: {
       card: (terminal, status) => {
         asked.cards.push([terminal, status]);
-        return { queueable: status === "working", mode: "steer" } as Card;
+        return { queueable: status === "working", steers: true, mode: "steer" } as Card;
       },
       pendingRows: (terminal, shown) => {
         asked.pending.push([terminal, shown]);
