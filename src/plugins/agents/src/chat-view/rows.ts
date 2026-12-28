@@ -30,10 +30,14 @@ export type AgentTextRow = { kind: "agent-text"; id: string; markdown: string };
 /** A tool call's outcome as drawn: its text (cut when long), whether it failed and each image it returned. */
 export type ToolResultRow = { text: string; failed: boolean; images: readonly ImageReference[] };
 
+/** One field of a call's input as text: its name, dotted for one inside a list or an object, and what it holds. */
+export type CallField = { name: string; value: string };
+
 /**
  * What a call in a group shows, by what it did: a command with its first lines of output, the rest behind a count, and
  * its exit status when it ended with one; a read (its file's name after its folder) or a search (its pattern, no
- * folder) as one line with its detail; any other call as its input in indented JSON.
+ * folder) as one line with its detail; any other call as its input's main field on its line, when it has one, and its
+ * other fields in the input's order.
  */
 export type CallContent =
   | {
@@ -45,12 +49,15 @@ export type CallContent =
       status: string | undefined;
     }
   | { kind: "line"; folder: string; target: string; detail: string | undefined }
-  | { kind: "input"; input: string };
+  | { kind: "fields"; main: string | undefined; fields: readonly CallField[] };
 
 /** One call in a group; `result` is undefined while the call runs. */
 export type ToolCallRow = { id: string; name: string; content: CallContent; result: ToolResultRow | undefined };
 
 const NO_OUTPUT = "(No output)";
+
+/** Whether a text holds anything but blanks. */
+export const holdsText = (value: string): boolean => /\S/.test(value);
 
 /** What stands for a result with no text: a line saying so, unless it holds an image, which is drawn under the call. */
 const emptyLines = (result: ToolResultRow): string[] => (result.images.length > 0 ? [] : [NO_OUTPUT]);
@@ -59,11 +66,29 @@ const emptyLines = (result: ToolResultRow): string[] => (result.images.length > 
  * The lines drawn under a call for its result text.
  *
  * @param {ToolResultRow} result - The call's outcome.
- * @returns {string[]} The text's lines; "(No output)" for a result with neither text nor an image; none for one that
- *   holds only an image.
+ * @returns {string[]} The text's lines; "(No output)" for a result with neither a text that holds anything but blanks
+ *   nor an image; none for one that holds only an image.
  */
 export function callResultLines(result: ToolResultRow): string[] {
-  return result.text === "" ? emptyLines(result) : result.text.split("\n");
+  return holdsText(result.text) ? result.text.split("\n") : emptyLines(result);
+}
+
+/**
+ * The lines a call that is no command shows of its result once opened, cut where a command's output is.
+ *
+ * @param {ToolResultRow} result - The call's outcome.
+ * @param {boolean} open - Whether the rest of the lines shows.
+ * @returns {{ lines: readonly string[]; more: number }} The first lines that hold something, or all of them when open,
+ *   and how many follow the first ones; "(No output)" for a result with neither text nor an image; no line for one that
+ *   holds only an image.
+ */
+export function foldedResultLines(result: ToolResultRow, open: boolean): { lines: readonly string[]; more: number } {
+  const held = result.text.split("\n").filter(holdsText);
+  if (held.length === 0) return { lines: emptyLines(result), more: 0 };
+  return {
+    lines: open ? held : held.slice(0, OUTPUT_HEAD_LINES),
+    more: Math.max(0, held.length - OUTPUT_HEAD_LINES),
+  };
 }
 
 /**
@@ -177,6 +202,34 @@ export type ChatRows = readonly TurnRows[];
 /** A string value of a tool's input longer than this is cut. */
 const INPUT_VALUE_LIMIT = 200;
 
+/** The main value of a call of fields is cut past this: its line when open, and its field when it has one, hold it so far. */
+const MAIN_VALUE_LIMIT = 2000;
+
+/** The most fields a call opens to; when an input holds more, the last one counts the rest. */
+const FIELD_LIMIT = 40;
+
+/** How many values of one input are read for its fields, so that one holding mostly empty values costs no more. */
+const VALUE_READ_LIMIT = 1000;
+
+/** A list or an object held deeper than this many names is not read. */
+const NESTING_LIMIT = 8;
+
+/** The names of the input field that says best what a call did, the best first. */
+const MAIN_FIELDS = [
+  "command",
+  "query",
+  "pattern",
+  "url",
+  "file_path",
+  "path",
+  "description",
+  "summary",
+  "title",
+  "name",
+  "skill",
+  "prompt",
+];
+
 /** A tool result's text longer than this is cut. */
 const RESULT_LIMIT = 4000;
 
@@ -249,19 +302,168 @@ function cut(value: string, limit: number): string {
   return value.length <= limit ? value : `${value.slice(0, limit)}… ${value.length - limit} more characters`;
 }
 
+/** A value of an input cut to `limit` characters, with how many were cut. */
+function cutInput(value: string, limit: number): string {
+  if (value.length <= limit) return value;
+  return `${value.slice(0, limit)}… ${counted(value.length - limit, "more character")}`;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isLeftOut = (value: unknown): value is { kind: "elided"; bytes: number } =>
   isRecord(value) && value["kind"] === "elided" && typeof value["bytes"] === "number";
 
-/** A tool input with each long string cut and each part left out replaced by a note of its size. */
-function previewOf(value: unknown): unknown {
-  if (typeof value === "string") return cut(value, INPUT_VALUE_LIMIT);
-  if (Array.isArray(value)) return value.map(previewOf);
-  if (isLeftOut(value)) return leftOut(value.bytes);
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, previewOf(inner)]));
-  return value;
+/**
+ * A value of an input that reads as it stands.
+ *
+ * @param {unknown} value - A value of a tool's input.
+ * @returns {string | undefined} Text, a number or a boolean as written, or the size note of a part left out; undefined
+ *   for a blank text, a null, a list or an object.
+ */
+function wholeText(value: unknown): string | undefined {
+  if (typeof value === "string") return holdsText(value) ? value : undefined;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return isLeftOut(value) ? leftOut(value.bytes) : undefined;
+}
+
+/** A value of an input that reads as it stands, cut at the limit. */
+function plainText(value: unknown, limit = INPUT_VALUE_LIMIT): string | undefined {
+  const whole = wholeText(value);
+  return whole === undefined ? undefined : cutInput(whole, limit);
+}
+
+/** Whether a value holds others, each of which is a field of its own: a list or an object, not a part left out. */
+const isNested = (value: unknown): value is object => typeof value === "object" && value !== null && !isLeftOut(value);
+
+/**
+ * The fields read so far from one input, the values it may still read, how many it left unread, the input's own field
+ * that is on the call's line, and that field again when the line holds it whole.
+ */
+type FieldRead = {
+  readonly fields: CallField[];
+  reads: number;
+  unread: number;
+  readonly main: string | undefined;
+  readonly onLine: string | undefined;
+};
+
+/** Where a field's value is cut: the input's own main field is held as far as the call's line holds it. */
+const limitOf = (read: FieldRead, prefix: string, key: string): number =>
+  prefix === "" && key === read.main ? MAIN_VALUE_LIMIT : INPUT_VALUE_LIMIT;
+
+/** A list's text with what was left out of it: characters of the last value shown, then the values after it. */
+function withCutNote(text: string, characters: number, values: number): string | undefined {
+  const notes = [
+    ...(characters === 0 ? [] : [counted(characters, "more character")]),
+    ...(values === 0 ? [] : [counted(values, "more value")]),
+  ];
+  if (notes.length > 0) return `${text}… ${notes.join(", ")}`;
+  return text === "" ? undefined : text;
+}
+
+/**
+ * A list of plain values on one line, cut at the limit. It reads no further than the text it shows.
+ *
+ * @param {FieldRead} read - The reading, whose allowance each value of the list takes from.
+ * @param {readonly unknown[]} items - The list.
+ * @returns {string | undefined} The values joined with ", ", with how many characters of the last one shown were cut and
+ *   how many values follow it unread; undefined for a list that holds a list or an object, or nothing to show.
+ */
+function listText(read: FieldRead, items: readonly unknown[]): string | undefined {
+  let text = "";
+  let characters = 0;
+  let at = 0;
+  for (; at < items.length && read.reads > 0 && characters === 0; at += 1) {
+    const item = items[at];
+    if (isNested(item)) return undefined;
+    const shown = wholeText(item);
+    const start = text === "" ? 0 : text.length + 2;
+    // A value that would start past the limit is not shown at all: it counts among those left.
+    if (shown !== undefined && start >= INPUT_VALUE_LIMIT) break;
+    read.reads -= 1;
+    if (shown === undefined) continue;
+    characters = Math.max(0, start + shown.length - INPUT_VALUE_LIMIT);
+    const part = shown.slice(0, INPUT_VALUE_LIMIT - start);
+    text = text === "" ? part : `${text}, ${part}`;
+  }
+  return withCutNote(text, characters, items.length - at);
+}
+
+/** Adds what one value shows under its name: a field of its own, cut at `limit`, or the fields of what it holds. */
+function addValue(read: FieldRead, name: string, value: unknown, depth: number, limit = INPUT_VALUE_LIMIT): void {
+  read.reads -= 1;
+  const text = Array.isArray(value) ? listText(read, value) : plainText(value, limit);
+  if (text !== undefined) read.fields.push({ name, value: text });
+  else if (!isNested(value)) return;
+  else if (depth >= NESTING_LIMIT) read.fields.push({ name, value: "…" });
+  else addHeld(read, `${name}.`, value, depth + 1);
+}
+
+/** Adds the values a list or an object holds, until there is one field past the limit or no more may be read. */
+function addHeld(read: FieldRead, prefix: string, holder: object, depth: number): void {
+  // A list's keys are its indexes, which are not made into a list of their own: it may be long. An object's are its
+  // own names, listed without reading what each holds.
+  const keys = Array.isArray(holder) ? undefined : Object.getOwnPropertyNames(holder);
+  const size = keys?.length ?? (holder as readonly unknown[]).length;
+  // Only the input's own names have no prefix.
+  const onLine = prefix === "" ? read.onLine : undefined;
+  let passed = false;
+  let at = 0;
+  for (; at < size && read.fields.length <= FIELD_LIMIT && read.reads > 0; at += 1) {
+    const key = keys?.[at] ?? String(at);
+    const name = `${prefix}${cutInput(key, INPUT_VALUE_LIMIT)}`;
+    if (key === onLine) passed = true;
+    else addValue(read, name, (holder as Record<string, unknown>)[key], depth, limitOf(read, prefix, key));
+  }
+  // The field on the line is no field left unread, also when the reading stopped before it.
+  read.unread += size - at - (onLine !== undefined && !passed ? 1 : 0);
+}
+
+/**
+ * The fields of an input, in its order, without the one its line shows whole; past the limit the last one counts what
+ * was not shown.
+ */
+function fieldsOf(input: object, main?: string, onLine?: string): readonly CallField[] {
+  const read: FieldRead = { fields: [], reads: VALUE_READ_LIMIT, unread: 0, main, onLine };
+  addHeld(read, "", input, 1);
+  const { fields, unread } = read;
+  if (unread === 0 && fields.length <= FIELD_LIMIT) return fields;
+  const shown = fields.slice(0, FIELD_LIMIT - 1);
+  return [...shown, { name: "…", value: `${fields.length - shown.length + unread} more` }];
+}
+
+/** The input's first field that reads on a line, among as many as may be read. */
+const firstPlainName = (input: Readonly<Record<string, unknown>>): string | undefined =>
+  Object.getOwnPropertyNames(input)
+    .slice(0, VALUE_READ_LIMIT)
+    .find((name) => plainText(input[name]) !== undefined);
+
+/**
+ * What a call with no drawing of its own shows of its input. Its main field is the first of `MAIN_FIELDS` it holds as
+ * text, else its first field that is text, a number or a boolean. The call's line takes the first line of that value that
+ * holds something, cut at the main value's limit; the value is then left out of the fields, unless it has more such lines
+ * or was cut, so that the line does not hold it whole.
+ *
+ * @param {Readonly<Record<string, unknown>>} input - The call's input.
+ * @returns {CallContent} The main field, undefined when the input has none, and the other fields.
+ */
+function fieldsContent(input: Readonly<Record<string, unknown>>): CallContent {
+  const named = MAIN_FIELDS.find((key) => {
+    const value = input[key];
+    return (typeof value === "string" && holdsText(value)) || isLeftOut(value);
+  });
+  const name = named ?? firstPlainName(input);
+  if (name === undefined) return { kind: "fields", main: undefined, fields: fieldsOf(input) };
+  const value = input[name];
+  const text = typeof value === "string" ? value : (plainText(value) ?? "");
+  const start = text.search(/\S/);
+  const end = text.indexOf("\n", start);
+  const several = end !== -1 && holdsText(text.slice(end));
+  const line = text.slice(start, end === -1 ? undefined : end).trimEnd();
+  const whole = !several && line.length <= MAIN_VALUE_LIMIT;
+  const fields = fieldsOf(input, name, whole ? name : undefined);
+  return { kind: "fields", main: cutInput(line, MAIN_VALUE_LIMIT), fields };
 }
 
 function resultRow(result: ToolResult): ToolResultRow {
@@ -272,7 +474,7 @@ const partText = (part: TextPart): string => (part.kind === "text" ? part.text :
 
 /** A command's first lines of output that hold something, and the rest of them behind their count. */
 function commandContent(view: CommandView): CallContent {
-  const lines = view.output.map(partText).filter((line) => line.trim() !== "");
+  const lines = view.output.map(partText).filter(holdsText);
   const rest = lines.slice(OUTPUT_HEAD_LINES);
   return {
     kind: "command",
@@ -303,7 +505,7 @@ function contentOf(call: ToolCallItem): CallContent {
     case "search":
       return { kind: "line", folder: "", target: view.pattern, detail: view.detail ?? undefined };
     default:
-      return { kind: "input", input: JSON.stringify(previewOf(call.input), null, 2) };
+      return fieldsContent(call.input);
   }
 }
 
@@ -367,14 +569,20 @@ function editRow(call: ToolCallItem, view: EditView): EditRow {
   };
 }
 
+/** The names of the calls' tools in the order each first ran, with "×N" after one that ran more than once. */
+function countedNames(calls: readonly ToolCallItem[]): string {
+  const times = new Map<string, number>();
+  for (const { name } of calls) times.set(name, (times.get(name) ?? 0) + 1);
+  return [...times].map(([name, count]) => (count === 1 ? name : `${name} ×${count}`)).join(", ");
+}
+
 function groupRow(calls: readonly ToolCallItem[], defaultOpen: boolean): ToolGroupRow {
-  const names = [...new Set(calls.map((call) => call.name))].join(", ");
   const first = calls[0];
   return {
     kind: "tool-group",
     id: `${first?.id ?? ""}#group`,
     title: `${calls.length} ${calls.length === 1 ? "tool" : "tools"}`,
-    names,
+    names: countedNames(calls),
     running: calls.some((call) => call.result === null),
     failed: calls.some((call) => call.result?.isError === true),
     defaultOpen,

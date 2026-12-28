@@ -7,6 +7,7 @@ import {
   Disclosure,
   formatDuration,
   imageLabel,
+  type CallContent,
   type ChatRow,
   type EditRow,
   type ToolGroupRow,
@@ -130,6 +131,20 @@ const groupIn = (rows: readonly ChatRow[]): ToolGroupRow => {
   assert.ok(row !== undefined, "there is a tool group");
   return row;
 };
+/** The names a group of one call of each of these tools shows in its title. */
+const namesOf = (...tools: string[]): string => {
+  const calls = tools.map((tool, at) => call(`c${at}`, tool));
+  return groupIn(rowsOfTurn(turnOf([person("p1", "go"), ...calls], { finished: false })).rows).names;
+};
+/** A part of an input the reader helper left out, as an adapter passes it on. */
+const leftOut = (bytes: number) => ({ kind: "elided", line: 1, start: 2, end: 3, bytes });
+/** What the row of a call of another tool with this input shows. */
+const fieldsOf = (input: Record<string, unknown>): Extract<CallContent, { kind: "fields" }> => {
+  const turn = turnOf([person("p1", "go"), call("c1", "Other", input)], { finished: false });
+  const content = groupIn(rowsOfTurn(turn).rows).calls[0]?.content;
+  assert.equal(content?.kind, "fields");
+  return content as Extract<CallContent, { kind: "fields" }>;
+};
 
 describe("the person's message", () => {
   it("is a bubble row with the text", () => {
@@ -191,7 +206,7 @@ describe("tool calls", () => {
     });
     const group = groupIn(rowsOfTurn(turn).rows);
     assert.equal(group.title, "3 tools");
-    assert.equal(group.names, "Read, Bash");
+    assert.equal(group.names, "Read ×2, Bash");
     assert.equal(group.calls.length, 3);
     assert.equal(group.id, "c1#group");
   });
@@ -208,7 +223,7 @@ describe("tool calls", () => {
     );
   });
 
-  it("list a call of another tool with its input as JSON and its result when the group is opened", () => {
+  it("list a call of another tool with its main field, its other fields and its result", () => {
     const turn = turnOf([person("p1", "go"), call("c1", "WebSearch", { query: "gpui" }, result("results\n"))], {
       finished: false,
     });
@@ -216,7 +231,7 @@ describe("tool calls", () => {
     assert.deepEqual(only, {
       id: "c1",
       name: "WebSearch",
-      content: { kind: "input", input: '{\n  "query": "gpui"\n}' },
+      content: { kind: "fields", main: "gpui", fields: [] },
       result: { text: "results\n", failed: false, images: [] },
     });
   });
@@ -268,21 +283,232 @@ describe("tool calls", () => {
 
   it("cut a long input value and say how many characters were cut", () => {
     const long = "x".repeat(250);
-    const turn = turnOf([person("p1", "go"), call("c1", "Write", { content: long, short: "y".repeat(200) })], {
-      finished: false,
-    });
-    const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    const parsed: unknown = JSON.parse(only?.content.kind === "input" ? only.content.input : "null");
-    assert.deepEqual(parsed, { content: `${"x".repeat(200)}… 50 more characters`, short: "y".repeat(200) });
+    assert.deepEqual(fieldsOf({ path: "/a", content: long, short: "y".repeat(200) }).fields, [
+      { name: "content", value: `${"x".repeat(200)}… 50 more characters` },
+      { name: "short", value: "y".repeat(200) },
+    ]);
   });
 
   it("show an input value left out as how much was left out, even deep in the input", () => {
-    const input = { edits: [{ new_string: { kind: "elided", line: 1, start: 2, end: 3, bytes: 131_072 } }] };
-    const turn = turnOf([person("p1", "go"), call("c1", "Edit", input)], { finished: false });
-    const [only] = groupIn(rowsOfTurn(turn).rows).calls;
-    assert.deepEqual(JSON.parse(only?.content.kind === "input" ? only.content.input : "null"), {
-      edits: [{ new_string: "[128 KB left out]" }],
+    const input = { edits: [{ new_string: leftOut(131_072) }] };
+    assert.deepEqual(fieldsOf(input).fields, [{ name: "edits.0.new_string", value: "[128 KB left out]" }]);
+  });
+
+  it("says what another tool did by its main field", () => {
+    const cases: [string, Record<string, unknown>, string | undefined, [string, string][]][] = [
+      ["one field", { query: "gpui" }, "gpui", []],
+      ["the main field after another", { limit: 5, query: "a" }, "a", [["limit", "5"]]],
+      ["a blank preferred field", { query: "  ", id: 7 }, "7", []],
+      ["a value of several lines", { prompt: "one\ntwo" }, "one", [["prompt", "one\ntwo"]]],
+      [
+        "blank lines before the first one",
+        { summary: "\n\n  first\nsecond" },
+        "first",
+        [["summary", "\n\n  first\nsecond"]],
+      ],
+      ["one line between blank ones", { summary: "\n only \n" }, "only", []],
+      ["no input", {}, undefined, []],
+      ["a main field left out", { query: leftOut(131_072) }, "[128 KB left out]", []],
+      ["no field that reads on a line", { list: ["a"], nothing: null }, undefined, [["list", "a"]]],
+      ["a boolean", { list: [], force: false }, "false", []],
+      ["a main field of the wrong shape", { command: { run: "x" }, url: "u" }, "u", [["command.run", "x"]]],
+    ];
+    for (const [what, input, main, fields] of cases)
+      assert.deepEqual(
+        fieldsOf(input),
+        { kind: "fields", main, fields: fields.map(([name, value]) => ({ name, value })) },
+        what,
+      );
+    const preferred = "command query pattern url file_path path description summary title name skill prompt".split(" ");
+    preferred.forEach((name, at) => {
+      // This field and those after it, given last first, so that the input's order does not choose.
+      const later = preferred.slice(at);
+      later.reverse();
+      const input = Object.fromEntries([["other", "first"], ...later.map((field) => [field, `the ${field}`])]);
+      assert.equal(fieldsOf(input).main, `the ${name}`, name);
     });
+  });
+
+  it("writes the other fields of a call without JSON marks", () => {
+    const input = {
+      query: "q",
+      text: "a\nb",
+      zero: 0,
+      on: false,
+      tags: ["a", "", "b", 3, null, true],
+      edits: [
+        { path: "/a", replace: null },
+        { path: "/b", extra: { deep: "d" } },
+      ],
+      none: null,
+      empty: "",
+      blank: "   ",
+      noList: [],
+      noObject: {},
+      noValues: [null, ""],
+    };
+    assert.deepEqual(fieldsOf(input).fields, [
+      { name: "text", value: "a\nb" },
+      { name: "zero", value: "0" },
+      { name: "on", value: "false" },
+      { name: "tags", value: "a, b, 3, true" },
+      { name: "edits.0.path", value: "/a" },
+      { name: "edits.1.path", value: "/b" },
+      { name: "edits.1.extra.deep", value: "d" },
+    ]);
+  });
+
+  it("says what another tool did by its main field, holding 2000 characters of it and keeping among the fields one it cannot hold", () => {
+    const x = (length: number): string => "x".repeat(length);
+    const held = `${x(2000)}… 1 more character`;
+    const cases: [string, string, string, [string, string][]][] = [
+      ["200 characters", x(200), x(200), []],
+      ["201 characters", x(201), x(201), []],
+      ["2000 characters", x(2000), x(2000), []],
+      ["2001 characters", x(2001), held, [["url", held]]],
+      ["two lines", "one\ntwo", "one", [["url", "one\ntwo"]]],
+      ["two lines past 200 characters", `${x(300)}\ntwo`, x(300), [["url", `${x(300)}\ntwo`]]],
+      ["one short line", "one", "one", []],
+      ["200 characters and a line break", `${x(200)}\n`, x(200), []],
+    ];
+    for (const [what, value, main, fields] of cases)
+      assert.deepEqual(
+        fieldsOf({ url: value }),
+        { kind: "fields", main, fields: fields.map(([name, held]) => ({ name, value: held })) },
+        what,
+      );
+  });
+
+  it("says what another tool did by its main field, in bounded work for an input of many keys", () => {
+    const size = 100_000;
+    /** An input of `size` keys holding `filler`, with a `url` before the key at `mainAt`, and the keys read of it. */
+    const watched = (filler: string, mainAt: number | undefined) => {
+      const record: Record<string, unknown> = {};
+      for (let at = 0; at <= size; at += 1) {
+        if (at === mainAt) record["url"] = "u";
+        if (at < size) record[`f${at}`] = filler;
+      }
+      const read = new Set<PropertyKey>();
+      const input = new Proxy(record, {
+        get: (target, key) => {
+          read.add(key);
+          return Reflect.get(target, key) as unknown;
+        },
+        getOwnPropertyDescriptor: (target, key) => {
+          read.add(key);
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      });
+      return { input, read };
+    };
+    for (const filler of ["v", ""])
+      for (const mainAt of [0, size / 2, size, undefined]) {
+        const what = `filled with "${filler}", main field at ${mainAt}`;
+        const { input, read } = watched(filler, mainAt);
+        const { main, fields } = fieldsOf(input);
+        assert.equal(main, mainAt === undefined ? filler || undefined : "u", what);
+        // The read limit, and the names the main field is looked for by.
+        assert.ok(read.size <= 1012, `${what}: ${read.size} keys read`);
+        if (filler === "") continue;
+        const others = mainAt === undefined ? size - 1 : size;
+        assert.equal(fields.length, 40, what);
+        assert.deepEqual(fields.at(-1), { name: "…", value: `${others - 39} more` }, what);
+      }
+  });
+
+  it("writes the other fields of a call without JSON marks, with a true note of what a list was cut by", () => {
+    const x = "x".repeat(500);
+    const short = new Array<string>();
+    for (let at = 0; at < 100; at += 1) short.push("abcde");
+    const cases: [string, string[], string][] = [
+      ["one long text", [x], `${x.slice(0, 200)}… 300 more characters`],
+      ["two texts", [x.slice(0, 100), "y".repeat(120)], `${x.slice(0, 100)}, ${"y".repeat(98)}… 22 more characters`],
+      ["a long text and more", [x, "b", "c"], `${x.slice(0, 200)}… 300 more characters, 2 more values`],
+      ["many short values", short, `${short.join(", ").slice(0, 200)}… 1 more character, 71 more values`],
+      ["one character over", [x.slice(0, 201)], `${x.slice(0, 200)}… 1 more character`],
+      ["one value left", [x.slice(0, 198), "b"], `${x.slice(0, 198)}… 1 more value`],
+      ["only empty values left", [x.slice(0, 200), "", ""], x.slice(0, 200)],
+    ];
+    for (const [what, values, value] of cases)
+      assert.deepEqual(fieldsOf({ query: "q", l: values }).fields, [{ name: "l", value }], what);
+    const over = x.slice(0, 201);
+    const shown = `${x.slice(0, 200)}… 1 more character`;
+    assert.deepEqual(fieldsOf({ query: "q", note: over, [over]: "v" }).fields, [
+      { name: "note", value: shown },
+      { name: shown, value: "v" },
+    ]);
+  });
+
+  it("writes the other fields of a call without JSON marks, for a list that mixes plain values and objects", () => {
+    assert.deepEqual(fieldsOf({ query: "q", l: ["a", { b: 1 }, "c"] }).fields, [
+      { name: "l.0", value: "a" },
+      { name: "l.1.b", value: "1" },
+      { name: "l.2", value: "c" },
+    ]);
+  });
+
+  /** A main field and this many numbered ones after it. */
+  const numbered = (count: number): Record<string, unknown> => ({
+    query: "q",
+    ...Object.fromEntries(Array.from({ length: count }, (_, at) => [`f${at}`, at])),
+  });
+
+  it("writes the other fields of a call without JSON marks, 40 at most and the last counting the rest", () => {
+    const all = fieldsOf(numbered(40)).fields;
+    assert.equal(all.length, 40);
+    assert.deepEqual(all.at(-1), { name: "f39", value: "39" });
+    const cut = fieldsOf(numbered(41)).fields;
+    assert.equal(cut.length, 40);
+    assert.deepEqual(cut.slice(-2), [
+      { name: "f38", value: "38" },
+      { name: "…", value: "2 more" },
+    ]);
+  });
+
+  it("writes the other fields of a call without JSON marks, in bounded work for a hostile input", () => {
+    let deep: unknown = "bottom";
+    for (let level = 0; level < 50; level += 1) deep = { a: deep };
+    const [nested, ...none] = fieldsOf({ query: "q", deep }).fields;
+    assert.deepEqual(none, []);
+    assert.match(nested?.name ?? "", /^deep(\.a)+$/);
+    assert.equal(nested?.value, "…");
+
+    let read = 0;
+    const items = Array.from({ length: 10_000 }, (_, at) => ({
+      get n() {
+        read += 1;
+        return at;
+      },
+    }));
+    const many = fieldsOf({ items }).fields;
+    assert.equal(many.length, 40);
+    assert.deepEqual(many.at(-1), { name: "…", value: "9961 more" });
+    assert.ok(read <= 41, `${read} of the 10000 objects were read`);
+
+    let looked = 0;
+    const blanks = new Proxy(
+      Array.from({ length: 10_000 }, () => ""),
+      {
+        get: (target, key) => {
+          if (typeof key === "string" && key !== "length") looked += 1;
+          return Reflect.get(target, key) as unknown;
+        },
+      },
+    );
+    assert.equal(fieldsOf({ query: "q", blanks }).fields.length, 1);
+    assert.ok(looked <= 1000, `${looked} of the 10000 blanks were read`);
+
+    assert.deepEqual(fieldsOf({ query: "q", paths: ["a", leftOut(2048)] }).fields, [
+      { name: "paths", value: "a, [2 KB left out]" },
+    ]);
+    const hostile = JSON.parse('{"query":"q","__proto__":{"polluted":"yes"}}') as Record<string, unknown>;
+    assert.deepEqual(fieldsOf(hostile).fields, [{ name: "__proto__.polluted", value: "yes" }]);
+  });
+
+  it("counts the calls of a repeated tool in the title of a group", () => {
+    assert.equal(namesOf("WebSearch"), "WebSearch");
+    assert.equal(namesOf("ToolSearch", ...Array.from({ length: 5 }, () => "WebSearch")), "ToolSearch, WebSearch ×5");
+    assert.equal(namesOf("Read", "Bash", "Read"), "Read ×2, Bash");
   });
 
   it("show a result with its error flag and the references of its images", () => {

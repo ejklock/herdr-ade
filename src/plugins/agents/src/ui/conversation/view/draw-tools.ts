@@ -1,7 +1,10 @@
 // Draws tool calls the way the agent's terminal draws them: a round mark and the tool's name, monospace lines, ⎿ before
 // what came back. A command is its mark and "<tool> <command>" with its exit status at the right and its first lines of output,
 // wrapped, over a "… +N lines" that shows the rest once pressed. A read is its file name after its muted folder, a
-// search its pattern, each with its detail at the right. A change to a file is its "Update <folder>/<file> +A −R" line
+// search its pattern, each with its detail at the right. A call of any other tool is its name and its main field, with a
+// chevron when a press on that line opens its other fields, its result's first lines and a long main field, all of it
+// wrapped beside the name; a name too long for the line is cut so that the chevron stays in sight. Its error shows at
+// once. A change to a file is its "Update <folder>/<file> +A −R" line
 // over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
 // one), the - or + mark, the lines and their changed words on the colors of the look package's `diffTints`. A line cut at the right
 // edge ends in "…".
@@ -16,15 +19,20 @@ import {
   type DiffTints,
   type Palette,
 } from "@herdr-ade/look";
-import { shellCallBlock } from "./draw-shell.ts";
+import { outputFold, shellCallBlock } from "./draw-shell.ts";
 import {
   callResultLines,
+  foldedResultLines,
+  holdsText,
+  type CallContent,
+  type CallField,
   type DiffLineRow,
   type Disclosure,
   type EditRow,
   type ToolCallRow,
   type ToolResultRow,
 } from "#chat-view/rows.ts";
+import { icon } from "#ui/conversation/view/primitives.ts";
 import { scrollBox } from "#ui/conversation/view/scroll-box.ts";
 import type { BlockScrolls } from "#ui/blocks/view/block-view.ts";
 
@@ -64,6 +72,16 @@ const DIFF_LINE_HEIGHT = 1.7;
  */
 const MARK = { dot: 8, box: 11, left: 1, below: 2 } as const;
 const RESULT_MARK = "⎿";
+const CHEVRON = 12;
+/**
+ * The longest main value taken to fit on its call's line: the kit does not tell the width of a pane, and about this many
+ * characters fit beside a tool's name in one 420 pixels wide. A longer one opens to be read whole.
+ */
+const MAIN_FITS = 40;
+/** The most characters of a main value that a closed line draws, with "…" after them. */
+const LINE_SHOWN = 200;
+/** The least width of an open call's wrapped value, in pixels, which a long name is cut to leave. */
+const OPEN_VALUE_LEAST = 120;
 
 /** A run of monospace text in the env's code font, on one line. */
 export function mono(env: ToolDrawEnv, text: string, color = "foreground"): Element {
@@ -160,24 +178,145 @@ export function showMore(
   ];
 }
 
-/** Another tool's input, as indented JSON, and its result. */
-function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
-  const parts = [
-    h_flex()
-      .w_full()
-      .pl(INDENT)
-      .child(mono(env, input === "{}" ? "(no input)" : input, "dim").whitespace_normal()),
-  ];
-  if (row.result === undefined) return parts;
-  const lines = callResultLines(row.result);
-  if (lines.length === 0) return parts;
+/** The fold of what a call's line opens to: its other fields and its result. */
+export const callFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({
+  id: `${row.id}#call`,
+  defaultOpen: false,
+});
+
+/** What a call of fields shows: its main field and the others. */
+type FieldsContent = Extract<CallContent, { kind: "fields" }>;
+
+/**
+ * Whether a call's line opens to anything: other fields, a main value too long for the line, or the text of a result,
+ * which a failed call shows without it.
+ *
+ * @param {ToolCallRow} row - The call and its result.
+ * @param {FieldsContent} content - The main field of its line and the fields it leaves out.
+ * @returns {boolean} True when a press on the line would show something.
+ */
+export const opensUp = ({ result }: ToolCallRow, { main, fields }: FieldsContent): boolean =>
+  fields.length > 0 ||
+  (main?.length ?? 0) > MAIN_FITS ||
+  (result !== undefined && !result.failed && holdsText(result.text));
+
+/** A main value on its line: its start, cut at the right edge, while closed; all of it, wrapped, once open. */
+function mainValue(env: ToolDrawEnv, main: string, open: boolean): Element {
+  if (open) return mono(env, main, "muted").flex_1().min_w(0).whitespace_normal();
+  return clipped(env, main.length > LINE_SHOWN ? `${main.slice(0, LINE_SHOWN)}…` : main, "muted");
+}
+
+/**
+ * A call's line as the press that opens and closes what it holds.
+ *
+ * @param {ToolDrawEnv} env - The rows kept open.
+ * @param {ToolCallRow} row - The call.
+ * @param {Element} line - The call's line.
+ * @returns {Element} The line, taking the press.
+ */
+export function pressedToOpen(env: ToolDrawEnv, row: ToolCallRow, line: Element): Element {
+  const fold = callFold(row);
+  return line
+    .id(`${fold.id}-toggle`)
+    .cursor_pointer()
+    .on_click(() => env.toggle(fold));
+}
+
+/**
+ * A box as tall as one line of a call's text that holds `thing` at its middle, so that it stands beside the first line of a
+ * value wrapped over several. The space in it takes no width and only gives the box that height.
+ */
+const besideFirstLine = (env: ToolDrawEnv, thing: Element): Element =>
+  h_flex().items_center().flex_shrink_0().child(mono(env, " ").w(0).overflow_hidden()).child(thing);
+
+/** What the line of a call of fields holds: each look gives its own mark and name. */
+type FieldsLine = {
+  /** The call's mark or icon, before the name. */
+  lead: Element;
+  name: Element;
+  main: string | undefined;
+  opens: boolean;
+  open: boolean;
+};
+
+/**
+ * The line of a call of fields: mark, name, main value and, when it opens, a chevron at the right end. A name wider than
+ * the room left is cut with "…"; open, the mark, the name and the chevron stand beside the first line of the value.
+ *
+ * @param {ToolDrawEnv} env - The colors and the code font.
+ * @param {number} gap - The look's room between the line's parts, in pixels.
+ * @param {FieldsLine} parts - The mark, the name, the main value and whether the line opens and stands open.
+ * @returns {Element} The line.
+ */
+export function fieldsLine(env: ToolDrawEnv, gap: number, { lead, name, main, opens, open }: FieldsLine): Element {
+  const wraps = open && main !== undefined;
+  const side = (thing: Element): Element => (wraps ? besideFirstLine(env, thing) : thing);
+  const chevron = opens ? [side(icon(env, open ? "chevron-down" : "chevron-right", "dim", CHEVRON))] : [];
+  const line = h_flex().w_full();
+  return (wraps ? line.items_start() : line.items_center())
+    .gap(gap)
+    .child(side(lead))
+    .child(name.min_w(0).truncate())
+    .child(
+      h_flex()
+        .flex_1()
+        .min_w(wraps ? OPEN_VALUE_LEAST : 0)
+        .overflow_x_hidden()
+        .children(main === undefined ? [] : [mainValue(env, main, open)]),
+    )
+    .children(chevron);
+}
+
+/** A field as its line shows it: its name, then what it holds. */
+export const fieldText = ({ name, value }: CallField): string => `${name} ${value}`;
+
+/**
+ * What a call of fields holds under its line. Open: its other fields, then its result's first lines and "… +N lines".
+ * A failed call's error shows whether it is open or not.
+ */
+function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, fields: readonly CallField[], open: boolean): Element[] {
+  const given =
+    !open || fields.length === 0
+      ? []
+      : [
+          v_flex()
+            .w_full()
+            .pl(INDENT)
+            .gap(0)
+            .children(fields.map((field) => mono(env, fieldText(field), "muted").whitespace_normal())),
+        ];
+  const { result } = row;
+  if (result === undefined) return given;
+  if (result.failed) {
+    const error = callResultLines(result);
+    return error.length === 0 ? given : [...given, resultLines(env, error, true)];
+  }
+  if (!open) return given;
+  const fold = outputFold(row);
+  const { lines, more } = foldedResultLines(result, env.disclosure.isOpen(fold));
+  if (lines.length === 0) return given;
   return [
-    ...parts,
-    scrollBox(`${row.id}-output`, v_flex().child(resultLines(env, lines, row.result.failed)), {
+    ...given,
+    scrollBox(`${row.id}-output`, v_flex().child(resultLines(env, lines, false)), {
       most: OUTPUT_MAX_HEIGHT,
       scroll: env.scrolls?.output,
     }),
+    ...showMore(env, fold, more, INDENT + MARK.box + GAP),
   ];
+}
+
+/** A call with no drawing of its own: its line with its main field, pressed to open what else it holds. */
+function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent): Element[] {
+  const opens = opensUp(row, content);
+  const open = opens && env.disclosure.isOpen(callFold(row));
+  const line = fieldsLine(env, GAP, {
+    lead: mark(env, row.id, row.result),
+    name: mono(env, row.name).font_bold(),
+    main: content.main,
+    opens,
+    open,
+  });
+  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content.fields, open)];
 }
 
 /** A file's folder, muted, and its name: what a read or a change acted on. */
@@ -189,7 +328,8 @@ const fileTarget = (env: ToolDrawEnv, folder: string, file: string): Element[] =
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call: its name, what it did and its result.
- * @returns {Element} The call's first line, and under it a command's output, another tool's input and result, or a failure.
+ * @returns {Element} The call's first line, and under it a command's output, the fields and result of a call that was
+ *   opened, or a failure.
  */
 export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const { content } = row;
@@ -210,8 +350,8 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
         .child(nameLine(env, row, row.name, fileTarget(env, content.folder, content.target), detail))
         .children(failure(env, row.result));
     }
-    case "input":
-      return column.child(nameLine(env, row, row.name, [], [])).children(inputAndResult(env, row, content.input));
+    case "fields":
+      return column.children(fieldsCall(env, row, content));
   }
 }
 

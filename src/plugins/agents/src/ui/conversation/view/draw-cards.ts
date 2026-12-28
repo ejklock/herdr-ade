@@ -1,6 +1,7 @@
 // Draws the conversation's cards look, chosen in Settings > Look beside the terminal's: a tool group is a rounded card
 // whose header opens it, its calls inside under a line, each with its kind's icon, its name in the app's font and a
-// command's output in a sunken well; a change to a file is a card whose header bar holds its file and its counts in
+// command's output in a sunken well, the fields and the result of any other call in wells once its line, which ends in a
+// chevron, is pressed; a change to a file is a card whose header bar holds its file and its counts in
 // pills, and whose lines sit under two gutters (the old file's number and the new file's) with a bar in the change's
 // color at the left of each changed line; the person's message is a bubble in the theme's accent color. The texts,
 // folds and "… +N lines" are draw-tools.ts's, so both looks read the same rows.
@@ -9,20 +10,27 @@ import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { STATUS_PULSE, type ChangeTint, type Palette } from "@herdr-ade/look";
 import {
+  callFold,
   clipped,
   editTints,
+  fieldText,
+  fieldsLine,
   lineWords,
   mono,
   moreFold,
   moreLines,
+  opensUp,
+  pressedToOpen,
   showMore,
   tintOf,
   type ToolDrawEnv,
 } from "./draw-tools.ts";
-import { shellCallBlock } from "./draw-shell.ts";
+import { outputFold, shellCallBlock } from "./draw-shell.ts";
 import {
   callResultLines,
+  foldedResultLines,
   type CallContent,
+  type CallField,
   type DiffLineRow,
   type EditRow,
   type ToolCallRow,
@@ -106,7 +114,7 @@ export function groupCard(
 /** The icon a call shows by what it did: a terminal for a command, a magnifier for a search, a file for a read, a wrench for any other. */
 function callIcon(content: CallContent): string {
   if (content.kind === "command") return "square-terminal";
-  if (content.kind === "input") return "wrench";
+  if (content.kind === "fields") return "wrench";
   return content.folder === "" ? "search" : "file";
 }
 
@@ -117,21 +125,18 @@ function callIconOf(env: ToolDrawEnv, row: ToolCallRow): Element {
   return row.result === undefined ? mark.loop("opacity", STATUS_PULSE) : mark;
 }
 
-/** A call's line: its icon, its name in the app's font, what it acted on cut at the right edge, and a detail at the right. */
+/** A call's name in the app's font. */
+const callName = (env: ToolDrawEnv, row: ToolCallRow): Element =>
+  div().text_size(NAME_TEXT).font_semibold().text_color(env.palette.get("foreground")).child(row.name);
+
+/** A call's line: its icon, its name, what it acted on cut at the right edge, and a detail at the right. */
 function callLine(env: ToolDrawEnv, row: ToolCallRow, target: Element[], detail: string | undefined): Element {
   return h_flex()
     .w_full()
     .items_center()
     .gap(GAP)
     .child(callIconOf(env, row))
-    .child(
-      div()
-        .flex_shrink_0()
-        .text_size(NAME_TEXT)
-        .font_semibold()
-        .text_color(env.palette.get("foreground"))
-        .child(row.name),
-    )
+    .child(callName(env, row).flex_shrink_0())
     .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children(target))
     .children(
       detail === undefined
@@ -146,7 +151,7 @@ function callLine(env: ToolDrawEnv, row: ToolCallRow, target: Element[], detail:
     );
 }
 
-/** What a well holds: a call's input, or what it answered, in the blocked color when it failed. */
+/** What a well holds: a call's fields, or what it answered, in the blocked color when it failed. */
 type WellContent = { lines: readonly string[]; failed: boolean; part: keyof BlockScrolls };
 
 /** Lines in a sunken, rounded well, each wrapped when it is wider than the well, scrolling past a height. */
@@ -169,15 +174,46 @@ const failure = (env: ToolDrawEnv, row: ToolCallRow, result: ToolResultRow | und
     ? [well(env, `${row.id}-error`, { lines: result.text.split("\n"), failed: true, part: "output" })]
     : [];
 
-/** Another tool's input in a well, as indented JSON, and its result in a second well. */
-function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Element[] {
-  const given = (input === "{}" ? "(no input)" : input).split("\n");
-  const parts = [well(env, `${row.id}-input`, { lines: given, failed: false, part: "input" })];
-  if (row.result === undefined) return parts;
-  const lines = callResultLines(row.result);
-  return lines.length === 0
-    ? parts
-    : [...parts, well(env, `${row.id}-result`, { lines, failed: row.result.failed, part: "output" })];
+/**
+ * What a call of fields holds under its line. Open: its other fields in a well, then its result's first lines in a
+ * second one over "… +N lines". A failed call's error shows whether it is open or not.
+ */
+function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, fields: readonly CallField[], open: boolean): Element[] {
+  const given =
+    !open || fields.length === 0
+      ? []
+      : [well(env, `${row.id}-input`, { lines: fields.map(fieldText), failed: false, part: "input" })];
+  const { result } = row;
+  if (result === undefined) return given;
+  if (result.failed) {
+    const lines = callResultLines(result);
+    return lines.length === 0
+      ? given
+      : [...given, well(env, `${row.id}-error`, { lines, failed: true, part: "output" })];
+  }
+  if (!open) return given;
+  const fold = outputFold(row);
+  const { lines, more } = foldedResultLines(result, env.disclosure.isOpen(fold));
+  if (lines.length === 0) return given;
+  return [
+    ...given,
+    well(env, `${row.id}-result`, { lines, failed: false, part: "output" }),
+    ...showMore(env, fold, more, PAD_X - 2),
+  ];
+}
+
+/** A call with no drawing of its own: its line with its main field, pressed to open what else it holds. */
+function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: Extract<CallContent, { kind: "fields" }>): Element[] {
+  const opens = opensUp(row, content);
+  const open = opens && env.disclosure.isOpen(callFold(row));
+  const line = fieldsLine(env, GAP, {
+    lead: callIconOf(env, row),
+    name: callName(env, row),
+    main: content.main,
+    opens,
+    open,
+  });
+  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content.fields, open)];
 }
 
 /**
@@ -185,7 +221,8 @@ function inputAndResult(env: ToolDrawEnv, row: ToolCallRow, input: string): Elem
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call: its name, what it did and its result.
- * @returns {Element} The call's line, and under it a command's output, another tool's input and result, or a failure.
+ * @returns {Element} The call's line, and under it a command's output, the fields and result of a call that was
+ *   opened, or a failure.
  */
 export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const { content } = row;
@@ -200,8 +237,8 @@ export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
           : [clipped(env, content.folder, "dim"), clipped(env, content.target, "muted")];
       return column.child(callLine(env, row, target, content.detail)).children(failure(env, row, row.result));
     }
-    case "input":
-      return column.child(callLine(env, row, [], undefined)).children(inputAndResult(env, row, content.input));
+    case "fields":
+      return column.children(fieldsCall(env, row, content));
   }
 }
 
