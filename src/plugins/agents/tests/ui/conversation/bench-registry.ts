@@ -126,3 +126,5 @@ export const stopKeysCloseFor = (): boolean => false;
 export const shellKeysFor = (): readonly string[] | undefined => undefined;
 /** The bench's program takes a message while it works. */
 export const holdsMessagesFor = (): boolean => false;
+/** The bench's program writes a message as soon as it takes it. */
+export const writesLateFor = (): boolean => false;

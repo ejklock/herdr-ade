@@ -608,26 +608,31 @@ fn worker_session(proc: &Proc, root: &Path, job: &str) -> Option<String> {
 /// `root` is the config folder when the caller knows it, else it comes from the process's environment.
 pub fn bind(proc: &Proc, pid: u64, root: Option<&Path>) -> Option<Answer> {
     let (started_as, root) = start_and_root(proc, pid, root)?;
-    let projects = root.join("projects");
+    let session_id = match shown(proc, pid, &root, started_as)? {
+        Shown::Own(session_id) => session_id,
+        Shown::Job(job) => worker_session(proc, &root, &job)?,
+    };
+    kept_in(&root.join("projects"), session_id)
+}
+
+/// The session with its file `<projects>/<folder>/<id>.jsonl`, or alone when no folder holds one yet, or there is none at
+/// all; none when something there may hide the file, or two are it.
+pub(crate) fn kept_in(projects: &Path, session_id: String) -> Option<Answer> {
     let text = projects.to_str()?;
     plain_text(text, "root").ok()?;
     if !projects.is_absolute() {
         return None;
     }
-    let projects_exist = match fs::symlink_metadata(&projects) {
+    let projects_exist = match fs::symlink_metadata(projects) {
         Ok(_) => true,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
         Err(_) => return None,
-    };
-    let session_id = match shown(proc, pid, &root, started_as)? {
-        Shown::Own(session_id) => session_id,
-        Shown::Job(job) => worker_session(proc, &root, &job)?,
     };
     if !projects_exist {
         return Some(Answer::NoTranscriptYet { session_id });
     }
     let checked = args::root(text).ok()?;
-    Some(match transcript_of(&projects, &checked, &session_id)? {
+    Some(match transcript_of(projects, &checked, &session_id)? {
         Transcript::Found(transcript) => Answer::Bound(Binding { session_id, transcript }),
         Transcript::Missing => Answer::NoTranscriptYet { session_id },
     })
@@ -642,6 +647,16 @@ pub(crate) fn process_id(text: &str) -> Result<u64, Failure> {
     Ok(pid)
 }
 
+/// Prints a session's id and the path of its file, or `no transcript yet <session id>`, or "can't tell".
+pub(crate) fn tell(answer: Option<Answer>, out: &mut impl Write) -> Result<(), Failure> {
+    match answer {
+        Some(Answer::Bound(found)) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
+        Some(Answer::NoTranscriptYet { session_id }) => writeln!(out, "{NO_TRANSCRIPT_YET} {session_id}")?,
+        None => writeln!(out, "{CANT_TELL}")?,
+    }
+    Ok(())
+}
+
 /// Prints the session id and transcript path of `pid`, or `no transcript yet <session id>`, or "can't tell".
 pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Failure> {
     let pid = process_id(pid)?;
@@ -651,13 +666,7 @@ pub fn run(pid: &str, root: Option<&str>, out: &mut impl Write) -> Result<(), Fa
             return Err(Failure::refused(format!("root is not absolute: {root}")));
         }
     }
-    let answer = Proc::system().and_then(|proc| bind(&proc, pid, root.map(Path::new)));
-    match answer {
-        Some(Answer::Bound(found)) => writeln!(out, "{}\n{}", found.session_id, found.transcript.display())?,
-        Some(Answer::NoTranscriptYet { session_id }) => writeln!(out, "{NO_TRANSCRIPT_YET} {session_id}")?,
-        None => writeln!(out, "{CANT_TELL}")?,
-    }
-    Ok(())
+    tell(Proc::system().and_then(|proc| bind(&proc, pid, root.map(Path::new))), out)
 }
 
 #[cfg(all(test, target_os = "linux"))]

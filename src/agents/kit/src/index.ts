@@ -1,6 +1,12 @@
 export { AgentEnds } from "./agent-ends.ts";
 export { AnsweredCalls } from "./answered-calls.ts";
 export {
+  BranchConversation,
+  type BranchConversationOptions,
+  type BranchEntry,
+  type EntryReader,
+} from "./branch-conversation.ts";
+export {
   addBlock,
   addPart,
   addText,

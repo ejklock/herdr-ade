@@ -29,6 +29,7 @@ sh test/agents/run.sh prime-chat  # the same with Prime 0.10.10 from its release
 sh test/agents/run.sh kimi-chat  # the same with Kimi Code 2.11.1 from its release, which asks before it runs its tool: nothing is sent while it asks, a line after an exclamation mark runs as a shell command, and the chat follows the first session again once it is chosen in Kimi's list; kimi-chat/
 sh test/agents/run.sh crush-chat  # the same with Crush 1.2.1 from its release, whose new conversation and list are opened by its own keys in the terminal, and whose usage is its cost; crush-chat/
 sh test/agents/run.sh hermes-chat  # the same with Hermes 1.1.2 from the archive of its tag, whose question about /new is answered in the terminal and which /resume brings back to the first session; hermes-chat/
+sh test/agents/run.sh command-code-chat  # the same with Command Code 1.100.3 from npm, which writes a step only once it is over: the message whose command runs on stays shown past 30 s, and /resume brings it back to the first session from a list in its terminal; command-code-chat/
 sh test/agents/run.sh goose-chat  # goose 1.64.0 from its release, approvals on: its pane offers the chat, the chat opens on the session goose makes as it starts, sends the first message, sends nothing while goose asks, shows its usage, stays on it beside a second goose of the folder and after /clear, keeps a message typed while goose works until Stop ended the turn, asks which conversation it is after /new, follows the one chosen, and gives the pane back; goose-chat/
 sh test/agents/run.sh opencode-chat  # OpenCode 2.4.4: its pane offers the chat, the chat opens on the start screen, sends the first message, follows the session the terminal's title names and the next one after /new, lists the folder's sessions when two have one title, follows the one chosen, gives the pane back, and stops a turn from the card; opencode-chat/
 sh test/agents/run.sh codex-chat  # Codex 0.180.0 from npm: its pane offers the chat, the chat opens before the first message, sends it, follows the file Codex writes and, after /new, the one of the name in the terminal's title, shows Codex's usage, lists the folder's sessions when two have one name, follows the one chosen, gives the pane back, and stops a turn from the card; codex-chat/
@@ -40,7 +41,7 @@ sh test/agents/run.sh antigravity-chat  # Antigravity CLI 1.6.4 from its release
 
 Output goes to `$AGENTS_OUT`, by default `/tmp/claude-<uid>/chat-s0b` (`transcripts/` and `shots/`; `pane/` for the
 `pane` mode, `send/` for the `send` mode, `image/` for the `image` mode, `effect/` for the `effect` mode, `host-probe/` for the `host-probe` mode, `loops/` for the `loops` mode,
-`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `pig-chat/` for the `pig-chat` mode, `omp-chat/` for the `omp-chat` mode, `prime-chat/` for the `prime-chat` mode, `kimi-chat/` for the `kimi-chat` mode, `crush-chat/` for the `crush-chat` mode, `hermes-chat/` for the `hermes-chat` mode, `goose-chat/` for the `goose-chat` mode, `opencode-chat/` for the `opencode-chat` mode, `codex-chat/` for the `codex-chat` mode, `gemini-chat/` for the `gemini-chat` mode, `copilot-chat/` for the `copilot-chat` mode, `grok-chat/` for the `grok-chat` mode, `antigravity-chat/` for the `antigravity-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
+`engine/` for the `engine` mode, `subagents/` for the `subagents` mode, `handback/` for the `handback` mode, `bg/` for the `bg` mode, `editor/` for the `editor` mode, `chat-remote/` for the `chat-remote` mode, `pi-chat/` for the `pi-chat` mode, `pig-chat/` for the `pig-chat` mode, `omp-chat/` for the `omp-chat` mode, `prime-chat/` for the `prime-chat` mode, `kimi-chat/` for the `kimi-chat` mode, `crush-chat/` for the `crush-chat` mode, `hermes-chat/` for the `hermes-chat` mode, `command-code-chat/` for the `command-code-chat` mode, `goose-chat/` for the `goose-chat` mode, `opencode-chat/` for the `opencode-chat` mode, `codex-chat/` for the `codex-chat` mode, `gemini-chat/` for the `gemini-chat` mode, `copilot-chat/` for the `copilot-chat` mode, `grok-chat/` for the `grok-chat` mode, `antigravity-chat/` for the `antigravity-chat` mode). Each run gets its own container, named with the run's pid, so two runs can share the machine;
 give each its own `AGENTS_OUT` so their output does not mix.
 
 ## The report
@@ -96,14 +97,15 @@ Checks: 12 passed, 1 failed, 3 skipped
   0.9.6 (`/opt/pig/pig`), oh-my-pi 19.8.15 (`/opt/omp/omp`, 390 MB) and Prime 0.10.10 (`/opt/prime/prime-agent`) from their
   GitHub releases, checked by sha256, one more Kimi Code 2.11.1 (`/opt/kimi/kimi`) from its release, checked by sha256:
   the one on npm needs a newer Node than the image has, one more goose 1.64.0 (`/opt/goose/goose`) and another Crush 1.2.1
-  (`/opt/crush/crush`) from their GitHub releases, checked by sha256, and the last one Hermes 1.1.2 (`/opt/hermes/.venv/bin/hermes`)
-  from the archive of its tag, checked by sha256, with its lock file's packages and a Python 3.14 that `uv` puts in `/opt/python`.
+  (`/opt/crush/crush`) from their GitHub releases, checked by sha256, another Hermes 1.1.2 (`/opt/hermes/.venv/bin/hermes`)
+  from the archive of its tag, checked by sha256, with its lock file's packages and a Python 3.14 that `uv` puts in `/opt/python`, and the
+  last one Command Code 1.100.3 from npm under `/opt/command-code`.
 - What is pinned: the apt packages come from the Ubuntu archive as it stood on one date (`UBUNTU_SNAPSHOT`, a
   snapshot.ubuntu.com snapshot of the base's release), so a rebuild installs the same packages. The agents' and the
   fake server's own npm dependencies are not pinned: `npm i` resolves them anew on each build, so a rebuild can bring
   newer versions of them.
 - The container runs with `--network none`: each agent reaches only its own fake server on the container's loopback
-  (Claude Code 8787, Pi, the agents of its format, Kimi Code, Crush, Hermes and goose 8788, OpenCode 8789, Codex 8790, Gemini 8791, Copilot 8792, Grok 8793, Antigravity 8794). The only key is the dummy `fake-key-for-the-fake-model-server`.
+  (Claude Code 8787, Pi, the agents of its format, Kimi Code, Crush, Hermes, Command Code and goose 8788, OpenCode 8789, Codex 8790, Gemini 8791, Copilot 8792, Grok 8793, Antigravity 8794). The only key is the dummy `fake-key-for-the-fake-model-server`.
 - `replies.json` holds the canned turn: the prompt, each agent's shell tool call (`echo fake-tool-ok`; `printf` for Gemini, which runs `echo` without asking, and piped to a file for Copilot, Grok, Kimi Code, Crush and goose, which ask only for a command that writes) and the final
   Markdown text with a list and a code block. `serve.mjs` answers the request that carries the prompt and no tool
   result with the tool call, and every other request (the one carrying the tool result, a title request) with the
@@ -130,7 +132,9 @@ Checks: 12 passed, 1 failed, 3 skipped
   `grok/config.toml` (a model on the server); `antigravity/settings.json` (a model by key, `/work` trusted) and
   `antigravity/onboarding.json` (its first screens seen), with the server's address and the key set by the script that starts it.
   PiG, oh-my-pi and Prime take Pi's `models.json`; the script writes the settings that skip their first screens;
-  `kimi/config.toml`, `crush/crush.json` and `hermes/config.yaml` (a model on the server); `goose/config.yaml` (a model on the server, every tool asked for), with the key set by the
+  `kimi/config.toml`, `crush/crush.json` and `hermes/config.yaml` (a model on the server);
+  `command-code/providers.json` (a model on the server, with no key) and `config.json` (what choosing a provider of one's own at
+  its sign-in writes); `goose/config.yaml` (a model on the server, every tool asked for), with the key set by the
   script that starts it.
 - `claude/claude.json` is copied to `~/.claude.json` in the `herdr` and `send` modes only. Its keys (onboarding done, the dummy
   key approved, `/work` trusted) are Claude Code's own internal state, not documented settings; without them the

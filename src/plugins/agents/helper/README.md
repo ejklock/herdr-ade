@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `crush-session`, `hermes-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `crush-session`, `hermes-session`, `command-code-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for the databases of OpenCode, goose, Crush and Hermes; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -33,6 +33,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `hermes-session PID` | The session id of a Hermes process and the database it is in, from what Hermes told herdr-core, or `can't tell`, with the database and `another empty` below it for a session not saved yet, or `unknown schema`. |
 | `hermes-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of a Hermes session, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `kimi-session PID` | The session id and file of a Kimi Code process, from what Kimi told herdr-core, or `can't tell`. |
+| `command-code-session PID` | The session id and file of a Command Code process, from the record it keeps of itself, or `no transcript yet <session id>`, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -320,6 +321,22 @@ on `/fork`, and takes it back on `/new` and `/clear`. A program has no way to te
 `<home>` is `KIMI_CODE_HOME` of the process, else its `~/.kimi-code`; the file is
 `<home>/sessions/<project>/<id>/agents/main/wire.jsonl`. The project's folder is not told, so each is looked in for the id; an id
 in two of them is `can't tell`.
+
+### command-code-session
+
+Prints the session id and its file's path on two lines, `no transcript yet <session id>` before the first answer, or
+`can't tell` (exit 0 in every case). Command Code tells herdr-core no session; each one keeps a record of itself in
+`~/.commandcode/session-messages/<endpoint>.json`, so that the sessions of a machine can message each other: written half a
+second after the start, again every five seconds and as soon as the session changes, and removed at the end. The home is the
+process's own.
+
+- The record must name the process, or one it started, and be named after its own id. One that a killed process left names a
+  number another process may have by now: a record that starts more than a second before the process is passed over.
+- A record that is closing, over 8 KiB, a symlink or not of the shape known is passed over. With `CMD_SESSION_MESSAGES=0` there
+  is none, and the answer is `can't tell`.
+- The file is `~/.commandcode/projects/<folder>/<id>.jsonl`. The folder is not told, so each is looked in for the id.
+
+Measured on Command Code 1.100.3; not tried on macOS or Windows.
 
 ### pi-session
 

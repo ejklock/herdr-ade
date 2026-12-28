@@ -15,8 +15,7 @@
 // empty; `/clear` writes a `reset_boundary`, and the conversation shown starts after it; and a message under the person's
 // name that the agent wrote says so.
 import {
-  AnsweredCalls,
-  TurnDrafts,
+  BranchConversation,
   callItems,
   compactionNotice,
   contentOf,
@@ -27,51 +26,20 @@ import {
   isName,
   nameOrNull,
   personItems,
-  recordOfLine,
   textItem,
   timeOf,
+  type BranchConversationOptions,
+  type BranchEntry,
+  type EntryReader,
   type Fields,
-  type ItemPlace,
-  type ParseLine,
 } from "@herdr-ade/agent-kit";
-import type {
-  ConversationSource,
-  FollowLine,
-  ImageReference,
-  NoticeItem,
-  ToolCallItem,
-  ToolResult,
-  Turn,
-  TurnItem,
-} from "@herdr-ade/agent-port";
+import type { ImageReference, NoticeItem, ToolResult, TurnItem } from "@herdr-ade/agent-port";
 import { recordedOf, toolViewOf, type Recorded } from "./tool-views.ts";
 
-/** What the adapter can be given in place of its defaults. */
-export type ConversationOptions = {
-  /** Reads one line's text as JSON, throwing when it is not; defaults to `JSON.parse`. */
-  parse?: ParseLine;
-};
-
 /** The result of a tool call, as the line that carries it holds it, with what was recorded beside it. */
-type ResultOf = { callId: string; result: ToolResult; recorded: Recorded };
+type Answer = { result: ToolResult; recorded: Recorded };
 
-/** What one line adds to the conversation, kept so the line is never read again. */
-type Node = {
-  id: string;
-  /** The entry this one continues, `parentId`; null for the first entry. */
-  parent: string | null;
-  /** The entry the branch shown ends at once this one is written: itself, or the one it names; null for an empty branch. */
-  tip: string | null;
-  /** Whether the conversation shown starts after this entry. */
-  isBoundary: boolean;
-  /** The byte offset the line starts at in the file: the order lines were written in. */
-  start: number;
-  at: number | null;
-  isAssistant: boolean;
-  stopReason: string | null;
-  items: readonly TurnItem[];
-  results: readonly ResultOf[];
-};
+type Entry = BranchEntry<Answer>;
 
 /** What Pi writes as the stop reason of an assistant message that wants its tool calls answered before it goes on. */
 const TOOL_USE = "toolUse";
@@ -142,20 +110,19 @@ function interruption(id: string, message: Fields): NoticeItem[] {
 }
 
 /** The result of the tool call a `toolResult` message answers; none for a message that names no call. */
-function resultsOf(message: Fields): ResultOf[] {
+function answersOf(message: Fields): Entry["answers"] {
   if (!isName(message.toolCallId)) return [];
   const { body, images } = contentOf(message.content, imageOf);
   return [
     {
       callId: message.toolCallId,
-      result: { body, isError: message.isError === true, images },
-      recorded: recordedOf(message.details),
+      answer: { result: { body, isError: message.isError === true, images }, recorded: recordedOf(message.details) },
     },
   ];
 }
 
-type Added = { items: readonly TurnItem[]; results: readonly ResultOf[] };
-const NOTHING: Added = { items: [], results: [] };
+type Added = Pick<Entry, "items" | "answers">;
+const NOTHING: Added = { items: [], answers: [] };
 
 /** Whether a message under the person's name is one oh-my-pi wrote itself, to have the model go on. */
 const isOfAgent = (message: Fields): boolean => message.attribution === "agent" || message.synthetic === true;
@@ -165,11 +132,11 @@ function addedByMessage(message: Fields, id: string): Added {
   switch (message.role) {
     case "user":
       if (isOfAgent(message)) return NOTHING;
-      return { items: personItems(id, contentOf(message.content, imageOf)), results: [] };
+      return { items: personItems(id, contentOf(message.content, imageOf)), answers: [] };
     case "assistant":
-      return { items: [...agentItems(id, message.content), ...interruption(id, message)], results: [] };
+      return { items: [...agentItems(id, message.content), ...interruption(id, message)], answers: [] };
     case "toolResult":
-      return { items: [], results: resultsOf(message) };
+      return { items: [], answers: answersOf(message) };
     default:
       return NOTHING;
   }
@@ -181,14 +148,17 @@ function addedBy(line: Fields, id: string): Added {
     case "message":
       return addedByMessage(messageOf(line), id);
     case "compaction":
-      return { items: [compactionNotice(id)], results: [] };
+      return { items: [compactionNotice(id)], answers: [] };
     default:
       return NOTHING;
   }
 }
 
-/** Reads a line into what it adds to the conversation; undefined for a line with no id, which cannot join the chain. */
-function readNode(line: Fields, start: number): Node | undefined {
+/** Whether an assistant message ends the turn it is in: it does unless it asked for tool calls. */
+const endsTurn = (stopReason: string | null): boolean => stopReason !== null && stopReason !== TOOL_USE;
+
+/** What an entry adds to the conversation, and where it stands in the tree. */
+function entryOf(line: Fields): Entry | undefined {
   const { id } = line;
   if (!isName(id)) return undefined;
   const message = messageOf(line);
@@ -198,190 +168,21 @@ function readNode(line: Fields, start: number): Node | undefined {
     parent: nameOrNull(line.parentId),
     tip: line.activeLeafId === undefined ? id : nameOrNull(line.activeLeafId),
     isBoundary: line.type === "reset_boundary",
-    start,
     at: timeOf(line.timestamp),
-    isAssistant,
-    stopReason: isAssistant ? nameOrNull(message.stopReason) : null,
+    ends: isAssistant ? endsTurn(nameOrNull(message.stopReason)) : undefined,
     ...addedBy(line, id),
   };
 }
 
-/** Whether an entry is where the person is once it is written, as every one but those beside the conversation. */
-const isOwnTip = (node: Node): boolean => node.tip === node.id;
+const READER: EntryReader<Answer> = {
+  entryOf,
+  settle: (call, answer) => ({ ...call, result: answer.result, view: toolViewOf(call, answer) }),
+};
 
-/** Whether an entry written after the tip of the branch is the next one of the conversation shown. */
-const continues = (node: Node, tip: Node): boolean => isOwnTip(node) && node.parent === tip.id && !node.isBoundary;
-
-/** A call with its result, and its view read from the result and what was recorded beside it. */
-function readAnswer(call: ToolCallItem, { result, recorded }: ResultOf): ToolCallItem {
-  return { ...call, result, view: toolViewOf(call, { result, recorded }) };
-}
-
-/** Whether an entry ends the turn it is in: an assistant message does unless it asked for tool calls, which reopens it. */
-const endsTurn = (node: Node): boolean | undefined =>
-  node.isAssistant ? node.stopReason !== null && node.stopReason !== TOOL_USE : undefined;
-
-const hasPendingCall = (items: readonly TurnItem[]): boolean =>
-  items.some((item) => item.kind === "tool-call" && item.result === null);
-
-/** The turns of the entries of a branch, added in the order they were written. */
-class DrawnTurns {
-  private readonly calls: AnsweredCalls<ResultOf>;
-  private readonly drafts = new TurnDrafts(({ ended, items }) => ended && !hasPendingCall(items));
-  /** The calls that have no result yet, by id, each with where it lies. */
-  private readonly waiting = new Map<string, { call: ToolCallItem; place: ItemPlace }>();
-
-  /**
-   * @param {readonly Node[]} branch - The entries, in the order they were written.
-   * @param {AnsweredCalls<ResultOf>} calls - The calls read so far, shared by every drawing of the conversation.
-   */
-  constructor(branch: readonly Node[], calls: AnsweredCalls<ResultOf>) {
-    this.calls = calls;
-    for (const node of branch) this.add(node);
-  }
-
-  /** The turns: the same array while no entry changed them, and the same object for a turn that did not change. */
-  turns(): readonly Turn[] {
-    return this.drafts.turns();
-  }
-
-  /** Adds the entry that continues the last one. */
-  add(node: Node): void {
-    for (const item of node.items) {
-      const place = this.drafts.add(item, node.at);
-      if (item.kind === "tool-call") this.waiting.set(item.callId, { call: item, place });
-    }
-    for (const answer of node.results) this.settle(answer);
-    if (node.items.length > 0 || node.results.length > 0 || node.isAssistant)
-      this.drafts.touch(node.at, endsTurn(node));
-  }
-
-  /** Gives the newest call still waiting under the result's id its result; a result that answers no call held is left out. */
-  private settle(answer: ResultOf): void {
-    const held = this.waiting.get(answer.callId);
-    if (held === undefined) return;
-    this.waiting.delete(answer.callId);
-    this.drafts.replace(held.place, this.calls.of(held.call, answer));
-  }
-}
-
-/**
- * Pi's conversation: holds what each session line adds and draws the chain that ends at the latest entry.
- *
- * Each line is read once, when it first arrives; a line held already (by its place in the file, or by its `id`) is
- * skipped without being read. Drawing never reads the text, and reads a call's output once. An entry that continues the
- * branch joins what is drawn at a cost that does not grow with the entries held.
- */
-export class PiConversation implements ConversationSource {
-  private readonly parse: ParseLine;
-  private nodes = new Map<string, Node>();
-  private seen = new Set<number>();
-  /** The ids some held entry names as its parent, so an entry that arrives after its child still changes the drawing. */
-  private named = new Set<string>();
-  private latest: Node | undefined;
-  /** The latest entry that is a tip itself, where the branch ends while the one the latest entry names is not held. */
-  private latestOwnTip: Node | undefined;
-  /** The turns of the branch drawn; undefined while the branch is to be walked again. */
-  private drawn: DrawnTurns | undefined;
-  private readonly calls = new AnsweredCalls(readAnswer);
-  /** Pi runs a line the person starts with an exclamation mark as a shell command (two marks keep its output from the model). */
-  readonly shellPrefix = "!";
-
-  /**
-   * @param {ConversationOptions} [options] - The JSON reader to use in place of `JSON.parse`.
-   */
-  constructor(options: ConversationOptions = {}) {
-    this.parse = options.parse ?? ((text) => JSON.parse(text));
-  }
-
-  reset(lines: readonly FollowLine[]): void {
-    this.nodes = new Map();
-    this.seen = new Set();
-    this.named = new Set();
-    this.latest = undefined;
-    this.latestOwnTip = undefined;
-    this.drawn = undefined;
-    this.take(lines);
-  }
-
-  append(lines: readonly FollowLine[]): void {
-    this.take(lines, false);
-  }
-
-  prepend(lines: readonly FollowLine[]): void {
-    this.take(lines, true);
-  }
-
-  turns(): readonly Turn[] {
-    this.drawn ??= new DrawnTurns(this.chain(), this.calls);
-    return this.drawn.turns();
-  }
-
-  /** Pi has no permission modes to report. */
-  permissionLabel(): string | undefined {
-    return undefined;
-  }
-
-  /**
-   * Reads the lines not held yet. An entry that continues the branch joins the turns drawn, and one beside it that
-   * leaves its tip where it is changes nothing; any other one has the branch walked again at the next draw, as an entry
-   * of another branch, one a held entry names as its parent and a page that goes in front change which entries it passes.
-   */
-  private take(lines: readonly FollowLine[], inFront = true): void {
-    for (const line of lines) {
-      if (this.seen.has(line.start)) continue;
-      this.seen.add(line.start);
-      const node = this.read(line);
-      if (node !== undefined && !this.nodes.has(node.id)) this.join(node, inFront);
-    }
-  }
-
-  /** Holds an entry, and draws it, leaves the drawing as it is or has the branch walked again. */
-  private join(node: Node, inFront: boolean): void {
-    const tip = this.tip();
-    const isLast = !inFront && node.start > (this.latest?.start ?? -1) && !this.named.has(node.id);
-    this.hold(node);
-    if (isLast && tip !== undefined) {
-      if (this.tip() === tip) return;
-      if (continues(node, tip)) return this.drawn?.add(node);
-    }
-    this.drawn = undefined;
-  }
-
-  /** The entry the branch shown ends at; undefined for an empty conversation. */
-  private tip(): Node | undefined {
-    const named = this.latest?.tip;
-    return named === null || named === undefined ? undefined : (this.nodes.get(named) ?? this.latestOwnTip);
-  }
-
-  private read(line: FollowLine): Node | undefined {
-    const record = recordOfLine(line.text, this.parse);
-    return record === undefined ? undefined : readNode(record, line.start);
-  }
-
-  private hold(node: Node): void {
-    this.nodes.set(node.id, node);
-    if (node.parent !== null) this.named.add(node.parent);
-    if (this.latest === undefined || node.start > this.latest.start) this.latest = node;
-    if (isOwnTip(node) && (this.latestOwnTip === undefined || node.start > this.latestOwnTip.start))
-      this.latestOwnTip = node;
-  }
-
-  /**
-   * The entries of the branch shown, in the order they were written: from its tip back to the first entry, to one whose
-   * parent is not held or to the last time the conversation was cleared.
-   */
-  private chain(): Node[] {
-    const branch: Node[] = [];
-    const walked = new Set<string>();
-    for (
-      let current = this.tip();
-      current !== undefined && !current.isBoundary && !walked.has(current.id);
-      current = current.parent === null ? undefined : this.nodes.get(current.parent)
-    ) {
-      walked.add(current.id);
-      branch.push(current);
-    }
-    return branch.reverse();
+/** Pi's conversation. */
+export class PiConversation extends BranchConversation<Answer> {
+  /** @param {BranchConversationOptions} [options] - The JSON reader to use in place of `JSON.parse`. */
+  constructor(options?: BranchConversationOptions) {
+    super(READER, options);
   }
 }

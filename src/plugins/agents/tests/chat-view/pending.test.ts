@@ -372,6 +372,34 @@ describe("how long a message is kept", () => {
     assert.deepEqual(drawnRows(pending, T, shown([]), 11_000 + 30_000), []);
   });
 
+  it("is longer while the agent is at work on a message it writes late, and ten minutes at most", () => {
+    const pending = new PendingMessages();
+    pending.record(T, sent("m1", 1000), shown([]));
+    const at = (now: number, isLate: boolean): string[] => {
+      pending.forgetAndClaim(T, shown([]), now);
+      return texts(pending.rows(T, shown([]), now, () => isLate));
+    };
+    assert.deepEqual(at(1000 + 30_000, true), ["m1"]);
+    assert.deepEqual(at(1000 + 599_999, true), ["m1"]);
+    assert.deepEqual(at(1000 + 599_999, false), []);
+    assert.deepEqual(at(1000 + 600_000, true), []);
+  });
+
+  it("asks whether the agent writes it late only once a message is 30 s old", () => {
+    const pending = new PendingMessages();
+    let asked = 0;
+    const isLate = (): boolean => {
+      asked += 1;
+      return true;
+    };
+    pending.record(T, sent("m1", 1000), shown([]));
+    pending.record(T, sent("m2", 1000), shown([]));
+    pending.rows(T, shown([]), 1000 + 29_999, isLate);
+    assert.equal(asked, 0);
+    assert.equal(pending.rows(T, shown([]), 1000 + 30_000, isLate).length, 2);
+    assert.equal(asked, 1);
+  });
+
   it("leaves another message alone when one lands after it expired, even with the same text", () => {
     const pending = new PendingMessages();
     pending.record(T, sent("ok", 1000), shown([]));

@@ -45,6 +45,8 @@ export type ChatSupport = {
   shellKeys?: readonly string[];
   /** The harness takes no message while it works, so the chat keeps each until the turn ends, whatever the person chose for Enter. */
   holdsMessages?: true;
+  /** The harness writes the person's message only once its first step is over, so the chat shows it for as long as the harness works. */
+  writesLate?: true;
   /** The session adapter for a mod's wiring: it binds the terminal, follows its transcript and asks for its commands. */
   session(wiring: SessionWiring): SessionAdapter;
 };

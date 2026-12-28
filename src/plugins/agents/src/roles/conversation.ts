@@ -184,6 +184,7 @@ function sharedComposer(): SharedComposer {
     stopKeysClose: reads.stopKeysClose,
     shellKeys: reads.shellKeys,
     holdsMessages: reads.holdsMessages,
+    writesLate: reads.writesLate,
     sendMode: () => sendMode(layoutOptions()),
     after: (milliseconds, action) => later.after(milliseconds, action),
     now: () => Date.now(),

@@ -1,0 +1,25 @@
+{
+  "name": "@herdr-ade/agent-command-code",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Command Code's adapter: its session file's place, conversation, tool views and usage behind the agent port",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#command-code/*": "./src/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node ../../../bin/run-tests.mjs unit"
+  },
+  "dependencies": {
+    "@herdr-ade/agent-kit": "*",
+    "@herdr-ade/agent-port": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

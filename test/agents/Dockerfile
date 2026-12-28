@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code, goose, Crush and Hermes, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code, goose, Crush, Hermes and Command Code, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -207,5 +207,10 @@ RUN mkdir -p /opt/hermes \
  && cd /opt/hermes && export UV_NO_CONFIG=1 UV_PYTHON_INSTALL_DIR=/opt/python UV_CACHE_DIR=/tmp/uv-cache UV_LINK_MODE=copy \
  && /tmp/uv sync --frozen --no-dev --python 3.14 \
  && rm -rf /tmp/uv /tmp/uv.tar.gz /tmp/uv-cache /tmp/hermes.tar.gz && chmod -R a+rX /opt/hermes /opt/python
+
+# Command Code from npm.
+ARG COMMAND_CODE_VERSION=1.100.3
+RUN npm install --prefix /opt/command-code --no-fund --no-audit --save-exact "command-code@${COMMAND_CODE_VERSION}" \
+ && chmod -R a+rX /opt/command-code && test -x /opt/command-code/node_modules/.bin/command-code
 
 COPY serve.mjs /opt/fake-server/serve.mjs
