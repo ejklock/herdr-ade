@@ -1226,7 +1226,7 @@ const written = (tree: ElementNode): string[][] =>
   });
 
 describe("a change to a file in the terminal look", () => {
-  it("is drawn as it was: ran, long, failed, running and with nothing changed", (t) => {
+  it("is drawn as its snapshot says: ran, long, failed, running and with nothing changed", (t) => {
     const rows = [
       editRowOf(),
       editRowOf({ hunks: [longChange(41)], omitted: 7 }),
@@ -1235,6 +1235,20 @@ describe("a change to a file in the terminal look", () => {
       editRowOf({ hunks: [], added: 0, removed: 0 }),
     ];
     t.assert.snapshot(rows.map((row) => outline(drawnEdit(drawEdit, row).tree())));
+  });
+});
+
+/** The elements with a line at their top, bottom or left. */
+const ruled = (tree: ElementNode): ElementNode[] =>
+  allNodes(tree).filter((node) => has(node, "border_t") || has(node, "border_b") || has(node, "border_l"));
+
+describe("the lines of a change in the terminal look", () => {
+  it("start at the left of their call, with no rule beside them", () => {
+    const tree = drawnEdit(drawEdit, editRowOf()).tree();
+    assert.deepEqual(ruled(tree), []);
+    const [, body] = elementsOf(tree);
+    assert.ok(body !== undefined);
+    assert.deepEqual([elementsOf(body).length, has(body, "pl"), has(body, "px")], [4, false, false]);
   });
 });
 
@@ -1249,10 +1263,6 @@ function headerOf(tree: ElementNode): ElementNode {
   assert.ok(header !== undefined);
   return header;
 }
-
-/** The elements with a line at their top, bottom or left. */
-const ruled = (tree: ElementNode): ElementNode[] =>
-  allNodes(tree).filter((node) => has(node, "border_t") || has(node, "border_b") || has(node, "border_l"));
 
 describe("a change to a file in the cards look", () => {
   it("is a faint card whose 42 pixel header holds a tile, its title, its file and its counts as plain words", () => {
@@ -1295,6 +1305,11 @@ describe("a change to a file in the cards look", () => {
     ]);
     assert.deepEqual(diffLines(body), diffLines(drawnEdit(drawEdit, editRowOf()).tree()));
     assert.deepEqual(ruled(tree), [body], "the line under the header is the only one");
+    const [, removed] = diffLines(body);
+    assert.ok(removed !== undefined);
+    assert.equal(argOf(holderOf(removed, "42"), "text_color"), PALETTE.get("dim"));
+    assert.equal(argOf(holderOf(removed, "-"), "text_color"), PALETTE.get("foreground"));
+    assert.equal(argOf(removed, "bg"), "#2b1b1f");
     assert.equal(layoutOf(body, "];"), "cut");
   });
 

@@ -25,6 +25,16 @@ describe("the colors of a diff's changed lines", () => {
     });
   });
 
+  it("are quiet solid shades on a dark theme for a diff that asks for them, with the foreground as text", () => {
+    const theme = { background: "#12171f", foreground: "#eeeeef", ansi1: "#e08f8f", ansi2: "#96c3ac" };
+    assert.deepEqual(diffTints(theme, "quiet"), {
+      removed: { line: "#2b1b1f", word: "#56303a", text: "#eeeeef", accent: "#e08f8f" },
+      added: { line: "#17261f", word: "#2c4a3a", text: "#eeeeef", accent: "#96c3ac" },
+      filler: "#eeeeef14",
+    });
+    assert.deepEqual(diffTints(editorTheme, "quiet"), diffTints(editorTheme), "a light theme has one set");
+  });
+
   it("are the theme's own red and green at 30% for a line and 35% for a word on a light theme, with its foreground as text", () => {
     assert.deepEqual(diffTints({ background: "#ffffff", foreground: "#202020", ansi1: "#c0392b", ansi2: "#27ae60" }), {
       removed: { line: "#c0392b4D", word: "#c0392b59", text: "#202020", accent: "#c0392b" },

@@ -9,8 +9,8 @@
 // program shows its first lines under its line, at once, over a "… +N lines" of their own.
 // A change to a file is its "Update <folder>/<file> +A −R" line
 // over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
-// one), the - or + mark, the lines and their changed words on the colors of the look package's `diffTints`. A line cut at the right
-// edge ends in "…".
+// one), the - or + mark, the lines and their changed words on the quiet colors of the look package's `diffTints`. A line
+// cut at the right edge ends in "…".
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -62,9 +62,12 @@ const GAP = 6;
 const STACK = 2;
 /** How far a call's output, and a picture its result returned, sit in from the call's line. */
 export const INDENT = 18;
-const GUTTER = 38;
-const SIGN = 16;
-const HUNK_PAD = 8;
+/** The width of a line's number, room for five digits with what stands after them, and of its mark. */
+const GUTTER = 42;
+const GUTTER_PAD = 6;
+const SIGN = 14;
+/** The room between a change's first line and its diff. */
+const HUNK_PAD = 4;
 const WORD_RADIUS = 3;
 const OUTPUT_MAX_HEIGHT = 240;
 /** How far a command's block sits in from the conversation's column: the call's indent in the column, then its own. */
@@ -471,7 +474,7 @@ const tintOf = (tints: DiffTints, line: DiffLineRow): ChangeTint | undefined =>
  */
 export function editTints(env: ToolDrawEnv): DiffTints {
   const names = ["background", "foreground", "ansi1", "ansi2"] as const;
-  return diffTints(Object.fromEntries(names.map((name) => [name, env.palette.get(name)])));
+  return diffTints(Object.fromEntries(names.map((name) => [name, env.palette.get(name)])), "quiet");
 }
 
 /**
@@ -495,8 +498,6 @@ function lineWords(env: ToolDrawEnv, tint: ChangeTint | undefined, line: DiffLin
 function diffLine(env: ToolDrawEnv, tints: DiffTints, line: DiffLineRow): Element {
   const tint = tintOf(tints, line);
   const words = lineWords(env, tint, line);
-  const accent = (value: string): Element =>
-    tint === undefined ? mono(env, value, "dim") : mono(env, value).text_color(tint.accent);
   const row = h_flex()
     .w_full()
     .items_center()
@@ -504,18 +505,17 @@ function diffLine(env: ToolDrawEnv, tints: DiffTints, line: DiffLineRow): Elemen
     .child(
       div()
         .w(GUTTER)
+        .pr(GUTTER_PAD)
         .flex_none()
         .flex()
         .justify_end()
-        .child(accent(line.number === undefined ? "" : String(line.number))),
+        .child(mono(env, line.number === undefined ? "" : String(line.number), "dim")),
     )
     .child(
       div()
         .w(SIGN)
         .flex_none()
-        .flex()
-        .justify_center()
-        .child(accent(line.op === "remove" ? "-" : line.op === "add" ? "+" : " ")),
+        .child(mono(env, line.op === "remove" ? "-" : line.op === "add" ? "+" : " ")),
     )
     .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children(words));
   return tint === undefined ? row : row.bg(tint.line);
@@ -595,23 +595,7 @@ export function changeLines(env: ToolDrawEnv, tints: DiffTints, row: EditRow): E
 export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
   const tints = editTints(env);
   const lines = changeLines(env, tints, row);
-  const body =
-    lines.length === 0
-      ? []
-      : [
-          h_flex()
-            .w_full()
-            .pl(GAP)
-            .child(
-              v_flex()
-                .flex_1()
-                .min_w(0)
-                .pl(HUNK_PAD)
-                .border_l(1)
-                .border_color(env.palette.get("border"))
-                .children(lines),
-            ),
-        ];
+  const body = lines.length === 0 ? [] : [v_flex().w_full().pt(HUNK_PAD).children(lines)];
   return v_flex()
     .id(`edit-${row.id}`)
     .w_full()
