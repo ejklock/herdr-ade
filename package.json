@@ -17,11 +17,11 @@
   "author": "Evaldo Klock",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ejklock/herdr-workspaces.git"
+    "url": "git+https://github.com/ejklock/herdr-ade.git"
   },
-  "homepage": "https://github.com/ejklock/herdr-workspaces#readme",
+  "homepage": "https://github.com/ejklock/herdr-ade#readme",
   "bugs": {
-    "url": "https://github.com/ejklock/herdr-workspaces/issues"
+    "url": "https://github.com/ejklock/herdr-ade/issues"
   },
   "bin": {
     "herdr-ade": "bin/herdr-ade.js"

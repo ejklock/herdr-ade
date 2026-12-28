@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
 const release = resolve(import.meta.dirname, "..", "..", "bin", "release.js");
-const workflowPage = "https://github.com/ejklock/herdr-workspaces/actions/workflows/release.yml";
-const pullRequestUrl = "https://github.com/ejklock/herdr-workspaces/pull/99";
+const workflowPage = "https://github.com/ejklock/herdr-ade/actions/workflows/release.yml";
+const pullRequestUrl = "https://github.com/ejklock/herdr-ade/pull/99";
 
 // Records every call to a stubbed tool in one file, in call order, so a test reads what ran and when.
 const stubGh = `#!/bin/sh
