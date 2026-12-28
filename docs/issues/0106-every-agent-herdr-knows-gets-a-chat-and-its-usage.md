@@ -31,7 +31,6 @@ The Herdr app names 23 agents in its program table. Claude Code, Pi and OpenCode
 
 ### Plan
 
-
 One slice per agent or per family, each its own pull request, written in full when it starts. An agent whose format is closed starts with a session the real agent wrote.
 
 - H1a: a Codex session file is read as a conversation | files: src/agents/codex/ | after: issue 0105 K1 | proof: `node --test 'src/agents/codex/tests/**/*.test.ts'`
@@ -72,5 +71,10 @@ One slice per agent or per family, each its own pull request, written in full wh
 - H11c: a goose terminal gets the chat, its tokens and its cost, and a message typed while goose works waits for the turn to end | files: src/plugins/agents/src/ | after: H11b | proof: `node --test 'src/plugins/agents/tests/**/*.test.ts'`
 - H11d: the goose chat runs in the Docker harness, goose 1.64.0 offline | files: test/agents/ | after: H11c | proof: `sh test/agents/run.sh goose-chat`, 50 checks, 2026-12-28
 - H11e: after `/new` the goose chat follows the new session by itself, the chat answers what goose asks in its terminal, and shows a sub-agent's own conversation, which goose keeps as a session | files: src/agents/goose/, src/plugins/agents/ | after: H11c
-- H8: the others: Command Code (Pi's format, tells Herdr no session); Crush and Hermes (databases, on the helper's `sqlite.rs` and `rows.rs`); Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1c
+- H12a: the reader helper tells which session a Crush process is in, by what Crush told Herdr, and reads its messages | files: src/plugins/agents/helper/ | after: H11a | proof: `cargo test --lib --test crush --test goose --test opencode`
+- H12b: Crush's messages are read as a conversation, with its model and its cost; the size of the context is only in the file that may also hold keys | files: src/agents/crush/, src/agents/kit/ | after: H12a | proof: `node --test 'src/agents/{kit,crush}/tests/**/*.test.ts'`
+- H12c: a Crush terminal gets the chat and its cost, and Stop presses Esc three times | files: src/plugins/agents/src/ | after: H12b | proof: `node --test 'src/plugins/agents/tests/**/*.test.ts'`
+- H12d: the Crush chat runs in the Docker harness, Crush 1.2.1 offline | files: test/agents/ | after: H12c | proof: `sh test/agents/run.sh crush-chat`, 47 checks, 2026-12-28
+- H12e: the chat answers what Crush asks in its terminal, and shows a sub-agent's own conversation, which Crush keeps as a session | files: src/agents/crush/, src/plugins/agents/ | after: H12c
+- H8: the others: Command Code (Pi's format, tells Herdr no session); Hermes (a database, on the helper's `sqlite.rs` and `rows.rs`); Mastra Code, Muse and DeepSeek Harness, each after a session it wrote was read | files: src/agents/ | after: H1c
 - H10: Amp, Kiro and Qoder, which run only signed in: each after a session was recorded with an account the owner lends for it. Amp keeps its threads on its server, so its chat may have nothing to read | files: src/agents/ | after: H1c
