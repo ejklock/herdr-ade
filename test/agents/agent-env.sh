@@ -6,7 +6,7 @@ export HOME=/root
 WORK=/work
 # shellcheck disable=SC2034 # read by turn.sh and herdr.sh, which source this file
 PROMPT=$(node -p 'require("/agents/replies.json").prompt')
-declare -A PORT=([claude]=8787 [pi]=8788 [opencode]=8789 [opencode2]=8789 [codex]=8790 [gemini]=8791 [copilot]=8792 [grok]=8793 [antigravity]=8794)
+declare -A PORT=([claude]=8787 [pi]=8788 [prime]=8788 [opencode]=8789 [opencode2]=8789 [codex]=8790 [gemini]=8791 [copilot]=8792 [grok]=8793 [antigravity]=8794)
 
 # serve <agent>: starts the fake server with that agent's canned replies and waits until it answers.
 serve() {
