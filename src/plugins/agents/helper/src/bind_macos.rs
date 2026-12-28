@@ -8,8 +8,8 @@
 //!   `LC_TIME`, `LANG` and `TZ`. `ps` runs by absolute path with an argument array and an environment of only those
 //!   variables, so one the process does not have is absent, never inherited from the helper.
 //! - `sysctl` `KERN_PROCARGS2`: the process's arguments and environment, of which only `CLAUDE_CONFIG_DIR`, `HOME`,
-//!   `TZ`, `LC_ALL`, `LC_TIME`, `LANG`, `XDG_DATA_HOME`, `OPENCODE_DB`, `GEMINI_CLI_HOME` and `COPILOT_HOME` are kept, never
-//!   printed; the arguments are read only to find `<program> attach <job id>`, for a process with no session file, and OpenCode's `--server`.
+//!   `TZ`, `LC_ALL`, `LC_TIME`, `LANG`, `XDG_DATA_HOME`, `OPENCODE_DB`, `GEMINI_CLI_HOME`, `COPILOT_HOME`,
+//!   `GROK_HOME` and `KIMI_CODE_HOME` are kept, never printed; the arguments are read only to find `<program> attach <job id>`, for a process with no session file, and OpenCode's `--server`.
 //! - `ps -A -o pid=,uid=`: the process table, whose lines of the helper's own user are the candidates for a background
 //!   job's worker.
 //!
@@ -21,7 +21,7 @@ use super::config_root;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 
-const WANTED: [&[u8]; 11] = [
+const WANTED: [&[u8]; 12] = [
     b"CLAUDE_CONFIG_DIR=",
     b"HOME=",
     b"TZ=",
@@ -33,6 +33,7 @@ const WANTED: [&[u8]; 11] = [
     b"GEMINI_CLI_HOME=",
     b"COPILOT_HOME=",
     b"GROK_HOME=",
+    b"KIMI_CODE_HOME=",
 ];
 /// How much of the environment is read, as on Linux: the first 1 MiB, an entry the cap cuts being dropped.
 const LARGEST_ENVIRONMENT: usize = 1 << 20;
@@ -358,7 +359,7 @@ mod tests {
     /// Every variable a part of the helper asks a process for, which on another system than macOS is read with no list.
     #[test]
     fn each_place_an_agent_keeps_its_files_in_is_kept() {
-        for name in ["CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "OPENCODE_DB", "GEMINI_CLI_HOME", "COPILOT_HOME", "GROK_HOME"] {
+        for name in ["CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "OPENCODE_DB", "GEMINI_CLI_HOME", "COPILOT_HOME", "GROK_HOME", "KIMI_CODE_HOME"] {
             let entry = format!("{name}=/of its own");
             let buffer = buffer(1, "/bin/x", 0, &["agent"], &[&entry, "OTHER_HOME=/x", "LAST=1"]);
             assert_eq!(wanted_entries(&buffer), format!("{entry}\0").as_bytes(), "{name}");
