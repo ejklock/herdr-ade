@@ -239,7 +239,7 @@ export function commandBlock(
   );
 }
 
-/** The fold of a command's output past its first lines. */
+/** The fold of what a call holds past its first few: the lines of its output or result, or its links. */
 export const outputFold = (row: { id: string }): { id: string; defaultOpen: boolean } => ({
   id: `${row.id}#output`,
   defaultOpen: false,

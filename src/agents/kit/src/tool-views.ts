@@ -1,6 +1,14 @@
 // The port's views of what tools did, built from the fields an adapter found in its agent's own shapes. A view whose
 // main field is missing is other, so an adapter hands over what it read and checks nothing twice.
-import type { AskedQuestion, DiffHunk, EditView, TextPart, ToolView } from "@herdr-ade/agent-port";
+import type {
+  AskedQuestion,
+  DiffHunk,
+  EditView,
+  TextPart,
+  ToolView,
+  WebLink,
+  WebPageView,
+} from "@herdr-ade/agent-port";
 import { diffLines, partOf } from "./content-parts.ts";
 import { countLines } from "./diff.ts";
 import { isFields, nameOf, type Fields } from "./record-fields.ts";
@@ -12,6 +20,10 @@ const DELETED_FILE_LINES = 10;
 
 /** The view of a call no other view fits. */
 export const OTHER_VIEW: ToolView = { kind: "other" };
+
+/** A text that holds anything but blanks, or nothing when the value is not one. */
+const wordsOf = (value: unknown): string | undefined =>
+  typeof value === "string" && /\S/.test(value) ? value : undefined;
 
 /**
  * A change to a file that was there.
@@ -120,6 +132,31 @@ export function readView(path: unknown, detail: string | null): ToolView {
 export function searchView(pattern: unknown, detail: string | null): ToolView {
   const sought = nameOf(pattern);
   return sought === undefined ? OTHER_VIEW : { kind: "search", pattern: sought, detail };
+}
+
+/**
+ * A search of the web.
+ *
+ * @param {unknown} query - What was looked for, as the call holds it.
+ * @param {readonly WebLink[] | null} links - What it found; null while that is not known.
+ * @param {number | null} durationMs - How long it took; null while that is not known.
+ * @returns {ToolView} The search; other without a query that holds something.
+ */
+export function webSearchView(query: unknown, links: readonly WebLink[] | null, durationMs: number | null): ToolView {
+  const sought = wordsOf(query);
+  return sought === undefined ? OTHER_VIEW : { kind: "web-search", query: sought, links, durationMs };
+}
+
+/**
+ * A page read from the web.
+ *
+ * @param {unknown} url - The page's address, as the call holds it.
+ * @param {Pick<WebPageView, "status" | "bytes" | "durationMs">} answered - What came back, each null while not known.
+ * @returns {ToolView} The page; other without an address that holds something.
+ */
+export function webPageView(url: unknown, answered: Pick<WebPageView, "status" | "bytes" | "durationMs">): ToolView {
+  const address = wordsOf(url);
+  return address === undefined ? OTHER_VIEW : { kind: "web-page", url: address, ...answered };
 }
 
 /**

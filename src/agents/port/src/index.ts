@@ -33,6 +33,9 @@ export {
   type ToolView,
   type Turn,
   type TurnItem,
+  type WebLink,
+  type WebPageView,
+  type WebSearchView,
 } from "./conversation.ts";
 export type { Exec, ExecResult } from "./exec.ts";
 export type { FollowLine } from "./follow-line.ts";

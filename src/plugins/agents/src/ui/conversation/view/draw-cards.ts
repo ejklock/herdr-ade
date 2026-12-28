@@ -1,7 +1,7 @@
 // Draws the conversation's cards look, chosen in Settings > Look beside the terminal's: a tool group is a rounded card
 // whose header opens it, its calls inside under a line, each with its kind's icon, its name in the app's font and a
-// command's output in a sunken well, the fields and the result of any other call in wells once its line, which ends in a
-// chevron, is pressed; a change to a file is a card whose header bar holds its file and its counts in
+// command's output in a sunken well, the fields, links and result of any other call in wells once its line, which holds
+// a chevron, is pressed; a change to a file is a card whose header bar holds its file and its counts in
 // pills, and whose lines sit under two gutters (the old file's number and the new file's) with a bar in the change's
 // color at the left of each changed line; the person's message is a bubble in the theme's accent color. The texts,
 // folds and "… +N lines" are draw-tools.ts's, so both looks read the same rows.
@@ -16,6 +16,7 @@ import {
   fieldText,
   fieldsLine,
   lineWords,
+  linksUnder,
   mono,
   moreFold,
   moreLines,
@@ -30,9 +31,9 @@ import {
   callResultLines,
   foldedResultLines,
   type CallContent,
-  type CallField,
   type DiffLineRow,
   type EditRow,
+  type FieldsContent,
   type ToolCallRow,
   type ToolResultRow,
 } from "#chat-view/rows.ts";
@@ -138,25 +139,22 @@ function callLine(env: ToolDrawEnv, row: ToolCallRow, target: Element[], detail:
     .child(callIconOf(env, row))
     .child(callName(env, row).flex_shrink_0())
     .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children(target))
-    .children(
-      detail === undefined
-        ? []
-        : [
-            div()
-              .flex_shrink_0()
-              .text_size(NAME_TEXT - 1)
-              .text_color(env.palette.get("dim"))
-              .child(detail),
-          ],
-    );
+    .children(detail === undefined ? [] : [detailText(env, detail).flex_shrink_0()]);
 }
+
+/** A call's detail in the app's font, smaller and dim. */
+const detailText = (env: ToolDrawEnv, detail: string): Element =>
+  div()
+    .text_size(NAME_TEXT - 1)
+    .text_color(env.palette.get("dim"))
+    .child(detail);
 
 /** What a well holds: a call's fields, or what it answered, in the blocked color when it failed. */
 type WellContent = { lines: readonly string[]; failed: boolean; part: keyof BlockScrolls };
 
-/** Lines in a sunken, rounded well, each wrapped when it is wider than the well, scrolling past a height. */
-function well(env: ToolDrawEnv, id: string, { lines, failed, part }: WellContent): Element {
-  const column = v_flex()
+/** A sunken, rounded box of lines. */
+function sunken(env: ToolDrawEnv, lines: Element[]): Element {
+  return v_flex()
     .px(PAD_X - 2)
     .py(GAP)
     .gap(0)
@@ -164,7 +162,15 @@ function well(env: ToolDrawEnv, id: string, { lines, failed, part }: WellContent
     .bg(env.palette.get("background"))
     .border(1)
     .border_color(env.palette.get("border"))
-    .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()));
+    .children(lines);
+}
+
+/** Lines in a sunken, rounded well, each wrapped when it is wider than the well, scrolling past a height. */
+function well(env: ToolDrawEnv, id: string, { lines, failed, part }: WellContent): Element {
+  const column = sunken(
+    env,
+    lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()),
+  );
   return scrollBox(id, column, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.[part] });
 }
 
@@ -175,14 +181,20 @@ const failure = (env: ToolDrawEnv, row: ToolCallRow, result: ToolResultRow | und
     : [];
 
 /**
- * What a call of fields holds under its line. Open: its other fields in a well, then its result's first lines in a
- * second one over "… +N lines". A failed call's error shows whether it is open or not.
+ * What a call of fields holds under its line. Open: its other fields in a well, its links in another, then its result's
+ * first lines in one over "… +N lines", unless its links say all the result holds. A failed call's error shows whether
+ * it is open or not.
  */
-function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, fields: readonly CallField[], open: boolean): Element[] {
-  const given =
-    !open || fields.length === 0
-      ? []
-      : [well(env, `${row.id}-input`, { lines: fields.map(fieldText), failed: false, part: "input" })];
+function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent, open: boolean): Element[] {
+  const { fields, links, hidesResult } = content;
+  const given = !open
+    ? []
+    : [
+        ...(fields.length === 0
+          ? []
+          : [well(env, `${row.id}-input`, { lines: fields.map(fieldText), failed: false, part: "input" })]),
+        ...linksUnder(env, row, { links, box: (lines) => sunken(env, lines), indent: PAD_X - 2 }),
+      ];
   const { result } = row;
   if (result === undefined) return given;
   if (result.failed) {
@@ -191,7 +203,7 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, fields: readonly Ca
       ? given
       : [...given, well(env, `${row.id}-error`, { lines, failed: true, part: "output" })];
   }
-  if (!open) return given;
+  if (!open || hidesResult === true) return given;
   const fold = outputFold(row);
   const { lines, more } = foldedResultLines(result, env.disclosure.isOpen(fold));
   if (lines.length === 0) return given;
@@ -203,17 +215,18 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, fields: readonly Ca
 }
 
 /** A call with no drawing of its own: its line with its main field, pressed to open what else it holds. */
-function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: Extract<CallContent, { kind: "fields" }>): Element[] {
+function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent): Element[] {
   const opens = opensUp(row, content);
   const open = opens && env.disclosure.isOpen(callFold(row));
   const line = fieldsLine(env, GAP, {
     lead: callIconOf(env, row),
     name: callName(env, row),
     main: content.main,
+    detail: content.detail === undefined ? undefined : detailText(env, content.detail),
     opens,
     open,
   });
-  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content.fields, open)];
+  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content, open)];
 }
 
 /**

@@ -1289,6 +1289,164 @@ describe("a request the agent made of the person", () => {
   });
 });
 
+describe("a web search and a page read", () => {
+  type Fields = Extract<CallContent, { kind: "fields" }>;
+  type Found = { title: string; url: string };
+  const contentOfCall = (name: string, input: Record<string, unknown>, view: ToolView): Fields => {
+    const one = call("w1", name, input, result("raw"), view);
+    const content = groupIn(rowsOfTurn(turnOf([person("p1", "go"), one], { finished: false })).rows).calls[0]?.content;
+    assert.equal(content?.kind, "fields");
+    return content as Fields;
+  };
+  const search = (links: readonly Found[] | null, durationMs: number | null = null): Fields =>
+    contentOfCall("WebSearch", { query: "gpui" }, { kind: "web-search", query: "gpui", links, durationMs });
+  const page = (
+    url: string,
+    over: { status?: number | null; bytes?: number | null; durationMs?: number | null } = {},
+  ): Fields =>
+    contentOfCall(
+      "WebFetch",
+      { url, prompt: "read it" },
+      { kind: "web-page", url, status: null, bytes: null, durationMs: null, ...over },
+    );
+  const found = (count: number): Found[] =>
+    Array.from({ length: count }, (_, at) => ({ title: `Page ${at}`, url: `https://a.com/${at}` }));
+  const linkOf = (title: string, url: string) => search([{ title, url }]).links?.[0];
+
+  it("says at the right how many links a search found and how long it took", () => {
+    assert.deepEqual(
+      [search(found(9), 6100), search(found(1), 4000), search([], 3000), search(found(9))].map(
+        (content) => content.detail,
+      ),
+      ["9 links · 6.1s", "1 link · 4s", "0 links · 3s", "9 links"],
+    );
+    for (const content of [search(null), search(null, 3000)]) assert.ok(!("detail" in content), content.detail);
+  });
+
+  it("says at the right the status, the size and the time of a page read, each only when known", () => {
+    const url = "https://a.com";
+    assert.equal(page(url, { status: 200, bytes: 86016, durationMs: 2100 }).detail, "200 · 84 KB · 2.1s");
+    assert.equal(page(url, { status: 404, bytes: 0, durationMs: 500 }).detail, "404 · 0.5s");
+    assert.equal(page(url, { status: 200 }).detail, "200");
+    assert.equal(page(url, { bytes: 12 }).detail, "12 B");
+    assert.ok(!("detail" in page(url)));
+    assert.ok(!("detail" in page(url, { bytes: 0 })));
+  });
+
+  it("writes a time under 10 seconds with a decimal, then whole seconds, then minutes", () => {
+    const times: [number, string][] = [
+      [0, "0.1s"],
+      [49, "0.1s"],
+      [6000, "6s"],
+      [6040, "6s"],
+      [9900, "9.9s"],
+      [9960, "10s"],
+      [10_400, "10s"],
+      [31_600, "32s"],
+      [59_400, "59s"],
+      [59_700, "1 min"],
+      [60_000, "1 min"],
+      [61_900, "1 min 1 s"],
+    ];
+    assert.deepEqual(
+      times.map(([durationMs]) => page("https://a.com", { durationMs }).detail),
+      times.map(([, written]) => written),
+    );
+  });
+
+  it("gives a link's title on one line, cut at 200 characters, and its address when it is blank", () => {
+    const url = "https://a.com/x";
+    assert.equal(linkOf("  A\n\n  title\t of \r\n words ", url)?.title, "A title of words");
+    assert.equal(linkOf("t".repeat(200), url)?.title, "t".repeat(200));
+    assert.equal(linkOf("t".repeat(201), url)?.title, `${"t".repeat(200)}…`);
+    assert.equal(linkOf(" \n ", url)?.title, url);
+    assert.equal(linkOf("", "file:///etc/hosts")?.title, "file:///etc/hosts");
+  });
+
+  it("names a link's site by its host, without www and port, and shows the end of a long one", () => {
+    const site = (url: string) => linkOf("t", url)?.site;
+    assert.equal(site("https://www.github.com:8443/a/b"), "github.com");
+    assert.equal(site("https://my_docs.a.com/"), "my_docs.a.com");
+    assert.equal(site("https://www.com/"), "www.com");
+    assert.equal(site("https://www./x"), "www.");
+    assert.equal(site("https://gist.github.com?x=1"), "gist.github.com");
+    const thirty = `${"a".repeat(18)}.example.com`;
+    assert.equal(thirty.length, 30);
+    assert.equal(site(`https://${thirty}/`), thirty);
+    assert.equal(site(`https://b${thirty}/`), `…${thirty.slice(1)}`);
+    assert.equal(site(`https://github.com.${"a".repeat(30)}.evil.com/`), `…${"a".repeat(20)}.evil.com`);
+  });
+
+  it("opens only an http or https address with a host, and still shows the title of another", () => {
+    const opens = [
+      "https://a.com",
+      "HTTP://A.com/x",
+      "https://a.com:8080/?q=1#f",
+      "https://sub.a-b.co.uk/ç",
+      "https://a.com/@user",
+      `https://a.com/${"x".repeat(3986)}`,
+    ];
+    for (const url of opens) {
+      const link = linkOf("Title", url);
+      assert.equal(link?.url, url);
+      assert.ok((link?.site ?? "") !== "", url);
+    }
+    const refused = [
+      "javascript:alert(1)",
+      "file:///etc/hosts",
+      "ftp://a.com",
+      "https://",
+      "https:///x",
+      "//a.com",
+      "a.com",
+      " https://a.com",
+      "https://github.com@evil.com",
+      "https://evil.com\\@github.com",
+      "https://a.com/a b",
+      "https://a.com/a\nb",
+      "https://a.com/\n",
+      "https://a.com/a\u0001b",
+      "https://a.com/a\u007fb",
+      "https://a.com:99999/",
+      `https://a.com/${"x".repeat(3987)}`,
+    ];
+    for (const url of refused)
+      assert.deepEqual(linkOf("Title", url), { title: "Title", site: undefined, url: undefined }, JSON.stringify(url));
+  });
+
+  it("opens a search to its links in place of the result's text, only when it found any", () => {
+    const content = search(found(2));
+    assert.equal(content.main, "gpui");
+    assert.deepEqual(content.fields, []);
+    assert.deepEqual(content.links, [
+      { title: "Page 0", site: "a.com", url: "https://a.com/0" },
+      { title: "Page 1", site: "a.com", url: "https://a.com/1" },
+    ]);
+    assert.equal(content.hidesResult, true);
+    for (const none of [search(null), search([])])
+      assert.deepEqual([none.links, none.hidesResult], [undefined, undefined]);
+  });
+
+  it("names a page by its address without the scheme, with a link that opens it", () => {
+    const content = page("https://www.a.com/x");
+    assert.equal(content.main, "www.a.com/x");
+    assert.deepEqual(content.fields, [{ name: "prompt", value: "read it" }]);
+    assert.deepEqual(content.links, [{ title: "Open the page", site: "a.com", url: "https://www.a.com/x" }]);
+    assert.equal(content.hidesResult, undefined);
+    assert.equal(page("HTTP://a.com").main, "a.com");
+    assert.equal(page("ftp://a.com").main, "ftp://a.com");
+    assert.equal("links" in page("ftp://a.com"), false);
+  });
+
+  it("leaves the row of any other call as it was", () => {
+    assert.deepStrictEqual(contentOfCall("WebSearch", { query: "https://a.com" }, { kind: "other" }), {
+      kind: "fields",
+      main: "https://a.com",
+      fields: [],
+    });
+  });
+});
+
 describe("how the tool calls show, as chosen in Settings > Look", () => {
   const work = (over: Partial<Turn> = {}): Turn =>
     turnOf([person("p1", "go"), call("c1", "Read"), command("c2", "ls", ["a"]), say("a1", "done")], over);

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ClaudeCodeConversation } from "#claude-code/transcript.ts";
-import { recordOf } from "#claude-code/tool-views.ts";
+import { recordOf, toolViewOf } from "#claude-code/tool-views.ts";
 import type { DiffLine, ElidedPart, FollowLine, TextPart, ToolView } from "@herdr-ade/agent-port";
 
 // What each of Claude Code's tool calls looks like as a view, read through the adapter from transcript lines. The Edit
@@ -512,7 +512,7 @@ describe("a result line that answers two calls", () => {
 
 describe("any other tool", () => {
   it("is other", () => {
-    assert.deepEqual(viewOf({ name: "WebSearch", input: { query: "gpui flex wrap" } }, { content: "results" }), {
+    assert.deepEqual(viewOf({ name: "ToolSearch", input: { query: "gpui flex wrap" } }, { content: "results" }), {
       kind: "other",
     });
   });
@@ -685,5 +685,128 @@ describe("a call the person refused", () => {
     );
     const failed = viewOf({ name: "Bash", input: { command: "false" } }, { content: "Exit code 1", isError: true });
     assert.deepEqual([allowed?.kind, failed?.kind], ["command", "command"]);
+  });
+});
+
+// The records of a web search and of a page read follow the shapes Claude Code wrote in this project's transcripts.
+const pages = (count: number, from = 1) =>
+  Array.from({ length: count }, (_, index) => ({
+    title: `Page ${from + index}`,
+    url: `https://example.com/${from + index}`,
+  }));
+const hits = (content: unknown) => ({ tool_use_id: "srvtoolu_1", content });
+/** The view of a call read from a record handed over as it stands, for values a transcript line cannot hold. */
+const viewOfRecord = (call: Call, record: unknown): ToolView =>
+  toolViewOf(call, { result: { body: [], isError: false, images: [] }, record: recordOf(record) });
+
+describe("a web search", () => {
+  const query = "libvirt venus";
+  const call = { name: "WebSearch", input: { query, allowed_domains: ["github.com"] } };
+  const view = (links: unknown, durationMs: number | null) => ({ kind: "web-search", query, links, durationMs });
+  const record = (results: unknown, over: object = {}) => ({
+    query,
+    results,
+    durationSeconds: 6.1,
+    searchCount: 1,
+    ...over,
+  });
+  const found = (results: unknown, over: object = {}) => viewOf(call, { toolUseResult: record(results, over) });
+
+  it("holds the links it recorded and how long it took", () => {
+    const entries = pages(9).map((each) => ({ ...each, page_age: "1 day" }));
+    assert.deepEqual(found([hits(entries), "What the search says of them."]), view(pages(9), 6100));
+  });
+
+  it("says nothing of links or time with no result yet or no record", () => {
+    assert.deepEqual(viewOf(call), view(null, null));
+    assert.deepEqual(viewOf(call, { content: "results" }), view(null, null));
+    assert.deepEqual(viewOf(call, { isError: true, toolUseResult: "Error: unavailable" }), view(null, null));
+  });
+
+  it("holds the links of every list of results in order, at most 50, and none when no list is there", () => {
+    assert.deepEqual(found([]), view([], 6100));
+    assert.deepEqual(found(["Only words."]), view([], 6100));
+    assert.deepEqual(found([hits(pages(2)), "words", hits(pages(2, 3))]), view(pages(4), 6100));
+    assert.deepEqual(found([hits(pages(50))]), view(pages(50), 6100));
+    assert.deepEqual(found([hits(pages(30)), hits(pages(21, 31))]), view(pages(50), 6100));
+  });
+
+  it("holds no link of results of the wrong shape, and never fails", () => {
+    for (const results of ["text", null, 5, helperElided(9), undefined])
+      assert.deepEqual(found(results), view(null, 6100), JSON.stringify(results));
+    for (const content of ["text", null, 5, helperElided(9), undefined])
+      assert.deepEqual(found([hits(content)]), view([], 6100), JSON.stringify(content));
+    const entries = [
+      null,
+      5,
+      { title: "no address" },
+      { title: "left out", url: helperElided(9) },
+      { title: helperElided(9), url: "https://example.com/a" },
+      { title: 5, url: "https://example.com/b" },
+    ];
+    const untitled = [
+      { title: "", url: "https://example.com/a" },
+      { title: "", url: "https://example.com/b" },
+    ];
+    assert.deepEqual(found([null, 5, hits(entries)]), view(untitled, 6100));
+  });
+
+  it("says nothing of a time that is no span", () => {
+    for (const durationSeconds of [-1, "6", null, Number.NaN, Number.POSITIVE_INFINITY, 1e308])
+      assert.deepEqual(
+        viewOfRecord(call, record([hits(pages(1))], { durationSeconds })),
+        view(pages(1), null),
+        String(durationSeconds),
+      );
+    assert.deepEqual(found([], { durationSeconds: 4.354918708 }), view([], 4355));
+  });
+
+  it("is other without a query that holds something", () => {
+    for (const asked of [undefined, "", "  ", 5, helperElided(9)])
+      assert.deepEqual(
+        viewOf({ name: "WebSearch", input: { query: asked } }),
+        { kind: "other" },
+        JSON.stringify(asked),
+      );
+  });
+});
+
+describe("a page read from the web", () => {
+  const url = "https://example.com/issues/2997";
+  const call = { name: "WebFetch", input: { url, prompt: "what is wrong" } };
+  const record = { bytes: 86016, code: 200, codeText: "OK", result: "The page says.", durationMs: 2100, url };
+  const view = (status: number | null, bytes: number | null, durationMs: number | null) => ({
+    kind: "web-page",
+    url,
+    status,
+    bytes,
+    durationMs,
+  });
+
+  it("holds the status, the size and the time it recorded", () => {
+    assert.deepEqual(viewOf(call, { toolUseResult: record }), view(200, 86016, 2100));
+    assert.deepEqual(viewOf(call, { toolUseResult: { ...record, code: 404, bytes: 0 } }), view(404, 0, 2100));
+  });
+
+  it("says nothing of them with no result yet or no record", () => {
+    assert.deepEqual(viewOf(call), view(null, null, null));
+    assert.deepEqual(viewOf(call, { content: "page" }), view(null, null, null));
+    assert.deepEqual(viewOf(call, { isError: true, toolUseResult: "Error: 403" }), view(null, null, null));
+  });
+
+  it("says nothing of a status, a size or a time of the wrong shape, and never fails", () => {
+    for (const wrong of [-1, "200", null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      const recorded = { ...record, code: wrong, bytes: wrong, durationMs: wrong };
+      assert.deepEqual(viewOfRecord(call, recorded), view(null, null, null), String(wrong));
+    }
+  });
+
+  it("is other without an address that holds something", () => {
+    for (const address of [undefined, "", "  ", 5, helperElided(9)])
+      assert.deepEqual(
+        viewOf({ name: "WebFetch", input: { url: address } }),
+        { kind: "other" },
+        JSON.stringify(address),
+      );
   });
 });

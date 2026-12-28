@@ -55,5 +55,7 @@ export {
   readView,
   searchView,
   updateView,
+  webPageView,
+  webSearchView,
 } from "./tool-views.ts";
 export { TurnDrafts, type ItemPlace, type TurnDraft } from "./turn-drafts.ts";

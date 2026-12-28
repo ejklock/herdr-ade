@@ -17,6 +17,8 @@ import type {
   ToolResult,
   Turn,
   TurnItem,
+  WebPageView,
+  WebSearchView,
 } from "@herdr-ade/agent-port";
 import type { ToolCallsShown } from "#kernel/options.ts";
 import { changedWords, type Segment } from "./word-diff.ts";
@@ -34,10 +36,18 @@ export type ToolResultRow = { text: string; failed: boolean; images: readonly Im
 export type CallField = { name: string; value: string };
 
 /**
+ * A link a call opens to: its title on one line and, when its address may be opened in the person's browser, the site it
+ * leads to and that address.
+ */
+export type CallLink = { title: string; site: string | undefined; url: string | undefined };
+
+/**
  * What a call in a group shows, by what it did: a command with its first lines of output, the rest behind a count, and
  * its exit status when it ended with one; a read (its file's name after its folder) or a search (its pattern, no
  * folder) as one line with its detail; any other call as its input's main field on its line, when it has one, and its
- * other fields in the input's order.
+ * other fields in the input's order. A search of the web and a page read from it also say, each only when there is
+ * something to say, what came back (`detail`, at the line's right), the `links` they open to, and that the result's text
+ * holds nothing the links do not (`hidesResult`).
  */
 export type CallContent =
   | {
@@ -49,7 +59,14 @@ export type CallContent =
       status: string | undefined;
     }
   | { kind: "line"; folder: string; target: string; detail: string | undefined }
-  | { kind: "fields"; main: string | undefined; fields: readonly CallField[] };
+  | {
+      kind: "fields";
+      main: string | undefined;
+      fields: readonly CallField[];
+      detail?: string;
+      links?: readonly CallLink[];
+      hidesResult?: boolean;
+    };
 
 /** One call in a group; `result` is undefined while the call runs. */
 export type ToolCallRow = { id: string; name: string; content: CallContent; result: ToolResultRow | undefined };
@@ -230,6 +247,25 @@ const MAIN_FIELDS = [
   "prompt",
 ];
 
+/** A link's title is cut past this. */
+const LINK_TITLE_LIMIT = 200;
+
+/** The most characters of a link's site; a longer one keeps its end, which says where the link really leads. */
+const SITE_LIMIT = 30;
+
+/** An address longer than this is not opened. */
+const ADDRESS_LIMIT = 4000;
+
+/**
+ * An address a press may open: http or https, a host of ASCII letters, digits, dots, hyphens and underscores (so no user
+ * before it), maybe a port, then maybe a path, query or fragment with no blank, control character or "\". This is narrower
+ * than what the app opens (a host written with an accent is refused here). Herdr 0.1.21 still throws on a host it cannot
+ * read, as "999.999.999.999", which it writes in its log and the chat goes on.
+ */
+const WEB_ADDRESS = /^[Hh][Tt][Tt][Pp][Ss]?:\/\/([A-Za-z\d][A-Za-z\d._-]*)(?::(\d{1,5}))?(?:[/?#][^\s\\\p{Cc}]*)?$/u;
+
+const HIGHEST_PORT = 65_535;
+
 /** A tool result's text longer than this is cut. */
 const RESULT_LIMIT = 4000;
 
@@ -335,6 +371,9 @@ function plainText(value: unknown, limit = INPUT_VALUE_LIMIT): string | undefine
 
 /** Whether a value holds others, each of which is a field of its own: a list or an object, not a part left out. */
 const isNested = (value: unknown): value is object => typeof value === "object" && value !== null && !isLeftOut(value);
+
+/** A call drawn by its input's fields. */
+export type FieldsContent = Extract<CallContent, { kind: "fields" }>;
 
 /**
  * The fields read so far from one input, the values it may still read, how many it left unread, the input's own field
@@ -446,9 +485,9 @@ const firstPlainName = (input: Readonly<Record<string, unknown>>): string | unde
  * or was cut, so that the line does not hold it whole.
  *
  * @param {Readonly<Record<string, unknown>>} input - The call's input.
- * @returns {CallContent} The main field, undefined when the input has none, and the other fields.
+ * @returns {FieldsContent} The main field, undefined when the input has none, and the other fields.
  */
-function fieldsContent(input: Readonly<Record<string, unknown>>): CallContent {
+function fieldsContent(input: Readonly<Record<string, unknown>>): FieldsContent {
   const named = MAIN_FIELDS.find((key) => {
     const value = input[key];
     return (typeof value === "string" && holdsText(value)) || isLeftOut(value);
@@ -493,6 +532,78 @@ function fileParts(path: string): { folder: string; file: string } {
   return { folder: folder === undefined ? "" : `${folder}/`, file: parts.at(-1) ?? "" };
 }
 
+/** How long a search or a page took: "0.1s" at least, a decimal under 10 seconds, whole seconds under a minute. */
+function shortTime(milliseconds: number): string {
+  const tenths = Math.max(1, Math.round(milliseconds / 100));
+  if (tenths < 100) return `${tenths / 10}s`;
+  const seconds = Math.round(milliseconds / 1000);
+  // A time that rounds up to a minute is written as one, never "60s".
+  return seconds < SECONDS_PER_MINUTE
+    ? `${seconds}s`
+    : formatDuration(Math.max(milliseconds, SECONDS_PER_MINUTE * 1000));
+}
+
+/** The detail member of what is known of an answer; no member when nothing is. */
+function detailOf(parts: readonly (string | undefined)[]): Pick<FieldsContent, "detail"> {
+  const detail = parts.filter((part) => part !== undefined).join(" · ");
+  return detail === "" ? {} : { detail };
+}
+
+/** The host of an address a press may open; undefined for one it may not. */
+function openableHost(url: string): string | undefined {
+  if (url.length > ADDRESS_LIMIT) return undefined;
+  const found = WEB_ADDRESS.exec(url);
+  return Number(found?.[2] ?? 0) > HIGHEST_PORT ? undefined : found?.[1];
+}
+
+/** A host as a link's site: without "www." before a name with a dot, and only its end when it is long. */
+function siteOf(host: string): string {
+  const site = host.replace(/^www\.(?=[^.]+\.[^.])/i, "");
+  return site.length > SITE_LIMIT ? `…${site.slice(1 - SITE_LIMIT)}` : site;
+}
+
+const oneLine = (value: string): string => value.replace(/\s+/g, " ").trim();
+
+/** A link as drawn: its title on one line (its address when it has none), and where it leads when it may be opened. */
+function linkRow(title: string, url: string): CallLink {
+  const words = oneLine(title) || oneLine(url);
+  const shown = words.length > LINK_TITLE_LIMIT ? `${words.slice(0, LINK_TITLE_LIMIT)}…` : words;
+  const host = openableHost(url);
+  return host === undefined
+    ? { title: shown, site: undefined, url: undefined }
+    : { title: shown, site: siteOf(host), url };
+}
+
+/** A search of the web: how many links it found and how long it took, and its links in place of its result's text. */
+function webSearchContent(view: WebSearchView, input: ToolCallItem["input"]): FieldsContent {
+  const content = fieldsContent(input);
+  const { links, durationMs } = view;
+  if (links === null) return content;
+  const time = durationMs === null ? undefined : shortTime(durationMs);
+  return {
+    ...content,
+    ...detailOf([counted(links.length, "link"), time]),
+    ...(links.length === 0 ? {} : { links: links.map(({ title, url }) => linkRow(title, url)), hidesResult: true }),
+  };
+}
+
+/** A page read from the web: its address without the scheme, what came back, and a link that opens it when a press may. */
+function webPageContent(view: WebPageView, input: ToolCallItem["input"]): FieldsContent {
+  const content = fieldsContent(input);
+  const { status, bytes, durationMs } = view;
+  const link = linkRow("Open the page", view.url);
+  return {
+    ...content,
+    main: content.main?.replace(/^https?:\/\//i, ""),
+    ...detailOf([
+      status === null ? undefined : String(status),
+      bytes === null || bytes === 0 ? undefined : sizeOf(bytes),
+      durationMs === null ? undefined : shortTime(durationMs),
+    ]),
+    ...(link.url === undefined ? {} : { links: [link] }),
+  };
+}
+
 function contentOf(call: ToolCallItem): CallContent {
   const { view } = call;
   switch (view.kind) {
@@ -504,6 +615,10 @@ function contentOf(call: ToolCallItem): CallContent {
     }
     case "search":
       return { kind: "line", folder: "", target: view.pattern, detail: view.detail ?? undefined };
+    case "web-search":
+      return webSearchContent(view, call.input);
+    case "web-page":
+      return webPageContent(view, call.input);
     default:
       return fieldsContent(call.input);
   }

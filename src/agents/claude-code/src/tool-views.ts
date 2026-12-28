@@ -1,5 +1,6 @@
 // What each of Claude Code's tools did, as the port's views: an Edit, a MultiEdit or a Write is a change to a file, a
-// Bash call a command and its output, a Read a read, a Grep or a Glob a search, an Agent call a
+// Bash call a command and its output, a Read a read, a Grep or a Glob a search, a WebSearch a search of the web with
+// its links, a WebFetch a page read from it, an Agent call a
 // sub-agent started, with its type, task and, once its result says so, its state, agent id, tool uses, time and the final
 // words it reported, an AskUserQuestion call the questions with the answers Claude Code recorded, an ExitPlanMode call the
 // plan's title, waiting, approved or rejected, a call the person refused the tool and its command or file, and any other
@@ -27,10 +28,12 @@ import {
   replacementHunks,
   searchView,
   updateView,
+  webPageView,
+  webSearchView,
   type Fields,
   type Replacement,
 } from "@herdr-ade/agent-kit";
-import type { AgentView, DiffHunk, DiffLine, TextPart, ToolResult, ToolView } from "@herdr-ade/agent-port";
+import type { AgentView, DiffHunk, DiffLine, TextPart, ToolResult, ToolView, WebLink } from "@herdr-ade/agent-port";
 
 /** A tool call as the view is read from it. */
 export type ToolCall = { name: string; input: Fields };
@@ -62,6 +65,13 @@ export type CallRecord = {
   readonly agentSummary?: string;
   /** The answers to an AskUserQuestion call, by the question's text. */
   readonly answers?: ReadonlyMap<string, string>;
+  /** The links a web search found, and how long it took. */
+  readonly links?: readonly WebLink[];
+  readonly searchMs?: number;
+  /** The server's status for a page read from the web, the page's size and how long the read took. */
+  readonly httpStatus?: number;
+  readonly pageBytes?: number;
+  readonly pageMs?: number;
 };
 
 /** What came back from a call: its result, and what was kept of Claude Code's record of it. */
@@ -157,6 +167,16 @@ function searchDetail(record: CallRecord | undefined): string | null {
 
 const searchOf = (input: Fields, { record }: CallOutcome): ToolView => searchView(input.pattern, searchDetail(record));
 
+const webSearchOf = (input: Fields, { record }: CallOutcome): ToolView =>
+  webSearchView(input.query, record?.links ?? null, record?.searchMs ?? null);
+
+const webPageOf = (input: Fields, { record }: CallOutcome): ToolView =>
+  webPageView(input.url, {
+    status: record?.httpStatus ?? null,
+    bytes: record?.pageBytes ?? null,
+    durationMs: record?.pageMs ?? null,
+  });
+
 /** The agent type Claude Code gives a sub-agent whose call names none. */
 const DEFAULT_AGENT_TYPE = "general-purpose";
 
@@ -242,6 +262,47 @@ function countFields(recorded: Fields): Pick<CallRecord, "numLines" | "numFiles"
   };
 }
 
+/** The most links kept of one web search. */
+const LINK_LIMIT = 50;
+
+/** One entry of a list of results as a link: none without an address, the title "" for one without a title. */
+function linkOf(entry: unknown): WebLink[] {
+  if (!isFields(entry) || typeof entry.url !== "string") return [];
+  return [{ title: typeof entry.title === "string" ? entry.title : "", url: entry.url }];
+}
+
+/**
+ * The links of a web search: those of the list each object among its results holds, in order, at most 50; undefined
+ * when the record holds no list of results. The words the search says of them are not kept.
+ */
+function linksOf(results: unknown): WebLink[] | undefined {
+  if (!Array.isArray(results)) return undefined;
+  const entries: unknown[] = results.flatMap((each) =>
+    isFields(each) && Array.isArray(each.content) ? each.content : [],
+  );
+  return entries.flatMap(linkOf).slice(0, LINK_LIMIT);
+}
+
+/** A time span in whole milliseconds, from a number of `unit` milliseconds; undefined for a value that is no span. */
+function spanOf(value: unknown, unit: number): number | undefined {
+  const milliseconds = typeof value === "number" ? value * unit : Number.NaN;
+  return Number.isFinite(milliseconds) && milliseconds >= 0 ? Math.round(milliseconds) : undefined;
+}
+
+/** What a web search found and how long it took; what a page read answered. No text of either is kept. */
+function webFields(recorded: Fields): Pick<CallRecord, "links" | "searchMs" | "httpStatus" | "pageBytes" | "pageMs"> {
+  const links = linksOf(recorded.results);
+  const searchMs = spanOf(recorded.durationSeconds, 1000);
+  const pageMs = spanOf(recorded.durationMs, 1);
+  return {
+    ...(links === undefined ? {} : { links }),
+    ...(searchMs === undefined ? {} : { searchMs }),
+    ...(isWhole(recorded.code) ? { httpStatus: recorded.code } : {}),
+    ...(isWhole(recorded.bytes) ? { pageBytes: recorded.bytes } : {}),
+    ...(pageMs === undefined ? {} : { pageMs }),
+  };
+}
+
 /**
  * The part of Claude Code's record of a call (`toolUseResult`) that a view reads, parsed when its line is read.
  *
@@ -257,6 +318,7 @@ export function recordOf(recorded: unknown): CallRecord | undefined {
     ...countFields(recorded),
     ...agentFields(recorded),
     ...answerFields(recorded),
+    ...webFields(recorded),
   };
 }
 
@@ -317,6 +379,8 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
   ["Read", readOf],
   ["Grep", searchOf],
   ["Glob", searchOf],
+  ["WebSearch", webSearchOf],
+  ["WebFetch", webPageOf],
   ["Agent", agentOf],
   ["AskUserQuestion", questionsOf],
   ["ExitPlanMode", planOf],
@@ -327,9 +391,9 @@ const VIEWS: ReadonlyMap<string, (input: Fields, outcome: CallOutcome) => ToolVi
  *
  * @param {ToolCall} call - The tool's name and its input, with the parts the helper left out in their places.
  * @param {CallOutcome} outcome - The call's result (null while it runs) and the `toolUseResult` written beside it.
- * @returns {ToolView} The change, command, read, search, sub-agent, questions or plan the call made, or the call the
- *   person refused; other for a tool not listed here and for a
- *   call whose input lacks what its view needs. A record of the wrong shape leaves the view to the input; it never throws.
+ * @returns {ToolView} The change, command, read, search, web search, page read, sub-agent, questions or plan the call
+ *   made, or the call the person refused; other for a tool not listed here and for a call whose input lacks what its view
+ *   needs. A record of the wrong shape leaves the view to the input; it never throws.
  */
 export function toolViewOf(call: ToolCall, outcome: CallOutcome): ToolView {
   if (!OWN_REFUSAL.has(call.name) && refused(outcome))

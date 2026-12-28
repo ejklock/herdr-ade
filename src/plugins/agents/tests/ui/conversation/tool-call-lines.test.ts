@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { Element } from "gpui-kit";
-import type { ToolCallItem, ToolResult, Turn } from "@herdr-ade/agent-port";
+import type { ToolCallItem, ToolResult, ToolView, Turn } from "@herdr-ade/agent-port";
 import { Palette } from "@herdr-ade/look";
 import { ConversationRows, Disclosure, type ToolCallRow, type ToolGroupRow } from "#chat-view/rows.ts";
 import type { ConversationLook } from "#kernel/options.ts";
@@ -48,13 +48,16 @@ const turnOf = (call: ToolCallItem): Turn => ({
 });
 
 /** The row of the call, as the conversation gives it to be drawn. */
-function rowOf(input: Record<string, unknown>, outcome: ToolResult | null, name?: string): ToolCallRow {
-  const [turn] = new ConversationRows().of([turnOf(item(input, outcome, name))]);
+function rowFrom(call: ToolCallItem): ToolCallRow {
+  const [turn] = new ConversationRows().of([turnOf(call)]);
   const group = turn?.rows.find((row): row is ToolGroupRow => row.kind === "tool-group");
   const row = group?.calls[0];
   assert.ok(row !== undefined, "there is a call");
   return row;
 }
+
+const rowOf = (input: Record<string, unknown>, outcome: ToolResult | null, name?: string): ToolCallRow =>
+  rowFrom(item(input, outcome, name));
 
 type Run = { text: string; color: unknown };
 
@@ -406,6 +409,191 @@ for (const look of LOOKS) {
           JSON.stringify(text),
         );
       }
+    });
+  });
+}
+
+/** What a search's result holds: its links once more, which its view never draws as they stand. */
+const RAW = '[{"title":"raw result"}]';
+
+const found = (count: number): { title: string; url: string }[] =>
+  Array.from({ length: count }, (_, at) => ({ title: `Page ${at + 1}`, url: `https://site${at + 1}.com/a` }));
+
+const webRow = (name: string, input: Record<string, unknown>, view: ToolView, outcome: ToolResult | null) =>
+  rowFrom({ ...item(input, outcome, name), view });
+
+function searchRow(
+  links: readonly { title: string; url: string }[] | null,
+  outcome: ToolResult | null = result(RAW),
+  durationMs: number | null = 6100,
+): ToolCallRow {
+  const view: ToolView = { kind: "web-search", query: "gpui", links, durationMs };
+  return webRow("WebSearch", { query: "gpui", allowed_domains: ["github.com"] }, view, outcome);
+}
+
+const PAGE = "https://a.com/x";
+
+function pageRow(outcome: ToolResult | null, answered = { status: 200, bytes: 86016, durationMs: 2100 }) {
+  const view: ToolView = { kind: "web-page", url: PAGE, ...answered };
+  return webRow("WebFetch", { url: PAGE, prompt: "what is wrong" }, view, outcome);
+}
+
+/** The addresses a press on the link holding this text hands to the app to open. */
+function openedBy(call: ReturnType<typeof drawnCall>, title: string): string[] {
+  const opened: string[] = [];
+  const link = call.find(
+    (node) => argOf(node, "on_click") !== undefined && runs(node).some((run) => run.text === title),
+  );
+  const press = argOf(link, "on_click") as (event: unknown, cx: { open_url(url: string): void }) => void;
+  press({}, { open_url: (url) => void opened.push(url) });
+  return opened;
+}
+
+/** The titles of a search's links a drawn call shows. */
+const titlesIn = (texts: readonly string[]): string[] => texts.filter((text) => /^Page \d+$/.test(text));
+
+for (const look of LOOKS) {
+  describe(`a web search and a page read, in the ${look} look`, () => {
+    it("says at the line's right end what came back, after the chevron, and shows no link while closed", () => {
+      const call = drawnCall(look, searchRow(found(9)));
+      assert.deepEqual(call.texts(), ["WebSearch", "gpui", "9 links · 6.1s"]);
+      assert.equal(call.presses(), 1);
+      const [chevron, detail] = elementsOf(call.line()).slice(-2);
+      assert.ok(chevron !== undefined && detail !== undefined);
+      assert.equal(chevronsIn(chevron), 1);
+      assert.deepEqual(
+        runs(detail).map((run) => run.text),
+        ["9 links · 6.1s"],
+      );
+    });
+
+    it("opens a search to its other fields and first three links, and the rest once their count is pressed", () => {
+      const call = drawnCall(look, searchRow(found(9)));
+      call.press("WebSearch");
+      assert.deepEqual(call.texts(), [
+        "WebSearch",
+        "gpui",
+        "9 links · 6.1s",
+        "allowed_domains github.com",
+        "Page 1",
+        "site1.com",
+        "Page 2",
+        "site2.com",
+        "Page 3",
+        "site3.com",
+        "…",
+        "+6 links",
+      ]);
+
+      call.press("+6 links");
+      const all = call.texts();
+      assert.deepEqual(
+        titlesIn(all),
+        found(9).map((each) => each.title),
+      );
+      assert.ok(!all.includes("…") && !all.includes(RAW), all.join(" | "));
+
+      call.press("WebSearch");
+      assert.deepEqual(call.texts(), ["WebSearch", "gpui", "9 links · 6.1s"]);
+    });
+
+    it("counts only the links past the third", () => {
+      const three = drawnCall(look, searchRow(found(3)));
+      three.press("WebSearch");
+      assert.deepEqual(titlesIn(three.texts()), ["Page 1", "Page 2", "Page 3"]);
+      assert.ok(!three.texts().includes("…"));
+
+      const four = drawnCall(look, searchRow(found(4)));
+      four.press("WebSearch");
+      assert.deepEqual(titlesIn(four.texts()), ["Page 1", "Page 2", "Page 3"]);
+      assert.ok(four.texts().includes("+1 link"), four.texts().join(" | "));
+    });
+
+    it("opens a pressed link's address once, and stays open", () => {
+      const call = drawnCall(look, searchRow(found(2)));
+      call.press("WebSearch");
+      const before = call.texts();
+      assert.deepEqual(openedBy(call, "Page 2"), ["https://site2.com/a"]);
+      assert.deepEqual(call.texts(), before);
+    });
+
+    it("takes no press on a link whose address may not be opened, and still shows its title", () => {
+      const call = drawnCall(look, searchRow([{ title: "Run me", url: "javascript:alert(1)" }]));
+      call.press("WebSearch");
+      assert.ok(call.texts().includes("Run me"));
+      assert.equal(call.presses(), 1, "only the call's line takes a press");
+    });
+
+    it("opens a page to its prompt, a link to it and the first lines of what it read", () => {
+      const call = drawnCall(look, pageRow(result(lines(6))));
+      assert.deepEqual(call.texts(), ["WebFetch", "a.com/x", "200 · 84 KB · 2.1s"]);
+      call.press("WebFetch");
+      const open = call.texts().filter((text) => text !== "⎿");
+      assert.deepEqual(open.slice(3), [
+        "prompt what is wrong",
+        "Open the page",
+        "a.com",
+        "line 1",
+        "line 2",
+        "line 3",
+        "line 4",
+        "…",
+        "+2 lines",
+      ]);
+      assert.deepEqual(openedBy(call, "Open the page"), [PAGE]);
+    });
+
+    it("opens a search that names no link to its result's first lines", () => {
+      for (const [links, closed] of [
+        [null, ["WebSearch", "gpui"]],
+        [[], ["WebSearch", "gpui", "0 links · 6.1s"]],
+      ] as const) {
+        const call = drawnCall(look, searchRow(links, result(lines(6))));
+        assert.deepEqual(call.texts(), closed);
+        call.press("WebSearch");
+        assert.deepEqual(resultIn(call.texts()), lines(4).split("\n"));
+        assert.ok(call.texts().includes("+2 lines"));
+      }
+    });
+
+    it("shows the error of a failed search or page closed and open", () => {
+      const failed = result("Request failed", true);
+      const none = { status: null, bytes: null, durationMs: null };
+      const view: ToolView = { kind: "web-page", url: PAGE, ...none };
+      for (const [name, row] of [
+        ["WebSearch", searchRow(null, failed, null)],
+        ["WebFetch", webRow("WebFetch", { url: PAGE, prompt: "p" }, view, failed)],
+      ] as const) {
+        const call = drawnCall(look, row);
+        const errors = (): number => call.texts().filter((text) => text === "Request failed").length;
+        assert.equal(errors(), 1, name);
+        call.press(name);
+        assert.equal(errors(), 1, name);
+      }
+    });
+
+    it("shows the line of a running call with nothing at its right", () => {
+      assert.deepEqual(drawnCall(look, searchRow(null, null, null)).texts(), ["WebSearch", "gpui"]);
+      const none = { status: null, bytes: null, durationMs: null };
+      const view: ToolView = { kind: "web-page", url: PAGE, ...none };
+      const page = drawnCall(look, webRow("WebFetch", { url: PAGE, prompt: "p" }, view, null));
+      assert.deepEqual(page.texts(), ["WebFetch", "a.com/x"]);
+    });
+
+    it("gives the main value's room to the detail, and cuts a link's title before its site", () => {
+      const call = drawnCall(look, searchRow(found(1)));
+      const keepsWidth = (text: string): boolean =>
+        has(
+          call.find((node) => node.children.includes(text)),
+          "flex_shrink_0",
+        );
+      const value = elementsOf(call.line()).find((part) => runs(part).some((run) => run.text === "gpui"));
+      assert.ok(value !== undefined && has(value, "flex_1") && argOf(value, "min_w") === 0);
+      assert.ok(keepsWidth("1 link · 6.1s"), "the detail does not shrink");
+
+      call.press("WebSearch");
+      assert.equal(call.layout("Page 1"), "cut");
+      assert.ok(keepsWidth("site1.com"), "the site does not shrink");
     });
   });
 }

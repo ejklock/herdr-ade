@@ -7,6 +7,7 @@
 // | a new file   | 9, 10 and 11 lines; empty; a part left out; no content  | the tenth is the last shown; no hunk; other |
 // | a command    | text; empty; a part left out; none                      | command; other; command; other              |
 // | read, search | named; an empty name                                    | the view; other                             |
+// | web          | a query, an address; none, blank, a number, left out    | the view; other                             |
 // | questions    | two, one that asks nothing between them; not a list     | answers by their place in the list; none    |
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +22,8 @@ import {
   searchView,
   unifiedHunks,
   updateView,
+  webPageView,
+  webSearchView,
 } from "@herdr-ade/agent-kit";
 import type { DiffHunk, DiffOp } from "@herdr-ade/agent-port";
 
@@ -143,6 +146,34 @@ describe("the view of a command, a read and a search", () => {
     });
     assert.equal(readView("", null), OTHER_VIEW);
     assert.equal(searchView(undefined, null), OTHER_VIEW);
+  });
+});
+
+describe("the view of a web search and of a page read", () => {
+  const links = [{ title: "A page", url: "https://example.com" }];
+  const none = { status: null, bytes: null, durationMs: null };
+
+  it("holds what was asked with what was found", () => {
+    assert.deepEqual(webSearchView("gpui", links, 6100), {
+      kind: "web-search",
+      query: "gpui",
+      links,
+      durationMs: 6100,
+    });
+    assert.deepEqual(webPageView("https://example.com", { status: 200, bytes: 12, durationMs: 5 }), {
+      kind: "web-page",
+      url: "https://example.com",
+      status: 200,
+      bytes: 12,
+      durationMs: 5,
+    });
+  });
+
+  it("is other when the query or the address is no text that holds something", () => {
+    for (const asked of [undefined, null, "", " \n\t", 5, LEFT_OUT]) {
+      assert.equal(webSearchView(asked, links, 1), OTHER_VIEW, JSON.stringify(asked));
+      assert.equal(webPageView(asked, none), OTHER_VIEW, JSON.stringify(asked));
+    }
   });
 });
 

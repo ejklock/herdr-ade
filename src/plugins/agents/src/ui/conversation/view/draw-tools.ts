@@ -4,7 +4,8 @@
 // search its pattern, each with its detail at the right. A call of any other tool is its name and its main field, with a
 // chevron when a press on that line opens its other fields, its result's first lines and a long main field, all of it
 // wrapped beside the name; a name too long for the line is cut so that the chevron stays in sight. Its error shows at
-// once. A change to a file is its "Update <folder>/<file> +A −R" line
+// once. A web search and a page read say what came back at the right and open to their links too.
+// A change to a file is its "Update <folder>/<file> +A −R" line
 // over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
 // one), the - or + mark, the lines and their changed words on the colors of the look package's `diffTints`. A line cut at the right
 // edge ends in "…".
@@ -20,15 +21,17 @@ import {
   type Palette,
 } from "@herdr-ade/look";
 import { outputFold, shellCallBlock } from "./draw-shell.ts";
+import { linkLines } from "./draw-web.ts";
 import {
   callResultLines,
   foldedResultLines,
   holdsText,
-  type CallContent,
   type CallField,
+  type CallLink,
   type DiffLineRow,
   type Disclosure,
   type EditRow,
+  type FieldsContent,
   type ToolCallRow,
   type ToolResultRow,
 } from "#chat-view/rows.ts";
@@ -93,8 +96,8 @@ export function mono(env: ToolDrawEnv, text: string, color = "foreground"): Elem
 export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element =>
   mono(env, text, color).min_w(0).truncate();
 
-/** "+N lines", the count after the "…" of something cut. */
-export const moreLines = (count: number): string => `+${count} ${count === 1 ? "line" : "lines"}`;
+/** "+N lines", the count after the "…" of something cut; of another noun, "+N links". */
+export const moreLines = (count: number, noun = "line"): string => `+${count} ${count === 1 ? noun : `${noun}s`}`;
 
 /**
  * The mark before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. It
@@ -157,6 +160,7 @@ const failure = (env: ToolDrawEnv, result: ToolResultRow | undefined): Element[]
  * @param {{ id: string; defaultOpen: boolean }} fold - The row that keeps whether the rest shows.
  * @param {number} count - How many lines are hidden.
  * @param {number} indent - How far the button sits in, in pixels.
+ * @param {string} [noun="line"] - What the hidden ones are.
  * @returns {Element[]} The button while the rest is hidden; nothing when there is no rest or it shows.
  */
 export function showMore(
@@ -164,6 +168,7 @@ export function showMore(
   fold: { id: string; defaultOpen: boolean },
   count: number,
   indent: number,
+  noun = "line",
 ): Element[] {
   if (count === 0 || env.disclosure.isOpen(fold)) return [];
   return [
@@ -174,7 +179,7 @@ export function showMore(
       .cursor_pointer()
       .on_click(() => env.toggle(fold))
       .child(mono(env, "…", "dim"))
-      .child(mono(env, moreLines(count), "accent")),
+      .child(mono(env, moreLines(count, noun), "accent")),
   ];
 }
 
@@ -184,21 +189,44 @@ export const callFold = (row: { id: string }): { id: string; defaultOpen: boolea
   defaultOpen: false,
 });
 
-/** What a call of fields shows: its main field and the others. */
-type FieldsContent = Extract<CallContent, { kind: "fields" }>;
-
 /**
- * Whether a call's line opens to anything: other fields, a main value too long for the line, or the text of a result,
- * which a failed call shows without it.
+ * Whether a call's line opens to anything: other fields, a main value too long for the line, links, or the text of a
+ * result, which a failed call shows without it.
  *
  * @param {ToolCallRow} row - The call and its result.
- * @param {FieldsContent} content - The main field of its line and the fields it leaves out.
+ * @param {FieldsContent} content - The main field of its line, the fields it leaves out and its links.
  * @returns {boolean} True when a press on the line would show something.
  */
-export const opensUp = ({ result }: ToolCallRow, { main, fields }: FieldsContent): boolean =>
+export const opensUp = ({ result }: ToolCallRow, { main, fields, links }: FieldsContent): boolean =>
   fields.length > 0 ||
+  links !== undefined ||
   (main?.length ?? 0) > MAIN_FITS ||
   (result !== undefined && !result.failed && holdsText(result.text));
+
+/**
+ * The links of a call that was opened, in the look's box, over "… +N links" while some are hidden.
+ *
+ * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
+ * @param {ToolCallRow} row - The call.
+ * @param {{ links: readonly CallLink[] | undefined, box: (lines: Element[]) => Element, indent: number }} drawn - The
+ *   call's links, the look's box for their lines, and how far the count sits in, in pixels.
+ * @returns {Element[]} The box and the count; nothing for a call with no links.
+ */
+export function linksUnder(
+  env: ToolDrawEnv,
+  row: ToolCallRow,
+  {
+    links,
+    box,
+    indent,
+  }: { links: readonly CallLink[] | undefined; box: (lines: Element[]) => Element; indent: number },
+): Element[] {
+  if (links === undefined) return [];
+  const fold = outputFold(row);
+  const run = (text: string, color: string): Element => mono(env, text, color);
+  const { lines, more } = linkLines(links, { id: row.id, open: env.disclosure.isOpen(fold), run });
+  return [box(lines), ...showMore(env, fold, more, indent, "link")];
+}
 
 /** A main value on its line: its start, cut at the right edge, while closed; all of it, wrapped, once open. */
 function mainValue(env: ToolDrawEnv, main: string, open: boolean): Element {
@@ -235,20 +263,24 @@ type FieldsLine = {
   lead: Element;
   name: Element;
   main: string | undefined;
+  /** What came back, in the look's own text; absent when there is nothing to say. */
+  detail: Element | undefined;
   opens: boolean;
   open: boolean;
 };
 
 /**
- * The line of a call of fields: mark, name, main value and, when it opens, a chevron at the right end. A name wider than
- * the room left is cut with "…"; open, the mark, the name and the chevron stand beside the first line of the value.
+ * The line of a call of fields: mark, name, main value, when it opens a chevron, and its detail at the right end. A name
+ * wider than the room left is cut with "…" and the detail keeps its width; open, the mark, the name, the chevron and the
+ * detail stand beside the first line of the value.
  *
  * @param {ToolDrawEnv} env - The colors and the code font.
  * @param {number} gap - The look's room between the line's parts, in pixels.
- * @param {FieldsLine} parts - The mark, the name, the main value and whether the line opens and stands open.
+ * @param {FieldsLine} parts - The mark, the name, the main value, the detail and whether the line opens and stands open.
  * @returns {Element} The line.
  */
-export function fieldsLine(env: ToolDrawEnv, gap: number, { lead, name, main, opens, open }: FieldsLine): Element {
+export function fieldsLine(env: ToolDrawEnv, gap: number, parts: FieldsLine): Element {
+  const { lead, name, main, detail, opens, open } = parts;
   const wraps = open && main !== undefined;
   const side = (thing: Element): Element => (wraps ? besideFirstLine(env, thing) : thing);
   const chevron = opens ? [side(icon(env, open ? "chevron-down" : "chevron-right", "dim", CHEVRON))] : [];
@@ -264,34 +296,35 @@ export function fieldsLine(env: ToolDrawEnv, gap: number, { lead, name, main, op
         .overflow_x_hidden()
         .children(main === undefined ? [] : [mainValue(env, main, open)]),
     )
-    .children(chevron);
+    .children(chevron)
+    .children(detail === undefined ? [] : [side(detail.flex_shrink_0())]);
 }
 
 /** A field as its line shows it: its name, then what it holds. */
 export const fieldText = ({ name, value }: CallField): string => `${name} ${value}`;
 
 /**
- * What a call of fields holds under its line. Open: its other fields, then its result's first lines and "… +N lines".
- * A failed call's error shows whether it is open or not.
+ * What a call of fields holds under its line. Open: its other fields, its links, then its result's first lines and
+ * "… +N lines", unless its links say all the result holds. A failed call's error shows whether it is open or not.
  */
-function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, fields: readonly CallField[], open: boolean): Element[] {
-  const given =
-    !open || fields.length === 0
-      ? []
-      : [
-          v_flex()
-            .w_full()
-            .pl(INDENT)
-            .gap(0)
-            .children(fields.map((field) => mono(env, fieldText(field), "muted").whitespace_normal())),
-        ];
+function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent, open: boolean): Element[] {
+  const { fields, links, hidesResult } = content;
+  const indented = (lines: Element[]): Element => v_flex().w_full().pl(INDENT).gap(0).children(lines);
+  const given = !open
+    ? []
+    : [
+        ...(fields.length === 0
+          ? []
+          : [indented(fields.map((field) => mono(env, fieldText(field), "muted").whitespace_normal()))]),
+        ...linksUnder(env, row, { links, box: indented, indent: INDENT }),
+      ];
   const { result } = row;
   if (result === undefined) return given;
   if (result.failed) {
     const error = callResultLines(result);
     return error.length === 0 ? given : [...given, resultLines(env, error, true)];
   }
-  if (!open) return given;
+  if (!open || hidesResult === true) return given;
   const fold = outputFold(row);
   const { lines, more } = foldedResultLines(result, env.disclosure.isOpen(fold));
   if (lines.length === 0) return given;
@@ -313,10 +346,11 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
     lead: mark(env, row.id, row.result),
     name: mono(env, row.name).font_bold(),
     main: content.main,
+    detail: content.detail === undefined ? undefined : mono(env, content.detail, "dim"),
     opens,
     open,
   });
-  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content.fields, open)];
+  return [opens ? pressedToOpen(env, row, line) : line, ...fieldsAndResult(env, row, content, open)];
 }
 
 /** A file's folder, muted, and its name: what a read or a change acted on. */

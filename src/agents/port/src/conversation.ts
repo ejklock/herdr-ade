@@ -74,6 +74,29 @@ export type ReadView = { kind: "read"; path: string; detail: string | null };
 /** A search of the files by a pattern, and what the agent reports of it ("3 files"); null while nothing says. */
 export type SearchView = { kind: "search"; pattern: string; detail: string | null };
 
+/**
+ * A page a web search found: its title ("" for one with none) and its address, both as the web gave them. They are text
+ * to draw and an address to check, never markup or a path.
+ */
+export type WebLink = { title: string; url: string };
+
+/** A search of the web: the links it found, in order, and how long it took; each is null while nothing says. */
+export type WebSearchView = {
+  kind: "web-search";
+  query: string;
+  links: readonly WebLink[] | null;
+  durationMs: number | null;
+};
+
+/** A page read from the web: the server's status, the page's size and how long it took; each is null while nothing says. */
+export type WebPageView = {
+  kind: "web-page";
+  url: string;
+  status: number | null;
+  bytes: number | null;
+  durationMs: number | null;
+};
+
 /** Where a sub-agent is: at work, ended, or ended without finishing its task (an error, a stop). */
 export type SubAgentState = "running" | "done" | "failed";
 
@@ -115,15 +138,17 @@ export type PlanView = { kind: "plan"; title: string; state: "waiting" | "approv
 export type DeniedView = { kind: "denied"; tool: string; subject: string };
 
 /**
- * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a
- * sub-agent started, questions to the person, a plan to approve, a call the person denied, or another tool, which a view
- * shows by its input and result.
+ * What a tool call did, in a shape that names no agent: a change to a file, a shell command, a read, a search, a search
+ * of the web, a page read from it, a sub-agent started, questions to the person, a plan to approve, a call the person
+ * denied, or another tool, which a view shows by its input and result.
  */
 export type ToolView =
   | EditView
   | CommandView
   | ReadView
   | SearchView
+  | WebSearchView
+  | WebPageView
   | AgentView
   | QuestionsView
   | PlanView
