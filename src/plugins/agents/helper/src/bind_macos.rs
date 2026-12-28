@@ -21,7 +21,7 @@ use super::config_root;
 #[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 
-const WANTED: [&[u8]; 14] = [
+const WANTED: [&[u8]; 16] = [
     b"CLAUDE_CONFIG_DIR=",
     b"HOME=",
     b"TZ=",
@@ -36,6 +36,8 @@ const WANTED: [&[u8]; 14] = [
     b"KIMI_CODE_HOME=",
     b"GOOSE_PATH_ROOT=",
     b"XDG_STATE_HOME=",
+    b"CRUSH_GLOBAL_DATA=",
+    b"CRUSH_DATA_DIR=",
 ];
 /// How much of the environment is read, as on Linux: the first 1 MiB, an entry the cap cuts being dropped.
 const LARGEST_ENVIRONMENT: usize = 1 << 20;

@@ -2,8 +2,8 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
-for the databases of OpenCode and goose; `follow` and `image` keep the file's bytes as they are. It runs on
+the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `goose-session`, `crush-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+for the databases of OpenCode, goose and Crush; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
 
@@ -28,6 +28,8 @@ Every argument is checked before anything is read. No value read from a file is 
 | `goose-session PID` | The session id of a goose process and the database it is in, or `can't tell` with the database and the ids that fit, or `unknown schema`. |
 | `goose-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of a goose session, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `goose-sessions DB FOLDER COUNT` | The goose sessions of a folder, newest first. |
+| `crush-session PID` | The session id of a Crush process and the database it is in, from what Crush told herdr-core, or `can't tell`, with the database and `another empty` below it for a new conversation, or `unknown schema`. |
+| `crush-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of a Crush session, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `kimi-session PID` | The session id and file of a Kimi Code process, from what Kimi told herdr-core, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
@@ -261,6 +263,29 @@ authorizer refuses every column but the listed ones (`src/goose/store.rs`).
 ### goose-sessions
 
 As `opencode-sessions`; `title` is `null` for a session goose has not named.
+
+### crush-session
+
+Prints the session's id and the database's path on two lines; or `can't tell`, below it the database and `another empty` for a
+process in a conversation with no message yet; or `can't tell` alone; or `unknown schema`. Exit 0 in every case. The session is the
+one of the command Crush told herdr-core to bring it back with, read as `pi-session` reads Pi's: `crush [--data-dir <folder>]
+[--prompt <file>]... --session <id>`, with no `--session` from the start on and after `ctrl+n`, until a message. A command with
+any other option, as `--host`, is not told. Each project has its database, `crush.db`, in the folder `--data-dir` names, else
+`CRUSH_DATA_DIR` of the process, else the `data_dir` of the project in `projects.json`, which is in `CRUSH_GLOBAL_DATA`, else
+`crush` in its `XDG_DATA_HOME`, else its `~/.local/share/crush`. The session is told only when the database holds it. Measured
+on Crush 1.2.1; not tried on macOS or Windows.
+
+### crush-rows
+
+The arguments and the records are those of `opencode-rows`. A message's `seq` is its row's number, and its JSON is
+`{"id","role","at","model","summary","session","parts"}`: `at` in seconds, `summary` whether it is the summary of a compaction,
+`session` the figures of the whole session at that moment (`{"prompt","completion","cost"}`), and `parts` Crush's own
+`{"type","data"}`, with the JSON it keeps as a text given as JSON. A text the person pasted, which Crush keeps as a file when it is
+long, is a text part, and the bytes of any other file are left out. Crush writes a message again while it grows, so `from` gives
+the messages after `LAST` and, of the 64 latest, those written since the last second given; the last message gone, as when a
+compaction is undone, is told as `R`. A look costs 6 to 11 ms with 1,000 messages and with 100,000, the start of the process
+included. The schema is known by the last migration of 1.2.1, while every statement of the helper compiles against it, and an
+authorizer refuses every column but the listed ones (`src/crush/store.rs`).
 
 ### kimi-session
 

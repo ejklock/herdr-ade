@@ -18,6 +18,8 @@
 //! - `opencode-session PID TITLE`: the session an OpenCode process shows, from its terminal's title (see `opencode`);
 //! - `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of an OpenCode session (see `opencode`);
 //! - `opencode-sessions DB FOLDER COUNT`: the OpenCode sessions of a folder, newest first (see `opencode`);
+//! - `crush-session PID`: the session a Crush process is in and its database, or "can't tell" (see `crush`);
+//! - `crush-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of a Crush session (see `crush`);
 //! - `goose-session PID`: the session a goose process is in and its database, or "can't tell" (see `goose`);
 //! - `goose-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE`: the messages of a goose session (see `goose`);
 //! - `goose-sessions DB FOLDER COUNT`: the goose sessions of a folder, newest first (see `goose`);
@@ -38,6 +40,7 @@ pub mod codex_session;
 pub mod codex_sessions;
 pub mod copilot_session;
 mod core_record;
+pub mod crush;
 mod dates;
 pub mod elide;
 pub mod failure;
@@ -254,6 +257,15 @@ fn opencode_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Fa
     opencode::rows::run(database, session, &wanted, bounds, out)
 }
 
+fn crush_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    crush::session::run(only_pid(rest, "crush-session")?, out)
+}
+
+fn crush_rows_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    let Asked { database, session, wanted, bounds } = asked_rows(rest, "crush", "")?;
+    crush::rows::run(database, session, &wanted, bounds, out)
+}
+
 fn goose_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     goose::session::run(only_pid(rest, "goose-session")?, out)
 }
@@ -300,7 +312,7 @@ type Command<Out> = fn(&[String], &mut Out) -> Result<(), Failure>;
 
 /// The command of a name.
 fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
-    let commands: [(&str, Command<Out>); 23] = [
+    let commands: [(&str, Command<Out>); 25] = [
         ("follow", follow_command),
         ("usage", usage_command),
         ("bind", bind_command),
@@ -319,6 +331,8 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
         ("opencode-session", opencode_session_command),
         ("opencode-rows", opencode_rows_command),
         ("opencode-sessions", opencode_sessions_command),
+        ("crush-session", crush_session_command),
+        ("crush-rows", crush_rows_command),
         ("goose-session", goose_session_command),
         ("goose-rows", goose_rows_command),
         ("goose-sessions", goose_sessions_command),
@@ -334,7 +348,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((name, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|kimi-session|opencode-session|opencode-rows|opencode-sessions|goose-session|goose-rows|goose-sessions|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|kimi-session|opencode-session|opencode-rows|opencode-sessions|crush-session|crush-rows|goose-session|goose-rows|goose-sessions|image|subagents ..."));
     };
     let command = command_of(name).ok_or_else(|| Failure::refused(format!("unknown command: {name}")))?;
     command(rest, out)

@@ -35,7 +35,7 @@ impl Shape {
     fn authorize(&self, context: &AuthContext<'_>) -> Authorization {
         let allowed = match context.action {
             // SQLite asks about the time too: a statement on a table compiles the default values of its columns.
-            AuthAction::Select | AuthAction::Transaction { .. } | AuthAction::Function { function_name: "max" | "CURRENT_TIMESTAMP" } => true,
+            AuthAction::Select | AuthAction::Transaction { .. } | AuthAction::Function { function_name: "max" | "octet_length" | "CURRENT_TIMESTAMP" } => true,
             // SQLite names no column when a statement reads none of the table's.
             AuthAction::Read { table_name, column_name } => {
                 self.readable.iter().any(|(table, columns)| *table == table_name && (column_name.is_empty() || columns.contains(&column_name)))
