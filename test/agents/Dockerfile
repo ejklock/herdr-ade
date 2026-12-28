@@ -1,5 +1,5 @@
 # The agents image of the chat's Docker harness: Ubuntu 24.04 with Xvfb, Herdr 0.1.21 and herdr-core 0.1.23, Claude
-# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime and Kimi Code, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
+# Code, Pi, OpenCode, Codex, Gemini CLI, Copilot CLI, Grok, Antigravity CLI, PiG, oh-my-pi, Prime, Kimi Code and goose, plus the fake model server the agents answer to offline, and at-spi2-core with python3-dbus for
 # the accessibility check that finds and presses the chat's toggle by name, ripgrep for the
 # editor's search, and rsync and nc for a window opened from another. apt reads a dated Ubuntu snapshot;
 # Node, herdr-core and the app are pinned by version and checked by sha256; the agents and the fake server are pinned
@@ -172,5 +172,14 @@ RUN mkdir -p /opt/kimi \
  && curl -fsSL "https://code.kimi.com/kimi-code/binaries/${KIMI_VERSION}/kimi-code-linux-x64" -o /opt/kimi/kimi \
  && echo "${KIMI_SHA256}  /opt/kimi/kimi" | sha256sum -c - \
  && chmod 755 /opt/kimi/kimi
+
+# goose from its GitHub release.
+ARG GOOSE_VERSION=1.64.0
+ARG GOOSE_SHA256=a0a1f491f9adf74ed78ba81c0b75465aac3d7ff41dade4ff38c818336ad36b00
+RUN mkdir -p /opt/goose \
+ && curl -fsSL "https://github.com/aaif-goose/goose/releases/download/v${GOOSE_VERSION}/goose-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/goose.tar.gz \
+ && echo "${GOOSE_SHA256}  /tmp/goose.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/goose.tar.gz -C /opt/goose \
+ && rm /tmp/goose.tar.gz && chmod -R a+rX /opt/goose && test -x /opt/goose/goose
 
 COPY serve.mjs /opt/fake-server/serve.mjs

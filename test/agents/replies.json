@@ -12,6 +12,7 @@
         }
       },
       "kimi": { "name": "Bash", "arguments": { "command": "sleep 600" } },
+      "goose": { "name": "shell", "arguments": { "command": "sleep 600" } },
       "opencode2": {
         "name": "shell",
         "arguments": {
@@ -81,6 +82,7 @@
     }
   },
   "toolCalls": {
+    "goose": { "name": "shell", "arguments": { "command": "echo fake-tool-ok | tee said.txt" } },
     "kimi": { "name": "Bash", "arguments": { "command": "echo fake-tool-ok | tee said.txt" } },
     "prime": { "name": "python_repl", "arguments": { "code": "print('fake-tool-ok')" } },
     "claude": {
@@ -146,6 +148,7 @@
     }
   },
   "titles": {
+    "goose": ["One session", "Another session"],
     "opencode2": ["One session", "Another session"]
   },
   "final": "Done: fake-tool-ok\n\nThe shell tool ran and printed what was asked:\n\n- command: `echo fake-tool-ok`\n- output: `fake-tool-ok`\n\n```sh\n$ echo fake-tool-ok\nfake-tool-ok\n```",

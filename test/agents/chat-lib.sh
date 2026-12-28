@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sourced by the proofs of one agent's chat in a Herdr terminal (opencode-chat-proof.sh, codex-chat-proof.sh,
-# gemini-chat-proof.sh, copilot-chat-proof.sh, grok-chat-proof.sh, antigravity-chat-proof.sh): the steps they share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
+# gemini-chat-proof.sh, copilot-chat-proof.sh, grok-chat-proof.sh, antigravity-chat-proof.sh, goose-chat-proof.sh): the steps they share: the app's start, the chat's install, the agent's terminal, its chat button, the empty chat, the choice of a
 # conversation from the list, the way back to the terminal and the stop of a turn. The proof
 # sets MODE, the run's mode and the folder of its output, and SERVER, the fake server's name for the agent, and defines
 # prepare_agent, which sets the agent's project and program up before the app starts, and followed, which prints what the
