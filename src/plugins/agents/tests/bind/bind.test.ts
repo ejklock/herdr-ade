@@ -5,6 +5,7 @@ import { CODEX_BIND } from "../../src/bind/codex.ts";
 import { COPILOT_BIND } from "../../src/bind/copilot.ts";
 import { GEMINI_BIND } from "../../src/bind/gemini.ts";
 import { GROK_BIND } from "../../src/bind/grok.ts";
+import { KIMI_BIND } from "../../src/bind/kimi.ts";
 import { ANTIGRAVITY_BIND } from "../../src/bind/antigravity.ts";
 import { OH_MY_PI_BIND, PIG_BIND, PI_BIND, PRIME_BIND } from "../../src/bind/pi.ts";
 import { TerminalBinder, type BindHarness, type BindableTerminal, type Binding, hasLeft } from "../../src/bind/bind.ts";
@@ -735,6 +736,52 @@ describe("binding a terminal to its Grok session", () => {
     const { runners, asked } = fakeRunners(bindAnswer(SESSION, GROK_FILE));
     const binder = new TerminalBinder(GROK_BIND, runners);
     for (const title of ["Fix it - grok", "Fix it - grok", "grok"]) await binder.bindTerminal(grok(title));
+    assert.equal(asked.length, 2);
+  });
+});
+
+describe("binding a terminal to its Kimi Code session", () => {
+  const KIMI_SESSION = `session_${SESSION}`;
+  const SESSIONS = "/home/me/.kimi-code/sessions";
+  const FILE = `${SESSIONS}/wd_work_f9be197a95b0/${KIMI_SESSION}/agents/main/wire.jsonl`;
+  const kimi = (title: string): BindableTerminal => ({
+    ...claude(1304),
+    foreground: { pid: 1304, name: "kimi-code", argv: ["kimi"], cwd: "/work" },
+    title,
+  });
+  const told = (stdout: string) => KIMI_BIND.answer(stdout, undefined).binding;
+
+  it("asks the helper of the foreground pid, and answers the session and its file", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(KIMI_SESSION, FILE));
+    assert.deepEqual(await new TerminalBinder(KIMI_BIND, runners).bindTerminal(kimi("Fix it")), {
+      kind: "bound",
+      agent: "kimi",
+      sessionId: KIMI_SESSION,
+      transcript: FILE,
+      askedAt: NOW,
+    });
+    assert.deepEqual(asked[0]?.args, ["kimi-session", "1304"]);
+  });
+
+  it("takes only the file of the session's own agent", () => {
+    for (const answer of [
+      `${SESSION}\n${FILE}\n`,
+      `session_${NEXT_SESSION}\n${FILE}\n`,
+      `${KIMI_SESSION}\n${FILE.replace("main", "agent-0")}\n`,
+      `${KIMI_SESSION}\n${FILE.replace("wire.jsonl", "state.json")}\n`,
+    ])
+      assert.match(cantTellBecause(told(answer)), /was not a session id/, answer);
+  });
+
+  it("may have no message yet when Kimi names no session", () => {
+    const empty = told("can't tell\n");
+    assert.equal(empty.kind === "cant-tell" && empty.mayBeEmpty, true);
+  });
+
+  it("asks again at once when the title is another one, and not while it stays", async () => {
+    const { runners, asked } = fakeRunners(bindAnswer(KIMI_SESSION, FILE));
+    const binder = new TerminalBinder(KIMI_BIND, runners);
+    for (const title of ["Fix it", "Fix it", "Fork: Fix it"]) await binder.bindTerminal(kimi(title));
     assert.equal(asked.length, 2);
   });
 });

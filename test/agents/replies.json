@@ -11,6 +11,7 @@
           "description": "Wait"
         }
       },
+      "kimi": { "name": "Bash", "arguments": { "command": "sleep 600" } },
       "opencode2": {
         "name": "shell",
         "arguments": {
@@ -80,6 +81,7 @@
     }
   },
   "toolCalls": {
+    "kimi": { "name": "Bash", "arguments": { "command": "echo fake-tool-ok | tee said.txt" } },
     "prime": { "name": "python_repl", "arguments": { "code": "print('fake-tool-ok')" } },
     "claude": {
       "name": "Bash",

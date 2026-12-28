@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `kimi-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -25,6 +25,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `copilot-session PID [TITLE]` | The session id and file of a Copilot CLI process, from what it told herdr-core, or the sessions it holds and the title of its terminal, or `no transcript yet <session id>`, or `can't tell`. |
 | `grok-session PID` | The session id and file of a Grok process, from the sessions Grok lists as open in it and its log, and the size of the model's context, or `no transcript yet <session id>`, or `can't tell`. |
 | `antigravity-session PID` | The id and file of the conversation an Antigravity CLI process is in, from the lock it has open, or `no transcript yet <id>`, or `can't tell`, with `another empty` below it for one nobody wrote in yet. |
+| `kimi-session PID` | The session id and file of a Kimi Code process, from what Kimi told herdr-core, or `can't tell`. |
 | `opencode-session PID TITLE` | The session an OpenCode process shows, from the title of its terminal, and the database it is in. |
 | `opencode-rows [--tick MS] DB SESSION SECONDS BUDGET WHERE` | The messages of an OpenCode session with their parts, and where to go on. Waits for a change when `WHERE` is a `from`. |
 | `opencode-sessions DB FOLDER COUNT` | The OpenCode sessions of a folder, newest first, for a person to choose from. |
@@ -229,6 +230,16 @@ A process with no lock open is in a conversation nobody wrote in yet: below `can
 `~/.gemini/antigravity-cli/brain`, of the process's `HOME`, and `another empty`. One that works through a shared server
 (started with `--server`, or with `sharedServer` in `<app>/settings.json`) is `can't tell` alone, since the server may hold the
 lock. That mode needs an account, so it was not measured. Two locks open at once are `can't tell` too.
+
+### kimi-session
+
+Prints the session id and its file's path on two lines, or `can't tell` (exit 0 in both cases), from what Kimi told herdr-core,
+read as `pi-session` reads Pi's: `kimi -r session_<uuid>`. Kimi Code 2.11.1 tells it with the first message, on `/sessions` and
+on `/fork`, and takes it back on `/new` and `/clear`. A program has no way to tell a core that runs as root.
+
+`<home>` is `KIMI_CODE_HOME` of the process, else its `~/.kimi-code`; the file is
+`<home>/sessions/<project>/<id>/agents/main/wire.jsonl`. The project's folder is not told, so each is looked in for the id; an id
+in two of them is `can't tell`.
 
 ### pi-session
 

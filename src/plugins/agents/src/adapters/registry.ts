@@ -10,6 +10,7 @@ import {
   COPILOT_KEY,
   GEMINI_KEY,
   GROK_KEY,
+  KIMI_KEY,
   OH_MY_PI_KEY,
   OPENCODE_KEY,
   PIG_KEY,
@@ -24,6 +25,7 @@ import { codex } from "./harnesses/codex.ts";
 import { copilot } from "./harnesses/copilot.ts";
 import { gemini } from "./harnesses/gemini.ts";
 import { grok } from "./harnesses/grok.ts";
+import { kimi } from "./harnesses/kimi.ts";
 import { openCode } from "./harnesses/opencode.ts";
 import { ohMyPi, pi, pig, prime } from "./harnesses/pi.ts";
 import type { ChoiceMemory } from "#bind/choice.ts";
@@ -44,6 +46,7 @@ const CHAT_HARNESSES: Record<ChatProgramKey, HarnessAdapter> = {
   [PIG_KEY]: pig,
   [OH_MY_PI_KEY]: ohMyPi,
   [PRIME_KEY]: prime,
+  [KIMI_KEY]: kimi,
 };
 
 /** Every harness the plugin knows, by the key of its program in Herdr's program table. */

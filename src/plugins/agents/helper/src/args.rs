@@ -200,9 +200,19 @@ fn is_antigravity_layout(parts: &[&str]) -> bool {
     matches!(parts, [conversation, ".system_generated", "logs", "transcript_full.jsonl"] if is_uuid(conversation))
 }
 
+/// Whether a text is an id as Kimi Code gives its sessions: `session_<uuid>`.
+pub(crate) fn is_kimi_session(id: &str) -> bool {
+    id.strip_prefix("session_").is_some_and(is_uuid)
+}
+
+/// Whether the parts of a path are those of a Kimi Code session's file: `<folder>/session_<uuid>/agents/main/wire.jsonl`.
+fn is_kimi_layout(parts: &[&str]) -> bool {
+    matches!(parts, [folder, session, "agents", "main", "wire.jsonl"] if is_session_folder_name(folder) && is_kimi_session(session))
+}
+
 /// Whether the parts of a path are those of a file of an agent that names its own in a way no other does.
 fn is_one_agents_layout(parts: &[&str]) -> bool {
-    [is_codex_layout, is_gemini_layout, is_copilot_layout, is_grok_layout, is_antigravity_layout].iter().any(|is_layout| is_layout(parts))
+    [is_codex_layout, is_gemini_layout, is_copilot_layout, is_grok_layout, is_antigravity_layout, is_kimi_layout].iter().any(|is_layout| is_layout(parts))
 }
 
 /// Checks the ids in the path of a sub-agent's transcript: its session's and its own.
@@ -226,7 +236,8 @@ fn is_a_subagents(session: &str, id: &str) -> Result<(), Failure> {
 /// them, `<folder>/<time>_<uuid>.jsonl`, whose folder may hold any character of a project's path, or, as Codex names
 /// them, `<year>/<month>/<day>/rollout-<time>-<uuid>.jsonl`, or, as Gemini does, `<folder>/chats/session-<minute>-<id>.jsonl`,
 /// or, as Copilot does, `<uuid>/events.jsonl`, or, as Grok does, `<folder>/<uuid>/updates.jsonl`, whose folder is as Pi's,
-/// or, as Antigravity does, `<uuid>/.system_generated/logs/transcript_full.jsonl`.
+/// or, as Antigravity does, `<uuid>/.system_generated/logs/transcript_full.jsonl`, or, as Kimi Code does,
+/// `<folder>/session_<uuid>/agents/main/wire.jsonl`.
 fn layout_is_a_transcript(relative: &str, separator: char) -> Result<(), Failure> {
     let parts: Vec<&str> = relative.split(separator).collect();
     let refused = || Failure::refused(format!("path is neither a transcript nor a sub-agent's: {relative}"));
