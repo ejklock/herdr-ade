@@ -6,6 +6,7 @@
 //! - `usage ROOT PATH OFFSET [KEY...]`: usage totals, each message once, with a checkpoint (see `usage`);
 //! - `bind PID [ROOT]`: the session id and transcript path of a process, or "can't tell" (see `bind`);
 //! - `pi-session PID`: the session id and file of a Pi process, or "can't tell" (see `pi_session`);
+//! - `pig-session PID`, `omp-session PID`, `prime-session PID`: the same of a PiG, an oh-my-pi and a Prime process;
 //! - `codex-session PID [TITLE]`: the session id and file of a Codex process, or "can't tell" (see `codex_session`);
 //! - `codex-sessions ROOT FOLDER COUNT`: the Codex sessions of a folder, newest first (see `codex_sessions`);
 //! - `gemini-session PID`: the conversation and file of a Gemini process, or "can't tell" (see `gemini_session`);
@@ -132,11 +133,28 @@ fn bind_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
     }
 }
 
+/// The only argument of a command that takes a process id and nothing else.
+fn only_pid<'a>(rest: &'a [String], command: &str) -> Result<&'a str, Failure> {
+    match rest {
+        [pid] => Ok(pid),
+        _ => Err(Failure::refused(format!("usage: {command} PID"))),
+    }
+}
+
 fn pi_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
-    let [pid] = rest else {
-        return Err(Failure::refused("usage: pi-session PID"));
-    };
-    pi_session::run(pid, out)
+    pi_session::pi(only_pid(rest, "pi-session")?, out)
+}
+
+fn pig_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    pi_session::pig(only_pid(rest, "pig-session")?, out)
+}
+
+fn omp_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    pi_session::omp(only_pid(rest, "omp-session")?, out)
+}
+
+fn prime_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
+    pi_session::prime(only_pid(rest, "prime-session")?, out)
 }
 
 fn codex_session_command(rest: &[String], out: &mut impl Write) -> Result<(), Failure> {
@@ -241,11 +259,14 @@ type Command<Out> = fn(&[String], &mut Out) -> Result<(), Failure>;
 
 /// The command of a name.
 fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
-    let commands: [(&str, Command<Out>); 16] = [
+    let commands: [(&str, Command<Out>); 19] = [
         ("follow", follow_command),
         ("usage", usage_command),
         ("bind", bind_command),
         ("pi-session", pi_session_command),
+        ("pig-session", pig_session_command),
+        ("omp-session", omp_session_command),
+        ("prime-session", prime_session_command),
         ("codex-session", codex_session_command),
         ("codex-sessions", codex_sessions_command),
         ("gemini-session", gemini_session_command),
@@ -268,7 +289,7 @@ fn command_of<Out: Write>(name: &str) -> Option<Command<Out>> {
 /// A [`Failure`] whose exit code says what went wrong; nothing is printed for a refused argument.
 pub fn dispatch(arguments: &[String], out: &mut impl Write) -> Result<(), Failure> {
     let Some((name, rest)) = arguments.split_first() else {
-        return Err(Failure::refused("usage: follow|usage|bind|pi-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
+        return Err(Failure::refused("usage: follow|usage|bind|pi-session|pig-session|omp-session|prime-session|codex-session|codex-sessions|gemini-session|gemini-sessions|copilot-session|grok-session|antigravity-session|opencode-session|opencode-rows|opencode-sessions|image|subagents ..."));
     };
     let command = command_of(name).ok_or_else(|| Failure::refused(format!("unknown command: {name}")))?;
     command(rest, out)

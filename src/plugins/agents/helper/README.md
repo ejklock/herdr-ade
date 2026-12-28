@@ -2,7 +2,7 @@
 
 A small Rust binary that reads the conversations of coding agents on the machine where they live. Herdr's agents plugin sends it
 to the agent's machine and runs it once per call (ADR 0011). It uses `std`, plus `serde` and `serde_json` (pinned) for
-the commands that read values (`usage`, `bind`, `pi-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
+the commands that read values (`usage`, `bind`, `pi-session`, `pig-session`, `omp-session`, `prime-session`, `codex-session`, `codex-sessions`, `gemini-session`, `gemini-sessions`, `copilot-session`, `grok-session`, `antigravity-session`, `subagents`), and `rusqlite` (pinned, with SQLite compiled in)
 for OpenCode's database; `follow` and `image` keep the file's bytes as they are. It runs on
 Linux, macOS and Windows (x86-64); on Windows it also uses `windows-sys` (pinned; its file-system, process, security and
 foundation parts only) to ask for a file's identity and for a process's creation time, state and user.
@@ -17,6 +17,7 @@ Every argument is checked before anything is read. No value read from a file is 
 | `usage ROOT PATH OFFSET [KEY...]` | The token totals of a transcript from an offset on, each message once, with where to resume. |
 | `bind PID [ROOT]` | The session id and transcript path of a Claude Code process, or `no transcript yet <session id>`, or `can't tell`. |
 | `pi-session PID` | The session id and file of a Pi process, from what Pi told herdr-core, or `can't tell`. |
+| `pig-session PID`, `omp-session PID`, `prime-session PID` | The same of a PiG, an oh-my-pi and a Prime process, which tell herdr-core theirs. |
 | `codex-session PID [TITLE]` | The session id and file of a Codex process, from what it told herdr-core, the files it has open or the title of its terminal, or `no transcript yet <session id>`, or `can't tell` with what there is to choose from. |
 | `codex-sessions ROOT FOLDER COUNT` | The Codex sessions of a folder, the one changed last first, for a person to choose from. |
 | `gemini-session PID` | The id and file of the conversation a Gemini CLI process is in, from what Gemini writes in the folder's own, or `can't tell` with what there is to choose from. |
@@ -244,6 +245,16 @@ what Pi itself told herdr-core. Pi 1.7 or newer reports the command that resumes
   not known, so there it is not compared. Two records that differ are `can't tell`.
 - `resume` also holds a token that lets a program speak for the terminal. The helper reads no field but the ones named
   here, and prints only the id and the path.
+
+### pig-session, omp-session and prime-session
+
+They answer as `pi-session` does, from the same record. Each agent reports in words of its own:
+
+- PiG 0.9.6: `pig --session <id> [flags]`, as Pi, with its files below `~/.pig/agent/sessions`; nothing before the first
+  message and after `/new`.
+- oh-my-pi 19.8.15: `<program> --restore <file> [flags]`, the program being the path it was started by; no `--restore`
+  before the first message, and the next file at once on `/new`, `/resume` and `/fork`.
+- Prime 0.10.10: `prime-agent --resume <file>` from its start; no file while it shows its list of sessions.
 - The command must be `pi [--agent-dir DIR] [--session-dir DIR] --session <id or file>`, and what follows is not read (Pi
   repeats there the flags it was started with). A session named by its absolute path is that file. An id, which must be a
   UUID, is the one file `<time>_<id>.jsonl` of `--session-dir`, else of `sessions/<project>` below `--agent-dir` or
