@@ -1,0 +1,60 @@
+exports[`a sub-agent's row in the terminal look > is drawn as it was: running, done and failed 1`] = `
+[
+  [
+    "div [] [[\\"id\\",\\"sub-agent-c1\\"],[\\"accessibility_label\\",\\"Open sub-agent reviewer: review the parser\\"],[\\"w_full\\"],[\\"flex\\"],[\\"flex_col\\"],[\\"items_start\\"],[\\"justify_start\\"],[\\"cursor_pointer\\"],[\\"gap\\",2],[\\"px\\",4],[\\"py\\",2],[\\"rounded\\",6],[\\"hover\\",{\\"tag\\":\\"hover\\",\\"calls\\":[{\\"name\\":\\"bg\\",\\"args\\":[\\"#e6e6e6\\"]}],\\"children\\":[]}],[\\"on_click\\",null]]",
+    " div [] [[\\"w_full\\"],[\\"gap\\",8],[\\"items_center\\"],[\\"min_w\\",0]]",
+    "  div [] [[\\"id\\",\\"sub-agent-c1-dot\\"],[\\"size\\",7],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#ddbb55\\"],[\\"loop\\",\\"opacity\\",{\\"from\\":0.35,\\"to\\":1,\\"period\\":1200,\\"easing\\":\\"ease-in-out\\"}]]",
+    "  div [] [[\\"text_size\\",13],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"],[\\"font_semibold\\"],[\\"flex_shrink_0\\"]]",
+    "   \\"reviewer\\"",
+    "  div [] [[\\"flex_1\\"],[\\"min_w\\",0]]",
+    "   div [] [[\\"text_size\\",13],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
+    "    \\"review the parser\\"",
+    "  div [] [[\\"flex_shrink_0\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    "   svg [\\"mods/chat-view/loader-circle.svg\\"] [[\\"id\\",\\"sub-agent-c1-state\\"],[\\"size\\",13],[\\"flex_shrink_0\\"],[\\"text_color\\",\\"#ddbb55\\"],[\\"spin\\",900]]",
+    "   div [] [[\\"text_size\\",11],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"]]",
+    "    \\"12 tool uses · 48 s\\"",
+    " div [] [[\\"id\\",\\"sub-agent-c1-now\\"],[\\"role\\",\\"label\\"],[\\"accessibility_label\\",\\"Now Read src/a.ts\\"],[\\"w_full\\"],[\\"pl\\",15],[\\"gap\\",6],[\\"items_center\\"],[\\"min_w\\",0]]",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"]]",
+    "   \\"└\\"",
+    "  div [] [[\\"id\\",\\"sub-agent-c1-current\\"],[\\"size\\",5],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#ddbb55\\"],[\\"loop\\",\\"opacity\\",{\\"from\\":0.35,\\"to\\":1,\\"period\\":1200,\\"easing\\":\\"ease-in-out\\"}]]",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"]]",
+    "   \\"Read src/a.ts\\""
+  ],
+  [
+    "div [] [[\\"id\\",\\"sub-agent-c1\\"],[\\"accessibility_label\\",\\"Open sub-agent reviewer: review the parser\\"],[\\"w_full\\"],[\\"flex\\"],[\\"flex_col\\"],[\\"items_start\\"],[\\"justify_start\\"],[\\"cursor_pointer\\"],[\\"gap\\",2],[\\"px\\",4],[\\"py\\",2],[\\"rounded\\",6],[\\"hover\\",{\\"tag\\":\\"hover\\",\\"calls\\":[{\\"name\\":\\"bg\\",\\"args\\":[\\"#e6e6e6\\"]}],\\"children\\":[]}],[\\"on_click\\",null]]",
+    " div [] [[\\"w_full\\"],[\\"gap\\",8],[\\"items_center\\"],[\\"min_w\\",0]]",
+    "  div [] [[\\"id\\",\\"sub-agent-c1-dot\\"],[\\"size\\",7],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#e6e6e6\\"]]",
+    "  div [] [[\\"text_size\\",13],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"],[\\"font_semibold\\"],[\\"flex_shrink_0\\"]]",
+    "   \\"reviewer\\"",
+    "  div [] [[\\"flex_1\\"],[\\"min_w\\",0]]",
+    "   div [] [[\\"text_size\\",13],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
+    "    \\"review the parser\\"",
+    "  div [] [[\\"flex_shrink_0\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    "   svg [\\"mods/chat-view/check.svg\\"] [[\\"size\\",13],[\\"flex_shrink_0\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
+    "   div [] [[\\"text_size\\",11],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"]]",
+    "    \\"12 tool uses · 48 s\\"",
+    " div [] [[\\"id\\",\\"sub-agent-c1-said\\"],[\\"role\\",\\"label\\"],[\\"accessibility_label\\",\\"All good.\\"],[\\"w_full\\"],[\\"pl\\",15],[\\"gap\\",6],[\\"items_center\\"],[\\"min_w\\",0]]",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"]]",
+    "   \\"└\\"",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
+    "   \\"All good.\\""
+  ],
+  [
+    "div [] [[\\"id\\",\\"sub-agent-c1\\"],[\\"accessibility_label\\",\\"Open sub-agent reviewer: review the parser\\"],[\\"w_full\\"],[\\"flex\\"],[\\"flex_col\\"],[\\"items_start\\"],[\\"justify_start\\"],[\\"cursor_pointer\\"],[\\"gap\\",2],[\\"px\\",4],[\\"py\\",2],[\\"rounded\\",6],[\\"hover\\",{\\"tag\\":\\"hover\\",\\"calls\\":[{\\"name\\":\\"bg\\",\\"args\\":[\\"#e6e6e6\\"]}],\\"children\\":[]}],[\\"on_click\\",null]]",
+    " div [] [[\\"w_full\\"],[\\"gap\\",8],[\\"items_center\\"],[\\"min_w\\",0]]",
+    "  div [] [[\\"id\\",\\"sub-agent-c1-dot\\"],[\\"size\\",7],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#ff5544\\"]]",
+    "  div [] [[\\"text_size\\",13],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"],[\\"font_semibold\\"],[\\"flex_shrink_0\\"]]",
+    "   \\"reviewer\\"",
+    "  div [] [[\\"flex_1\\"],[\\"min_w\\",0]]",
+    "   div [] [[\\"text_size\\",13],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
+    "    \\"review the parser\\"",
+    "  div [] [[\\"flex_shrink_0\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    "   svg [\\"mods/chat-view/circle-x.svg\\"] [[\\"size\\",13],[\\"flex_shrink_0\\"],[\\"text_color\\",\\"#ff5544\\"]]",
+    " div [] [[\\"id\\",\\"sub-agent-c1-said\\"],[\\"role\\",\\"label\\"],[\\"accessibility_label\\",\\"The sub-agent stopped with an error\\"],[\\"w_full\\"],[\\"pl\\",15],[\\"gap\\",6],[\\"items_center\\"],[\\"min_w\\",0]]",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"],[\\"font_family\\",\\"Mono\\"]]",
+    "   \\"└\\"",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#8a8a8a\\"],[\\"whitespace_nowrap\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
+    "   \\"The sub-agent stopped with an error\\""
+  ]
+]
+`;

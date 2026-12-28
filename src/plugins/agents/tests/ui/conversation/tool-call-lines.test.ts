@@ -4,18 +4,27 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { Element } from "gpui-kit";
-import type { ImageReference, ToolCallItem, ToolResult, ToolView, Turn } from "@herdr-ade/agent-port";
+import type {
+  DiffHunk,
+  EditView,
+  ImageReference,
+  ToolCallItem,
+  ToolResult,
+  ToolView,
+  Turn,
+} from "@herdr-ade/agent-port";
 import { Palette } from "@herdr-ade/look";
-import { ConversationRows, Disclosure, type ToolCallRow, type ToolGroupRow } from "#chat-view/rows.ts";
+import { ConversationRows, Disclosure, type EditRow, type ToolCallRow, type ToolGroupRow } from "#chat-view/rows.ts";
 import type { ConversationLook } from "#kernel/options.ts";
 import type { ListDraw, NearList, WindowPart } from "#ui/conversation/near-window.ts";
 import type { DrawEnv } from "#ui/conversation/view/draw.ts";
 import type { NearEnv } from "#ui/conversation/view/near-items.ts";
 import "./bench-mounted.ts";
+import { outline } from "./outline.ts";
 
 // Loaded once the stand-ins for the kit are registered, which a static import would come before.
-const { drawToolCall } = await import("#ui/conversation/view/draw-tools.ts");
-const { drawCardsToolCall } = await import("#ui/conversation/view/draw-cards.ts");
+const { drawToolCall, drawEdit } = await import("#ui/conversation/view/draw-tools.ts");
+const { drawCardsToolCall, drawCardsEdit } = await import("#ui/conversation/view/draw-cards.ts");
 const { drawTurn } = await import("#ui/conversation/view/draw.ts");
 
 const LOOKS = ["terminal", "cards"] as const;
@@ -1155,5 +1164,171 @@ describe("a tool group in the cards look", () => {
     assert.equal(drawnGroup(call, 420).stamp, drawnGroup(call, 960).stamp);
     const open = new Disclosure().toggled({ id: "c1#call", defaultOpen: false });
     assert.notEqual(drawnGroup(call, 420, open).stamp, drawnGroup(call, 960, open).stamp);
+  });
+});
+
+const part = (text: string) => ({ kind: "text" as const, text });
+
+const CHANGE: DiffHunk = {
+  oldStart: 41,
+  newStart: 41,
+  lines: [
+    { op: "context", text: part("const parts = [") },
+    { op: "remove", text: part("  mono(env, json),") },
+    { op: "add", text: part("  mono(env, main),") },
+    { op: "context", text: part("];") },
+  ],
+};
+
+/** A change that keeps that many lines, which is how a long one reads. */
+const longChange = (count: number): DiffHunk => ({
+  oldStart: 1,
+  newStart: 1,
+  lines: Array.from({ length: count }, (_, at) => ({ op: "context" as const, text: part(`line ${at + 1}`) })),
+});
+
+function editRowOf(over: Partial<EditView> = {}, outcome: ToolResult | null = result("ok")): EditRow {
+  const view: EditView = {
+    kind: "edit",
+    path: "/w/view/draw-tools.ts",
+    change: "update",
+    hunks: [CHANGE],
+    added: 1,
+    removed: 1,
+    omitted: 0,
+    ...over,
+  };
+  const [turn] = new ConversationRows().of([turnOf({ ...item({}, outcome, "Edit"), view })]);
+  const row = turn?.rows.find((each): each is EditRow => each.kind === "edit");
+  assert.ok(row !== undefined, "there is a change");
+  return row;
+}
+
+function drawnEdit(draw: typeof drawEdit, row: EditRow) {
+  let disclosure = new Disclosure();
+  const toggle = (fold: { id: string; defaultOpen: boolean }): void => void (disclosure = disclosure.toggled(fold));
+  const tree = (): ElementNode =>
+    treeOf(draw({ palette: PALETTE, mono: "Mono", column: 420, disclosure, toggle }, row));
+  return { tree, texts: (): string[] => textsOf(tree()), press: (text: string): void => pressOn(tree(), text) };
+}
+
+const allNodes = (node: ElementNode): ElementNode[] => [node, ...elementsOf(node).flatMap(allNodes)];
+
+/** The drawn lines of a change, which are what has the line height of a diff. */
+const diffLines = (tree: ElementNode): ElementNode[] =>
+  allNodes(tree).filter((node) => argOf(node, "line_height") === 1.7);
+
+/** Each line as its number, its mark and its words. */
+const written = (tree: ElementNode): string[][] =>
+  diffLines(tree).map((line) => {
+    const [number = "", mark = "", ...words] = textsOf(line);
+    return [number, mark, words.join("")];
+  });
+
+describe("a change to a file in the terminal look", () => {
+  it("is drawn as it was: ran, long, failed, running and with nothing changed", (t) => {
+    const rows = [
+      editRowOf(),
+      editRowOf({ hunks: [longChange(41)], omitted: 7 }),
+      editRowOf({}, result("No match", true)),
+      editRowOf({}, null),
+      editRowOf({ hunks: [], added: 0, removed: 0 }),
+    ];
+    t.assert.snapshot(rows.map((row) => outline(drawnEdit(drawEdit, row).tree())));
+  });
+});
+
+const cardOf = (tree: ElementNode): ElementNode => {
+  const card = findNode(tree, (node) => argOf(node, "id") === "edit-c1");
+  assert.ok(card !== undefined, "the change has no card");
+  return card;
+};
+
+function headerOf(tree: ElementNode): ElementNode {
+  const [header] = elementsOf(cardOf(tree));
+  assert.ok(header !== undefined);
+  return header;
+}
+
+/** The elements with a line at their top, bottom or left. */
+const ruled = (tree: ElementNode): ElementNode[] =>
+  allNodes(tree).filter((node) => has(node, "border_t") || has(node, "border_b") || has(node, "border_l"));
+
+describe("a change to a file in the cards look", () => {
+  it("is a faint card whose 42 pixel header holds a tile, its title, its file and its counts as plain words", () => {
+    const tree = drawnEdit(drawCardsEdit, editRowOf()).tree();
+    const card = cardOf(tree);
+    assert.deepEqual([argOf(card, "rounded"), argOf(card, "bg")], [12, `${PALETTE.get("raised")}48`]);
+    const header = headerOf(tree);
+    assert.deepEqual([argOf(header, "h"), argOf(header, "px")], [42, 14]);
+    assert.deepEqual(textsOf(header), ["Update", "view/", "draw-tools.ts", "+1", "−1"]);
+    assert.deepEqual([iconOf(tree), argOf(tileOf(tree), "size")], ["square-pen", 26]);
+    assert.equal(argOf(tileOf(tree), "bg"), PALETTE.get("raised"));
+    assert.ok(has(holderOf(header, "Update"), "font_semibold"), "the title is semibold");
+    for (const text of ["Update", "view/", "draw-tools.ts"])
+      assert.equal(argOf(holderOf(header, text), "font_family"), "Mono", text);
+    assert.equal(argOf(holderOf(header, "view/"), "text_color"), PALETTE.get("muted"));
+    assert.equal(argOf(holderOf(header, "draw-tools.ts"), "text_color"), PALETTE.get("foreground"));
+    const terminal = drawnEdit(drawEdit, editRowOf()).tree();
+    for (const count of ["+1", "−1"])
+      assert.equal(argOf(holderOf(header, count), "text_color"), argOf(holderOf(terminal, count), "text_color"), count);
+    assert.equal(
+      findNode(header, (node) => has(node, "rounded_full")),
+      undefined,
+      "no count stands in a pill",
+    );
+  });
+
+  it("draws under a line, on the background, the terminal look's lines with one gutter and no bar", () => {
+    const tree = drawnEdit(drawCardsEdit, editRowOf()).tree();
+    const [, body] = elementsOf(cardOf(tree));
+    assert.ok(body !== undefined, "lines follow the header");
+    assert.deepEqual(
+      [argOf(body, "bg"), argOf(body, "py"), argOf(body, "border_t")],
+      [PALETTE.get("background"), 6, 1],
+    );
+    assert.deepEqual(written(body), [
+      ["41", " ", "const parts = ["],
+      ["42", "-", "  mono(env, json),"],
+      ["42", "+", "  mono(env, main),"],
+      ["43", " ", "];"],
+    ]);
+    assert.deepEqual(diffLines(body), diffLines(drawnEdit(drawEdit, editRowOf()).tree()));
+    assert.deepEqual(ruled(tree), [body], "the line under the header is the only one");
+    assert.equal(layoutOf(body, "];"), "cut");
+  });
+
+  it("says no changes in its header, with no line under it, for a change that changed nothing", () => {
+    const tree = drawnEdit(drawCardsEdit, editRowOf({ hunks: [], added: 0, removed: 0 })).tree();
+    assert.ok(textsOf(headerOf(tree)).includes("no changes"));
+    assert.equal(elementsOf(cardOf(tree)).length, 1);
+    assert.deepEqual(ruled(tree), []);
+  });
+
+  it("shows the rest of a long change once its count is pressed, and counts the lines left out", () => {
+    const call = drawnEdit(drawCardsEdit, editRowOf({ hunks: [longChange(45)], omitted: 7 }));
+    assert.equal(diffLines(call.tree()).length, 40);
+    assert.ok(call.texts().includes("+5 lines") && call.texts().includes("… +7 lines"), call.texts().join(" | "));
+    call.press("+5 lines");
+    assert.equal(diffLines(call.tree()).length, 45);
+    assert.ok(!call.texts().includes("+5 lines") && call.texts().includes("… +7 lines"));
+  });
+
+  it("marks a failed change with a crossed circle on the blocked tint, its error in a well", () => {
+    const tree = drawnEdit(drawCardsEdit, editRowOf({}, result("No match found", true))).tree();
+    assert.equal(iconOf(tree), "circle-x");
+    assert.equal(argOf(markOf(tree), "text_color"), PALETTE.get("blocked"));
+    assert.equal(argOf(tileOf(tree), "bg"), `${PALETTE.get("blocked")}2b`);
+    const well = findNode(tree, (node) => argOf(node, "id") === "c1-error");
+    assert.ok(well !== undefined, "the error has no well");
+    assert.deepEqual(runs(well), [{ text: "No match found", color: PALETTE.get("blocked") }]);
+  });
+
+  it("has its tile on the working tint, pulsing, while the change runs", () => {
+    const tree = drawnEdit(drawCardsEdit, editRowOf({}, null)).tree();
+    assert.equal(iconOf(tree), "square-pen");
+    assert.equal(argOf(markOf(tree), "text_color"), PALETTE.get("working"));
+    assert.equal(argOf(tileOf(tree), "bg"), `${PALETTE.get("working")}2b`);
+    assert.ok(has(markOf(tree), "loop"));
   });
 });

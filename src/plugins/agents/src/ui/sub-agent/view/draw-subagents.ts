@@ -1,14 +1,17 @@
 // Draws the sub-agents of a conversation with gpui-kit. In the conversation, each sub-agent a turn started is a row of
-// its own: a dot in its state's color, its type in the code font, its task, and at the right a spinner while it runs (a
-// check or an x once it ended) with its tool uses and time; under it, the call it runs now, or the first line of what it
-// reported. Under the input card, a line that unfolds into a list of the main agent and the sub-agents. Viewing one, the
-// chat's header is "‹ main / <type>" with its task, its stats and Open in pane, the prompt the main agent gave it sits
-// on a dashed card over its conversation, and a footer says it is working while it runs. A press on a row or on the list
-// chooses a sub-agent; the sub-agent program's model keeps which one is shown. It holds no state of its own.
+// its own: its type, its task, its state with its tool uses and time, and under them the call it runs now, or the first
+// line of what it reported. Under the input card, a line that unfolds into a list of the main agent and the sub-agents.
+// Viewing one, the chat's header is "‹ main / <type>" with its task, its stats and Open in pane, the prompt the main
+// agent gave it sits on a dashed card over its conversation, and a footer says it is working while it runs. A press on a
+// row or on the list chooses a sub-agent; the sub-agent program's model keeps which one is shown. It holds no state of
+// its own.
 //
-// The rows and the list follow the conversation's look: in the terminal's look they are flat lines, their stats and the
-// call a sub-agent runs in the code font and the list's dots hollow; in the cards look each row is a bordered card and
-// the list a bordered panel.
+// The rows and the list follow the conversation's look. In the terminal's look they are flat lines, their stats and the
+// call a sub-agent runs in the code font and the list's dots hollow: a row holds a dot in its state's color, its type in
+// the code font, its task, and at the right a spinner while it runs (a check or an x once it ended) with its tool uses and
+// time. In the cards look each row is a card as `#ui/conversation/view/draw-cards.ts` draws one: a tile in its state's
+// colors, its type and task in the app's font and one pill with its state, tool uses and time; the list is a bordered
+// panel.
 import { div, svg } from "gpui-kit";
 import type { Element, Entity } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
@@ -21,16 +24,27 @@ import type { SubAgentRow } from "#chat-view/rows.ts";
 import { callLabel, firstLine, statesLabel, statsOf } from "#chat-view/subagent-lines.ts";
 import type { SubAgentLive } from "#chat-view/subagents.ts";
 import { SMALL_TEXT } from "#ui/conversation/view/primitives.ts";
+import {
+  CARD_PAD_X,
+  CARD_TITLE_LEFT,
+  cardLine,
+  hovered,
+  inCard,
+  inPill,
+  stateTile,
+} from "#ui/conversation/view/draw-cards.ts";
 
 const LABEL_TEXT = 12;
 const NAME_TEXT = 13;
 const DOT = 7;
 const ICON = 13;
-const ROW_RADIUS = 10;
 const LIST_RADIUS = 12;
 const SPIN_MS = 900;
-/** How far the line under a row's name sits in, under its type. */
+/** How far the line under a row's name sits in, under its type, in the terminal's look. */
 const UNDER_INDENT = 15;
+/** The height of a card's first line, and the room under the line below it. */
+const CARD_ROW_HEIGHT = 46;
+const UNDER_PAD_BOTTOM = 10;
 const FAILED_WORDS = "The sub-agent stopped with an error";
 /** The height of the list's line and of each entry, and the space between two. */
 const ENTRY_HEIGHT = 26;
@@ -129,21 +143,20 @@ function stats(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | 
     );
 }
 
+/** The box of the line under a sub-agent, starting under its type, named as a screen reader and the harness find it. */
+function underBox(env: SubAgentEnv, id: string, label: string): Element {
+  const box = h_flex().id(id).role("label").accessibility_label(label).w_full();
+  const placed = flat(env) ? box.pl(UNDER_INDENT) : box.pl(CARD_TITLE_LEFT).pr(CARD_PAD_X).pb(UNDER_PAD_BOTTOM);
+  return placed.gap(6).items_center().min_w(0);
+}
+
 /** The line under a sub-agent: the call it runs now while it runs, the first line of what it reported once it ended. */
 function underLine(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | undefined): Element[] {
   if (agent.state === "running") {
     const current = live?.current;
     if (current === undefined) return [];
     return [
-      h_flex()
-        .id(`${id}-now`)
-        .role("label")
-        .accessibility_label(`Now ${callLabel(current)}`)
-        .w_full()
-        .pl(UNDER_INDENT)
-        .gap(6)
-        .items_center()
-        .min_w(0)
+      underBox(env, `${id}-now`, `Now ${callLabel(current)}`)
         .child(code(env, "└", "dim"))
         .child(
           div()
@@ -160,28 +173,27 @@ function underLine(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLiv
   const words = firstLine(agent.summary) ?? (agent.state === "failed" ? FAILED_WORDS : undefined);
   if (words === undefined) return [];
   return [
-    h_flex()
-      .id(`${id}-said`)
-      .role("label")
-      .accessibility_label(words)
-      .w_full()
-      .pl(UNDER_INDENT)
-      .gap(6)
-      .items_center()
-      .min_w(0)
+    underBox(env, `${id}-said`, words)
       .child(code(env, "└", "dim"))
       .child(text(env, words, "muted")),
   ];
 }
 
 /**
- * A sub-agent the turn started, as a row of the conversation: its dot, type and task, its state and stats at the right,
- * and under it what it runs now or what it reported. A press shows its conversation.
+ * The pill of a row's card: its state, then its tool uses and time. One that ended well says its state only when nothing
+ * else is known of it.
  */
-export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
-  const id = `sub-agent-${row.id}`;
-  const live = env.live(row.callId);
-  const head = h_flex()
+function statePill(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | undefined): Element {
+  const words = statWords(env, `${id}-stats`, agent, live);
+  let said: (string | Entity)[];
+  if (words === "") said = [agent.state];
+  else said = agent.state === "done" ? [words] : [agent.state, "·", words];
+  return inPill(env, agent.state, h_flex().gap(4).items_center()).children(said);
+}
+
+/** A row's first line in the terminal's look: its dot, type and task, its state and stats at the right. */
+function terminalHead(env: SubAgentEnv, id: string, row: SubAgentRow, live: SubAgentLive | undefined): Element {
+  return h_flex()
     .w_full()
     .gap(8)
     .items_center()
@@ -195,6 +207,37 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
         .child(text(env, row.task, "muted", NAME_TEXT)),
     )
     .child(stats(env, id, row, live));
+}
+
+/** A row's first line in the cards look: its tile, type and task, its state and stats in a pill at the right. */
+function cardHead(env: SubAgentEnv, id: string, row: SubAgentRow, live: SubAgentLive | undefined): Element {
+  return (
+    cardLine(CARD_ROW_HEIGHT)
+      .child(stateTile(env, row.state, { name: "bot", id: `${id}-dot` }))
+      // The task gives up its room first; a type is cut only once the pill leaves it none.
+      .child(text(env, row.agentType, "foreground", NAME_TEXT).font_semibold())
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .child(text(env, row.task, "muted", NAME_TEXT)),
+      )
+      .child(statePill(env, id, row, live))
+  );
+}
+
+/**
+ * A sub-agent the turn started, as a row of the conversation: its type and task, its state and stats at the right, and
+ * under them what it runs now or what it reported. A press shows its conversation.
+ *
+ * @param {SubAgentEnv} env - What the drawing asks of the view.
+ * @param {SubAgentRow} row - The sub-agent as the conversation tells it.
+ * @returns {Element} The row: flat in the terminal's look, a card in the cards look.
+ */
+export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
+  const id = `sub-agent-${row.id}`;
+  const live = env.live(row.callId);
+  const head = flat(env) ? terminalHead(env, id, row, live) : cardHead(env, id, row, live);
   const button = Button.new(id)
     .accessibility_label(`Open sub-agent ${row.agentType}: ${row.task}`)
     .w_full()
@@ -204,17 +247,14 @@ export function drawSubAgentRow(env: SubAgentEnv, row: SubAgentRow): Element {
     .justify_start()
     .cursor_pointer();
   const framed = flat(env)
-    ? button.gap(2).px(4).py(2).rounded(6)
-    : button
-        .gap(4)
-        .px(10)
-        .py(8)
-        .rounded(ROW_RADIUS)
-        .border(1)
-        .border_color(env.palette.get("border"))
-        .bg(env.palette.get("background"));
+    ? button
+        .gap(2)
+        .px(4)
+        .py(2)
+        .rounded(6)
+        .hover((style) => style.bg(env.palette.get("hover")))
+    : inCard(env.palette, button.gap(0)).hover((style) => style.bg(hovered(env.palette)));
   return framed
-    .hover((style) => style.bg(env.palette.get("hover")))
     .on_click(() => env.choose(row.callId))
     .child(head)
     .children(underLine(env, id, row, live));

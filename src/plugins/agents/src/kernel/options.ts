@@ -2,7 +2,7 @@
 // the look of the conversation, how wide the chat draws, how the tool calls show, what Enter does while the agent works, and
 // where a chosen sub-agent shows with what its view holds there. Each option has a default for no value and for a value this chat does not know.
 
-/** The terminal's look (marks, monospace tools, a diff with one gutter) or the cards look (rounded cards, two gutters). */
+/** The terminal's look (marks and monospace tools) or the cards look (rounded cards and icon tiles). */
 export type ConversationLook = "terminal" | "cards";
 
 /** The key of the option in layouts/Workspaces.json, whose choices are "terminal" and "cards". */

@@ -566,12 +566,10 @@ describe("a change to a file", () => {
     const rows = rowsOfTurn(turnOf([person("p1", "go"), edit("c1")], { finished: false })).rows;
     assert.deepEqual(kinds(rows), ["person", "edit"]);
     const lines = [
-      { op: "context", number: 1, oldNumber: 1, newNumber: 1, segments: [{ text: "# Notes", changed: false }] },
+      { op: "context", number: 1, segments: [{ text: "# Notes", changed: false }] },
       {
         op: "remove",
         number: 2,
-        oldNumber: 2,
-        newNumber: undefined,
         segments: [
           { text: "count = [", changed: false },
           { text: "3", changed: true },
@@ -581,15 +579,13 @@ describe("a change to a file", () => {
       {
         op: "add",
         number: 2,
-        oldNumber: undefined,
-        newNumber: 2,
         segments: [
           { text: "count = [", changed: false },
           { text: "4", changed: true },
           { text: "]", changed: false },
         ],
       },
-      { op: "context", number: 3, oldNumber: 3, newNumber: 3, segments: [{ text: 'name = "alpha"', changed: false }] },
+      { op: "context", number: 3, segments: [{ text: 'name = "alpha"', changed: false }] },
     ] as const;
     assert.deepEqual(editIn(rows), {
       kind: "edit",
@@ -620,24 +616,7 @@ describe("a change to a file", () => {
     );
   });
 
-  it("numbers each line in both files for two gutters: a kept line in both, a removed one only in the old, an added one only in the new", () => {
-    const moved: EditView = {
-      ...notesEdit,
-      hunks: [{ oldStart: 10, newStart: 12, lines: [keep("a"), remove("b"), add("c"), keep("d")] }],
-    };
-    const row = editIn(rowsOfTurn(turnOf([person("p1", "go"), edit("c1", moved)], { finished: false })).rows);
-    assert.deepEqual(
-      row.hunks.flat().map((line) => [line.oldNumber, line.newNumber]),
-      [
-        [10, 12],
-        [11, undefined],
-        [undefined, 13],
-        [12, 14],
-      ],
-    );
-  });
-
-  it("numbers a made file's lines only in the new file, and a change with no start in neither", () => {
+  it("numbers a made file's lines from its first one, and no line of a change with no start", () => {
     const created: EditView = {
       kind: "edit",
       path: "notes.txt",
@@ -652,11 +631,8 @@ describe("a change to a file", () => {
         .rows,
     );
     assert.deepEqual(
-      made.hunks.flat().map((line) => [line.oldNumber, line.newNumber]),
-      [
-        [undefined, 1],
-        [undefined, 2],
-      ],
+      made.hunks.flat().map((line) => line.number),
+      [1, 2],
     );
     const running: EditView = {
       ...notesEdit,
@@ -666,11 +642,8 @@ describe("a change to a file", () => {
       rowsOfTurn(turnOf([person("p1", "go"), edit("c2", running, null)], { finished: false })).rows,
     );
     assert.deepEqual(
-      unnumbered.hunks.flat().map((line) => [line.oldNumber, line.newNumber]),
-      [
-        [undefined, undefined],
-        [undefined, undefined],
-      ],
+      unnumbered.hunks.flat().map((line) => line.number),
+      [undefined, undefined],
     );
   });
 

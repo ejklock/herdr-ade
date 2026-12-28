@@ -100,7 +100,7 @@ const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element 
   mono(env, text, color).min_w(0).truncate();
 
 /** "+N lines", the count after the "…" of something cut; of another noun, "+N links". */
-export const moreLines = (count: number, noun = "line"): string => `+${count} ${count === 1 ? noun : `${noun}s`}`;
+const moreLines = (count: number, noun = "line"): string => `+${count} ${count === 1 ? noun : `${noun}s`}`;
 
 /**
  * The mark before a tool's name: the theme's terminal green, its blocked color for a failure, pulsing while the call runs. It
@@ -417,7 +417,7 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
 }
 
 /** A file's folder, muted, and its name: what a read or a change acted on. */
-const fileTarget = (env: ToolDrawEnv, folder: string, file: string): Element[] =>
+export const fileTarget = (env: ToolDrawEnv, folder: string, file: string): Element[] =>
   folder === "" ? [clipped(env, file)] : [clipped(env, folder, "muted"), clipped(env, file)];
 
 /**
@@ -460,7 +460,7 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
  * @param {DiffLineRow} line - The line.
  * @returns {ChangeTint | undefined} The removed or added tint, or undefined for a kept line.
  */
-export const tintOf = (tints: DiffTints, line: DiffLineRow): ChangeTint | undefined =>
+const tintOf = (tints: DiffTints, line: DiffLineRow): ChangeTint | undefined =>
   line.op === "remove" ? tints.removed : line.op === "add" ? tints.added : undefined;
 
 /**
@@ -483,7 +483,7 @@ export function editTints(env: ToolDrawEnv): DiffTints {
  * @param {DiffLineRow} line - The line.
  * @returns {Element[]} The runs, in order.
  */
-export function lineWords(env: ToolDrawEnv, tint: ChangeTint | undefined, line: DiffLineRow): Element[] {
+function lineWords(env: ToolDrawEnv, tint: ChangeTint | undefined, line: DiffLineRow): Element[] {
   const last = line.segments.length - 1;
   return line.segments.map((segment, index) => {
     const run = tint === undefined ? mono(env, segment.text) : mono(env, segment.text).text_color(tint.text);
@@ -535,8 +535,15 @@ function hunkLines(env: ToolDrawEnv, tints: DiffTints, hunks: EditRow["hunks"]):
   ]);
 }
 
-/** What a change did, at the right of its line: "+A −R", or "no changes" for one that left the file as it was. */
-function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): Element {
+/**
+ * What a change did, at the right of its line: "+A −R", or "no changes" for one that left the file as it was.
+ *
+ * @param {ToolDrawEnv} env - The colors and the code font.
+ * @param {EditRow} row - The change.
+ * @param {DiffTints} tints - The colors of added and removed lines.
+ * @returns {Element} The counts.
+ */
+export function changeCounts(env: ToolDrawEnv, row: EditRow, tints: DiffTints): Element {
   const counts =
     row.hunks.length === 0 && row.added === 0 && row.removed === 0
       ? [mono(env, "no changes", "dim")]
@@ -554,14 +561,17 @@ export const moreFold = (row: { id: string }): { id: string; defaultOpen: boolea
 });
 
 /**
- * A change to a file, drawn open: "Update <folder>/<file> +A −R" and its first lines, the rest behind "… +N lines".
+ * The lines of a change as both looks draw them: its hunks cut to their first lines until "… +N lines" under them is
+ * pressed, then the count of the lines left out. A change with no line to show (an empty file made, a file written with
+ * what it held) has none.
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
- * @param {EditRow} row - The change: the file, the counts, the numbered lines and the result.
- * @returns {Element} The change's first line over the diff; the count of the lines left out, and the error of a failed change, under it.
+ * @param {DiffTints} tints - The colors of added and removed lines.
+ * @param {EditRow} row - The change.
+ * @returns {Element[]} The lines, the button and the count, in order.
  */
-export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
-  const tints = editTints(env);
+export function changeLines(env: ToolDrawEnv, tints: DiffTints, row: EditRow): Element[] {
+  if (row.hunks.every((hunk) => hunk.length === 0)) return [];
   const fold = moreFold(row);
   const lines = hunkLines(env, tints, row.more > 0 && !env.disclosure.isOpen(fold) ? row.head : row.hunks);
   const omitted =
@@ -572,23 +582,36 @@ export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
             .pl(GUTTER + SIGN)
             .child(mono(env, `… ${moreLines(row.omitted)}`, "dim")),
         ];
-  // A change with no line to show (an empty file made, a file written with what it held) is its header alone.
-  const body = row.hunks.every((hunk) => hunk.length === 0)
-    ? []
-    : [
-        h_flex()
-          .w_full()
-          .pl(GAP)
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w(0)
-              .pl(HUNK_PAD)
-              .border_l(1)
-              .border_color(env.palette.get("border"))
-              .children([...lines, ...showMore(env, fold, row.more, GUTTER + SIGN), ...omitted]),
-          ),
-      ];
+  return [...lines, ...showMore(env, fold, row.more, GUTTER + SIGN), ...omitted];
+}
+
+/**
+ * A change to a file, drawn open: "Update <folder>/<file> +A −R" and its first lines, the rest behind "… +N lines".
+ *
+ * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
+ * @param {EditRow} row - The change: the file, the counts, the numbered lines and the result.
+ * @returns {Element} The change's first line over the diff; the count of the lines left out, and the error of a failed change, under it.
+ */
+export function drawEdit(env: ToolDrawEnv, row: EditRow): Element {
+  const tints = editTints(env);
+  const lines = changeLines(env, tints, row);
+  const body =
+    lines.length === 0
+      ? []
+      : [
+          h_flex()
+            .w_full()
+            .pl(GAP)
+            .child(
+              v_flex()
+                .flex_1()
+                .min_w(0)
+                .pl(HUNK_PAD)
+                .border_l(1)
+                .border_color(env.palette.get("border"))
+                .children(lines),
+            ),
+        ];
   return v_flex()
     .id(`edit-${row.id}`)
     .w_full()
