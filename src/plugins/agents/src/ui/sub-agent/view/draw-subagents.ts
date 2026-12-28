@@ -8,10 +8,9 @@
 //
 // The rows and the list follow the conversation's look. In the terminal's look they are flat lines, their stats and the
 // call a sub-agent runs in the code font and the list's dots hollow: a row holds a dot in its state's color, its type in
-// the code font, its task, and at the right a spinner while it runs (a check or an x once it ended) with its tool uses and
-// time. In the cards look each row is a card as `#ui/conversation/view/draw-cards.ts` draws one: a tile in its state's
-// colors, its type and task in the app's font and one pill with its state, tool uses and time; the list is a bordered
-// panel.
+// the code font, its task, and at the right its state with its tool uses and time, in its state's color. In the cards
+// look each row is a card as `#ui/conversation/view/draw-cards.ts` draws one: a tile in its state's colors, its type and
+// task in the app's font and one pill with its state, tool uses and time; the list is a bordered panel.
 import { div, svg } from "gpui-kit";
 import type { Element, Entity } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
@@ -37,6 +36,8 @@ import {
 const LABEL_TEXT = 12;
 const NAME_TEXT = 13;
 const DOT = 7;
+/** The width of a space in the code font at the size of a label. */
+const CODE_SPACE = 7;
 const ICON = 13;
 const LIST_RADIUS = 12;
 const SPIN_MS = 900;
@@ -180,19 +181,28 @@ function underLine(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLiv
 }
 
 /**
- * The pill of a row's card: its state, then its tool uses and time. One that ended well says its state only when nothing
- * else is known of it.
+ * A row's state, then its tool uses and time, in what will hold them. One that ended well says its state only when
+ * nothing else is known of it.
  */
-function statePill(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | undefined): Element {
+function stateWords(env: SubAgentEnv, id: string, agent: Shown, live: SubAgentLive | undefined): Element {
   const words = statWords(env, `${id}-stats`, agent, live);
   let said: (string | Entity)[];
   if (words === "") said = [agent.state];
   else said = agent.state === "done" ? [words] : [agent.state, "·", words];
-  return inPill(env, agent.state, h_flex().gap(4).items_center()).children(said);
+  return h_flex()
+    .flex_shrink_0()
+    .gap(flat(env) ? CODE_SPACE : 4)
+    .items_center()
+    .children(said);
 }
 
 /** A row's first line in the terminal's look: its dot, type and task, its state and stats at the right. */
 function terminalHead(env: SubAgentEnv, id: string, row: SubAgentRow, live: SubAgentLive | undefined): Element {
+  const ink = row.state === "done" ? "muted" : SUB_AGENT_STATE_THEME_KEYS[row.state];
+  const said = stateWords(env, id, row, live)
+    .text_size(LABEL_TEXT)
+    .text_color(env.palette.get(ink))
+    .whitespace_nowrap();
   return h_flex()
     .w_full()
     .gap(8)
@@ -206,7 +216,7 @@ function terminalHead(env: SubAgentEnv, id: string, row: SubAgentRow, live: SubA
         .min_w(0)
         .child(text(env, row.task, "muted", NAME_TEXT)),
     )
-    .child(stats(env, id, row, live));
+    .child(env.mono === "" ? said : said.font_family(env.mono));
 }
 
 /** A row's first line in the cards look: its tile, type and task, its state and stats in a pill at the right. */
@@ -222,7 +232,7 @@ function cardHead(env: SubAgentEnv, id: string, row: SubAgentRow, live: SubAgent
           .min_w(0)
           .child(text(env, row.task, "muted", NAME_TEXT)),
       )
-      .child(statePill(env, id, row, live))
+      .child(inPill(env, row.state, stateWords(env, id, row, live)))
   );
 }
 

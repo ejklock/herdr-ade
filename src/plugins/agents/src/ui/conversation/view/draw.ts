@@ -507,7 +507,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow, within: NearList | undefined
     );
   }
   const title = [
-    code(env, row.title, "foreground").flex_shrink_0(),
+    code(env, row.title, "foreground").flex_shrink_0().font_bold(),
     code(env, row.names, "muted").min_w(0).truncate().flex_1(),
     status,
   ];

@@ -104,7 +104,24 @@ const tileOf = (tree: ElementNode): ElementNode =>
   nodeWhere(tree, (node) => elementsOf(node).some((part) => argOf(part, "id") === "sub-agent-c1-dot"));
 
 describe("a sub-agent's row in the terminal look", () => {
-  it("is drawn as it was: running, done and failed", (t) => {
+  it("says its state, tool uses and time in words of the state's color at the right, with no icon", () => {
+    for (const state of ["running", "done", "failed"] as const)
+      for (const { toolUses, durationMs, words } of KNOWN) {
+        const { tree } = drawn(rowOf({ state, toolUses, durationMs }), { look: "terminal" });
+        const [head] = elementsOf(tree);
+        assert.ok(head !== undefined);
+        const said = elementsOf(head).at(-1);
+        assert.ok(said !== undefined);
+        assert.equal(textsOf(said).join(" "), PILLS[state].says(words));
+        assert.equal(argOf(said, "text_color"), PILLS[state].ink);
+        assert.equal(
+          findNode(tree, (node) => node.tag === "svg"),
+          undefined,
+        );
+      }
+  });
+
+  it("is drawn as its snapshot says: running, done and failed", (t) => {
     const rows = [
       drawn(rowOf(), { look: "terminal", live: liveOf({ startedAt: 52_000 }) }),
       drawn(rowOf({ state: "done", toolUses: 12, durationMs: 48_000, summary: "All good." }), { look: "terminal" }),

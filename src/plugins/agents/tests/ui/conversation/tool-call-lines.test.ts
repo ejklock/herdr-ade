@@ -39,8 +39,8 @@ const PALETTE = new Palette({
   raised: "#252a31",
   border: "#2f353d",
 });
-/** What a call with no detail says on its line while it runs: only the cards look says it. */
-const running = (look: ConversationLook): string[] => (look === "cards" ? ["running"] : []);
+/** The least width of a closed value's box: the terminal look's holds the chevron too, which a long name leaves in sight. */
+const leastClosed = (look: ConversationLook): number => (look === "cards" ? 0 : 12);
 const ERROR = ["boom", "  at a", "", "  at b", "  at c", "  at d", "  at e"];
 
 const lines = (count: number): string => Array.from({ length: count }, (_, at) => `line ${at + 1}`).join("\n");
@@ -120,6 +120,8 @@ function pressOn(tree: ElementNode, text: string): void {
 const elementsOf = (node: ElementNode): ElementNode[] =>
   node.children.filter((child): child is ElementNode => typeof child !== "string");
 
+const allNodes = (node: ElementNode): ElementNode[] => [node, ...elementsOf(node).flatMap(allNodes)];
+
 /** How an element lines up what it holds: the last of these calls is the one that holds. */
 const alignOf = (node: ElementNode): string | undefined =>
   node.calls.filter((made) => made.name.startsWith("items_")).at(-1)?.name;
@@ -131,15 +133,13 @@ const standsInOneLine = (box: ElementNode): boolean =>
 
 const has = (node: ElementNode, call: string): boolean => node.calls.some((made) => made.name === call);
 
-/** The chevrons a drawn line that takes a press ends in, by the name of their icon. */
-const chevronsAtEnd = (tree: ElementNode): string[] =>
-  pressables(tree).flatMap((line) => {
-    const end = elementsOf(line).at(-1);
-    const last = end !== undefined && standsInOneLine(end) ? elementsOf(end).at(-1) : end;
-    const icon = last?.tag === "svg" ? String(last.args?.[0]) : "";
-    const name = /chevron-(right|down)/.exec(icon)?.[0];
-    return name === undefined ? [] : [name];
-  });
+/** The chevrons on the drawn lines that take a press, by the name of their icon. */
+const chevronsOnLines = (tree: ElementNode): string[] =>
+  pressables(tree).flatMap((line) =>
+    allNodes(line).flatMap(
+      (node) => /chevron-(?:right|down)/.exec(node.tag === "svg" ? String(node.args?.[0]) : "") ?? [],
+    ),
+  );
 
 /** Every icon of a tree that is a chevron. */
 const chevronsIn = (node: ElementNode): number =>
@@ -194,7 +194,7 @@ function drawnCall(look: ConversationLook, row: ToolCallRow, column = 900) {
     runs: (): Run[] => runs(tree()),
     texts: (): string[] => runs(tree()).map((run) => run.text),
     presses: (): number => pressables(tree()).length,
-    chevronsAtEnd: (): string[] => chevronsAtEnd(tree()),
+    chevronsOnLines: (): string[] => chevronsOnLines(tree()),
     chevrons: (): number => chevronsIn(tree()),
     press: (text: string): void => pressOn(tree(), text),
   };
@@ -240,7 +240,7 @@ for (const look of LOOKS) {
       for (const outcome of [result(""), result("\n"), null]) {
         const call = drawnCall(look, rowOf({ query: "q" }, outcome));
         assert.equal(call.presses(), 0);
-        assert.deepEqual(call.texts(), ["WebSearch", "q", ...(outcome === null ? running(look) : [])]);
+        assert.deepEqual(call.texts(), ["WebSearch", "q", ...(outcome === null ? ["running"] : [])]);
       }
       const empty = drawnCall(look, rowOf({ query: "q", limit: 1 }, result("")));
       assert.deepEqual(empty.texts(), ["WebSearch", "q"]);
@@ -250,9 +250,9 @@ for (const look of LOOKS) {
 
     it("opens what a call holds when its line is pressed, also while the call runs", () => {
       const call = drawnCall(look, rowOf({ query: "q", limit: 1 }, null));
-      assert.deepEqual(call.texts(), ["WebSearch", "q", ...running(look)]);
+      assert.deepEqual(call.texts(), ["WebSearch", "q", "running"]);
       call.press("WebSearch");
-      assert.deepEqual(call.texts(), ["WebSearch", "q", ...running(look), "limit 1"]);
+      assert.deepEqual(call.texts(), ["WebSearch", "q", "running", "limit 1"]);
     });
 
     it("opens what a call holds when its line is pressed, and shows a long main value whole", () => {
@@ -273,25 +273,25 @@ for (const look of LOOKS) {
     it("opens what a call holds when its line is pressed, drawing 200 characters of its value closed and all open", () => {
       const q = (length: number): string => "q".repeat(length);
       const short = drawnCall(look, rowOf({ query: q(200) }, null));
-      assert.deepEqual(short.texts(), ["WebSearch", q(200), ...running(look)]);
+      assert.deepEqual(short.texts(), ["WebSearch", q(200), "running"]);
       for (const length of [201, 2000]) {
         const call = drawnCall(look, rowOf({ query: q(length) }, null));
-        assert.deepEqual(call.texts(), ["WebSearch", `${q(200)}…`, ...running(look)], `${length} closed`);
+        assert.deepEqual(call.texts(), ["WebSearch", `${q(200)}…`, "running"], `${length} closed`);
         call.press("WebSearch");
-        assert.deepEqual(call.texts(), ["WebSearch", q(length), ...running(look)], `${length} open`);
+        assert.deepEqual(call.texts(), ["WebSearch", q(length), "running"], `${length} open`);
       }
       const over = drawnCall(look, rowOf({ query: q(2001) }, null));
-      assert.deepEqual(over.texts(), ["WebSearch", `${q(200)}…`, ...running(look)]);
+      assert.deepEqual(over.texts(), ["WebSearch", `${q(200)}…`, "running"]);
       over.press("WebSearch");
       const held = `${q(2000)}… 1 more character`;
-      assert.deepEqual(over.texts(), ["WebSearch", held, ...running(look), `query ${held}`]);
+      assert.deepEqual(over.texts(), ["WebSearch", held, "running", `query ${held}`]);
     });
 
     it("opens what a call holds when its line is pressed, its mark, name and chevron beside a value's first line", () => {
       const call = drawnCall(look, rowOf({ query: "q".repeat(300) }, null));
       const sides = (): ElementNode[] => {
-        const parts = elementsOf(call.line());
-        return [parts[0], parts.at(-1)].filter((part): part is ElementNode => part !== undefined);
+        const chevron = findNode(call.line(), (node) => chevronsIn(node) === 1 && runs(node).length === 0);
+        return [elementsOf(call.line())[0], chevron].filter((part): part is ElementNode => part !== undefined);
       };
       assert.equal(alignOf(call.line()), "items_center");
       assert.deepEqual(sides().map(standsInOneLine), [false, false]);
@@ -323,11 +323,11 @@ for (const look of LOOKS) {
         assert.ok(has(valueBox(), "flex_1"), what);
         const least = argOf(valueBox(), "min_w");
         assert.ok(
-          typeof least === "number" && (open ? least > 0 : least === 0),
+          typeof least === "number" && (open ? least > 0 : least === leastClosed(look)),
           `${what}: value's least ${String(least)}`,
         );
-        const last = elementsOf(call.line()).at(-1);
-        assert.ok(last !== undefined && chevronsIn(last) === 1 && has(last, "flex_shrink_0"), `${what}: chevron`);
+        const chevron = findNode(call.line(), (node) => chevronsIn(node) === 1 && runs(node).length === 0);
+        assert.ok(chevron !== undefined && has(chevron, "flex_shrink_0"), `${what}: chevron`);
         call.press(name);
       }
     });
@@ -387,11 +387,11 @@ for (const look of LOOKS) {
       assert.equal(stamps.get("call-c1"), closed);
     });
 
-    it("opens what a call holds when its line is pressed, and says so with a chevron at the line's end", () => {
+    it("opens what a call holds when its line is pressed, and says so with a chevron", () => {
       const call = drawnCall(look, rowOf({ query: "q", limit: 1 }, result("found")));
-      assert.deepEqual(call.chevronsAtEnd(), ["chevron-right"]);
+      assert.deepEqual(call.chevronsOnLines(), ["chevron-right"]);
       call.press("WebSearch");
-      assert.deepEqual(call.chevronsAtEnd(), ["chevron-down"]);
+      assert.deepEqual(call.chevronsOnLines(), ["chevron-down"]);
       assert.equal(call.chevrons(), 1);
       assert.equal(drawnCall(look, rowOf({ query: "q" }, result(""))).chevrons(), 0);
     });
@@ -417,10 +417,7 @@ for (const look of LOOKS) {
     it("shows the error of a failed call at once, with no press when it has no other field", () => {
       const call = drawnCall(look, rowOf({ query: "q" }, result("boom", true)));
       assert.equal(call.presses(), 0);
-      assert.deepEqual(
-        call.texts().filter((text) => text !== "⎿"),
-        ["WebSearch", "q", "boom"],
-      );
+      assert.deepEqual(call.texts(), ["WebSearch", "q", "boom"]);
     });
 
     it("shows the error of a failed call at once, as (No output) when it holds no text or only blanks", () => {
@@ -560,7 +557,7 @@ for (const look of LOOKS) {
       const call = drawnCall(look, pageRow(result(lines(6))));
       assert.deepEqual(call.texts(), ["WebFetch", "a.com/x", "200 · 84 KB · 2.1s"]);
       call.press("WebFetch");
-      const open = call.texts().filter((text) => text !== "⎿");
+      const open = call.texts();
       assert.deepEqual(open.slice(3), [
         "prompt what is wrong",
         ...letter(look, "A"),
@@ -606,11 +603,11 @@ for (const look of LOOKS) {
     });
 
     it("says nothing of what came back on the line of a running call", () => {
-      assert.deepEqual(drawnCall(look, searchRow(null, null, null)).texts(), ["WebSearch", "gpui", ...running(look)]);
+      assert.deepEqual(drawnCall(look, searchRow(null, null, null)).texts(), ["WebSearch", "gpui", "running"]);
       const none = { status: null, bytes: null, durationMs: null };
       const view: ToolView = { kind: "web-page", url: PAGE, ...none };
       const page = drawnCall(look, webRow("WebFetch", { url: PAGE, prompt: "p" }, view, null));
-      assert.deepEqual(page.texts(), ["WebFetch", "a.com/x", ...running(look)]);
+      assert.deepEqual(page.texts(), ["WebFetch", "a.com/x", "running"]);
     });
 
     it("gives the main value's room to the detail, and cuts a link's title before its site", () => {
@@ -621,7 +618,7 @@ for (const look of LOOKS) {
           "flex_shrink_0",
         );
       const value = elementsOf(call.line()).find((part) => runs(part).some((run) => run.text === "gpui"));
-      assert.ok(value !== undefined && has(value, "flex_1") && argOf(value, "min_w") === 0);
+      assert.ok(value !== undefined && has(value, "flex_1") && argOf(value, "min_w") === leastClosed(look));
       assert.ok(keepsWidth("1 link · 6.1s"), "the detail does not shrink");
 
       call.press("WebSearch");
@@ -663,7 +660,7 @@ for (const look of LOOKS) {
     it("shows the first three lines of a program under its line, and the rest once their count is pressed", () => {
       const call = drawnCall(look, programRow());
       assert.deepEqual(call.texts(), ["codemode", "5 lines of JavaScript", ...CODE.slice(0, 3), "…", "+2 lines"]);
-      assert.deepEqual(call.chevronsAtEnd(), ["chevron-right"]);
+      assert.deepEqual(call.chevronsOnLines(), ["chevron-right"]);
 
       call.press("+2 lines");
       assert.deepEqual(call.texts(), ["codemode", "5 lines of JavaScript", ...CODE]);
@@ -761,7 +758,7 @@ for (const look of LOOKS) {
       const call = drawnCall(look, messageRow());
       assert.deepEqual(call.texts(), ["SendMessage", "→ coder · Fix the nits", "sent"]);
       call.press("SendMessage");
-      const open = call.texts().filter((text) => text !== "⎿");
+      const open = call.texts();
       assert.deepEqual(open.slice(3), ["to coder", "message Please fix them", "Message queued"]);
     });
 
@@ -770,8 +767,7 @@ for (const look of LOOKS) {
       const blocked = call.runs().filter((run) => run.color === PALETTE.get("blocked"));
       assert.deepEqual(
         blocked.map((run) => run.text),
-        // The cards' pill of a failed call is in the blocked color too.
-        [...(look === "cards" ? ["not sent"] : []), "No agent of that name"],
+        ["not sent", "No agent of that name"],
       );
     });
 
@@ -881,7 +877,7 @@ describe("a call's line in the cards look", () => {
     assert.equal(argOf(tileOf(call.tree()), "bg"), PALETTE.get("raised"));
 
     call.press("WebSearch");
-    assert.deepEqual(call.chevronsAtEnd(), ["chevron-down"]);
+    assert.deepEqual(call.chevronsOnLines(), ["chevron-down"]);
   });
 
   it("marks each kind of call with an icon of its own, and any other with a wrench", () => {
@@ -1212,8 +1208,6 @@ function drawnEdit(draw: typeof drawEdit, row: EditRow) {
   return { tree, texts: (): string[] => textsOf(tree()), press: (text: string): void => pressOn(tree(), text) };
 }
 
-const allNodes = (node: ElementNode): ElementNode[] => [node, ...elementsOf(node).flatMap(allNodes)];
-
 /** The drawn lines of a change, which are what has the line height of a diff. */
 const diffLines = (tree: ElementNode): ElementNode[] =>
   allNodes(tree).filter((node) => argOf(node, "line_height") === 1.7);
@@ -1241,6 +1235,52 @@ describe("a change to a file in the terminal look", () => {
 /** The elements with a line at their top, bottom or left. */
 const ruled = (tree: ElementNode): ElementNode[] =>
   allNodes(tree).filter((node) => has(node, "border_t") || has(node, "border_b") || has(node, "border_l"));
+
+describe("the line of a call in the terminal look", () => {
+  const lineOf = (row: ToolCallRow): ElementNode[] => {
+    const [first] = elementsOf(drawnCall("terminal", row).tree());
+    assert.ok(first !== undefined);
+    return elementsOf(first);
+  };
+
+  it("holds the mark, the name, what it did with the chevron beside it, and what it came to at the right end", () => {
+    const view: ToolView = { kind: "web-search", query: "gpui", links: found(3), durationMs: 6000 };
+    const parts = lineOf(webRow("WebSearch", { query: "gpui" }, view, result("x")));
+    assert.deepEqual(parts.map(textsOf), [[], ["WebSearch"], ["gpui"], ["3 links · 6s"]]);
+    const [, , did, came] = parts;
+    assert.ok(did !== undefined && came !== undefined);
+    assert.ok(has(did, "flex_1"), "what it came to is pushed to the edge");
+    assert.deepEqual(
+      elementsOf(did).map((part) => part.tag),
+      ["div", "svg"],
+    );
+    assert.equal(argOf(came, "text_color"), PALETTE.get("dim"));
+  });
+
+  it("says in the working color that a call of any kind runs, over an exit status or a count still to come", () => {
+    for (const row of [rowOf({ query: "q" }, null), commandRow("Build", null, null), readRow(null, null)]) {
+      const last = lineOf(row).at(-1);
+      assert.ok(last !== undefined);
+      assert.deepEqual(runs(last), [{ text: "running", color: PALETTE.get("working") }], row.name);
+    }
+  });
+
+  it("says in the blocked color what a failed call came to", () => {
+    const last = lineOf(messageRow({ sent: false })).at(-1);
+    assert.ok(last !== undefined);
+    assert.deepEqual(runs(last), [{ text: "not sent", color: PALETTE.get("blocked") }]);
+  });
+
+  it("stands an error under the call's name, with no mark before it", () => {
+    const tree = drawnCall("terminal", rowOf({ query: "q" }, result("boom", true))).tree();
+    const line = elementsOf(tree)[0];
+    assert.ok(line !== undefined);
+    const mark = elementsOf(line)[0];
+    const error = findNode(tree, (node) => has(node, "pl") && textsOf(node).join() === "boom");
+    assert.ok(mark !== undefined && error !== undefined, "the error stands alone in a box");
+    assert.equal(argOf(error, "pl"), Number(argOf(mark, "w")) + Number(argOf(line, "gap")));
+  });
+});
 
 describe("the lines of a change in the terminal look", () => {
   it("start at the left of their call, with no rule beside them", () => {

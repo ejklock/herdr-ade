@@ -1,16 +1,15 @@
-// Draws tool calls the way the agent's terminal draws them: a round mark and the tool's name, monospace lines, ⎿ before
-// what came back. A command is its mark and "<tool> <command>" with what was said of it muted after the name, its exit
-// status at the right and its first lines of output,
-// wrapped, over a "… +N lines" that shows the rest once pressed. A read is its file name after its muted folder, a
-// search its pattern, each with its detail at the right. A call of any other tool is its name and its main field, with a
-// chevron when a press on that line opens its other fields, its result's first lines and a long main field, all of it
-// wrapped beside the name; a name too long for the line is cut so that the chevron stays in sight. Its error shows at
-// once. A web search and a page read say what came back at the right and open to their links too. A call that ran a
-// program shows its first lines under its line, at once, over a "… +N lines" of their own.
-// A change to a file is its "Update <folder>/<file> +A −R" line
-// over its diff: one gutter of line numbers (the old file's for a kept or removed line, the new file's for an added
-// one), the - or + mark, the lines and their changed words on the quiet colors of the look package's `diffTints`. A line
-// cut at the right edge ends in "…".
+// Draws tool calls the way the agent's terminal draws them: a round mark and the tool's name, monospace lines, what came
+// back under the name, and what the call came to at the right end of its line, "running" while it runs. A command is its
+// mark and "<tool> <command>" with what was said of it muted after the name, its exit status at the right and its first
+// lines of output, wrapped, over a "… +N lines" that shows the rest once pressed. A read is its file name after its muted
+// folder, a search its pattern, each with its detail at the right. A call of any other tool is its name and its main
+// field, with a chevron beside it when a press on that line opens its other fields, its result's first lines and a long
+// main field, all of it wrapped beside the name; a name too long for the line is cut so that the chevron stays in sight.
+// Its error shows at once. A web search and a page read say what came back at the right and open to their links too. A
+// call that ran a program shows its first lines under its line, at once, over a "… +N lines" of their own.
+// A change to a file is its "Update <folder>/<file> +A −R" line over its diff: one gutter of line numbers (the old file's
+// for a kept or removed line, the new file's for an added one), the - or + mark, the lines and their changed words on the
+// quiet colors of the look package's `diffTints`. A line cut at the right edge ends in "…".
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -58,10 +57,15 @@ export type ToolDrawEnv = {
 /** The size of a tool's name line, and of a group's title. */
 export const TOOL_TEXT = 13;
 const LINE_TEXT = 12;
-const GAP = 6;
+const GAP = 9;
 const STACK = 2;
+/**
+ * The mark before a tool's name: a circle where the "⏺" of the code font drew its own, measured on a shot of the window. The
+ * box is as wide as that character, and the circle stands 1 pixel in from its left and 1 above the middle of the line.
+ */
+const MARK = { dot: 8, box: 11, left: 1, below: 2 } as const;
 /** How far a call's output, and a picture its result returned, sit in from the call's line. */
-export const INDENT = 18;
+export const INDENT = MARK.box + GAP;
 /** The width of a line's number, room for five digits with what stands after them, and of its mark. */
 const GUTTER = 42;
 const GUTTER_PAD = 6;
@@ -75,12 +79,6 @@ const TERMINAL_INSET = 22 + INDENT;
 /** The line height of a diff's lines, as a multiple of the text size. */
 const DIFF_LINE_HEIGHT = 1.7;
 
-/**
- * The mark before a tool's name: a circle where the "⏺" of the code font drew its own, measured on a shot of the window. The
- * box is as wide as that character, and the circle stands 1 pixel in from its left and 1 above the middle of the line.
- */
-const MARK = { dot: 8, box: 11, left: 1, below: 2 } as const;
-const RESULT_MARK = "⎿";
 const CHEVRON = 12;
 /**
  * The longest main value taken to fit on its call's line: the kit does not tell the width of a pane, and about this many
@@ -120,6 +118,12 @@ function mark(env: ToolDrawEnv, id: string, result: ToolResultRow | undefined): 
     .child(result === undefined ? dot.loop("opacity", STATUS_PULSE) : dot);
 }
 
+/** What a call came to, at the right end of its line: "running" while it runs, else its detail; nothing when it has none. */
+function cameTo(env: ToolDrawEnv, result: ToolResultRow | undefined, detail: string | undefined): Element[] {
+  if (result === undefined) return [mono(env, detail ?? "running", "working")];
+  return detail === undefined ? [] : [mono(env, detail, result.failed ? "blocked" : "dim")];
+}
+
 /** The first line of a call, after its mark: its name in bold, what it acted on, cut at the right edge, and a detail at the right. */
 function nameLine(
   env: ToolDrawEnv,
@@ -138,21 +142,13 @@ function nameLine(
     .children(detail.map((element) => element.flex_shrink_0()));
 }
 
-/** What came back, after ⎿: lines of text in the result's color, each wrapped when it is wider than the space. */
+/** What came back, under the call's name: lines of text, each wrapped when it is wider than the space. */
 function resultLines(env: ToolDrawEnv, lines: readonly string[], failed: boolean): Element {
-  return h_flex()
+  return v_flex()
     .w_full()
     .pl(INDENT)
-    .gap(GAP)
-    .items_start()
-    .child(mono(env, RESULT_MARK, "dim"))
-    .child(
-      v_flex()
-        .flex_1()
-        .min_w(0)
-        .gap(0)
-        .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal())),
-    );
+    .gap(0)
+    .children(lines.map((line) => mono(env, line, failed ? "blocked" : "muted").whitespace_normal()));
 }
 
 /** A failed call's error under its line; nothing for a call that ran well or still runs. */
@@ -241,7 +237,7 @@ export const shownClosed = (text: string): string =>
 
 /** A main value on its line: its start, cut at the right edge, while closed; all of it, wrapped, once open. */
 function mainValue(env: ToolDrawEnv, main: string, open: boolean): Element {
-  if (open) return mono(env, main, "muted").flex_1().min_w(0).whitespace_normal();
+  if (open) return mono(env, main, "muted").min_w(0).whitespace_normal();
   return clipped(env, shownClosed(main), "muted");
 }
 
@@ -319,41 +315,42 @@ type FieldsLine = {
   lead: Element;
   name: Element;
   main: string | undefined;
-  /** What came back; absent when there is nothing to say. */
-  detail: Element | undefined;
+  /** What came back; none when there is nothing to say. */
+  detail: Element[];
   opens: boolean;
   open: boolean;
 };
 
 /**
- * The line of a call of fields: mark, name, main value, when it opens a chevron, and its detail at the right end. A name
- * wider than the room left is cut with "…" and the detail keeps its width; open, the mark, the name, the chevron and the
- * detail stand beside the first line of the value.
+ * The line of a call of fields: mark, name, main value, a chevron right after it when the line opens, and its detail at
+ * the right end. A name wider than the room left is cut with "…" and the chevron and the detail keep their width; open,
+ * the mark, the name, the chevron and the detail stand beside the first line of the value.
  *
  * @param {ToolDrawEnv} env - The colors and the code font.
- * @param {number} gap - The room between the line's parts, in pixels.
  * @param {FieldsLine} parts - The mark, the name, the main value, the detail and whether the line opens and stands open.
  * @returns {Element} The line.
  */
-function fieldsLine(env: ToolDrawEnv, gap: number, parts: FieldsLine): Element {
+function fieldsLine(env: ToolDrawEnv, parts: FieldsLine): Element {
   const { lead, name, main, detail, opens, open } = parts;
   const wraps = open && main !== undefined;
   const side = (thing: Element): Element => (wraps ? besideFirstLine(env, thing) : thing);
-  const chevron = opens ? [side(icon(env, open ? "chevron-down" : "chevron-right", "dim", CHEVRON))] : [];
+  const arrow = icon(env, open ? "chevron-down" : "chevron-right", "dim", CHEVRON).flex_shrink_0();
+  const chevron = opens ? [side(arrow)] : [];
   const line = h_flex().w_full();
   return (wraps ? line.items_start() : line.items_center())
-    .gap(gap)
+    .gap(GAP)
     .child(side(lead))
     .child(name.min_w(0).truncate())
     .child(
-      h_flex()
+      (wraps ? h_flex().items_start() : h_flex().items_center())
         .flex_1()
-        .min_w(wraps ? OPEN_VALUE_LEAST : 0)
+        .min_w(wraps ? OPEN_VALUE_LEAST : opens ? CHEVRON : 0)
+        .gap(GAP)
         .overflow_x_hidden()
-        .children(main === undefined ? [] : [mainValue(env, main, open)]),
+        .children(main === undefined ? [] : [mainValue(env, main, open)])
+        .children(chevron),
     )
-    .children(chevron)
-    .children(detail === undefined ? [] : [side(detail.flex_shrink_0())]);
+    .children(detail.map((said) => side(said.flex_shrink_0())));
 }
 
 /** A field as its line shows it: its name, then what it holds. */
@@ -390,7 +387,7 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
       most: OUTPUT_MAX_HEIGHT,
       scroll: env.scrolls?.output,
     }),
-    ...showMore(env, fold, more, INDENT + MARK.box + GAP),
+    ...showMore(env, fold, more, INDENT),
   ];
 }
 
@@ -398,11 +395,11 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
 function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent): Element[] {
   const opens = opensUp(row, content);
   const open = opens && env.disclosure.isOpen(callFold(row));
-  const line = fieldsLine(env, GAP, {
+  const line = fieldsLine(env, {
     lead: mark(env, row.id, row.result),
     name: mono(env, row.name).font_bold(),
     main: content.main,
-    detail: content.detail === undefined ? undefined : mono(env, content.detail, "dim"),
+    detail: cameTo(env, row.result, content.detail),
     opens,
     open,
   });
@@ -436,7 +433,7 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const column = v_flex().w_full().gap(STACK);
   switch (content.kind) {
     case "command": {
-      const status = content.status === undefined ? [] : [mono(env, content.status, "dim")];
+      const status = cameTo(env, row.result, content.status);
       const about = content.about === undefined ? [] : [clipped(env, shownClosed(content.about), "muted")];
       return column.child(nameLine(env, row, row.name, about, status)).child(
         h_flex()
@@ -446,7 +443,7 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
       );
     }
     case "line": {
-      const detail = content.detail === undefined ? [] : [mono(env, content.detail, "dim")];
+      const detail = cameTo(env, row.result, content.detail);
       return column
         .child(nameLine(env, row, row.name, fileTarget(env, content.folder, content.target), detail))
         .children(failure(env, row.result));

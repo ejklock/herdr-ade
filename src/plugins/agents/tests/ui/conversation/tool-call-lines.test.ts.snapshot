@@ -2,7 +2,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
 [
   [
     "div [] [[\\"id\\",\\"edit-c1\\"],[\\"w_full\\"],[\\"gap\\",2]]",
-    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",9]]",
     "  div [] [[\\"w\\",11],[\\"pl\\",1],[\\"pb\\",2],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"id\\",\\"c1-mark\\"],[\\"size\\",8],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#e6e6e6\\"]]",
     "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"flex_shrink_0\\"],[\\"font_bold\\"]]",
@@ -12,7 +12,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
     "    \\"view/\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
     "    \\"draw-tools.ts\\"",
-    "  div [] [[\\"gap\\",6],[\\"flex_shrink_0\\"]]",
+    "  div [] [[\\"gap\\",9],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
     "    \\"+1\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
@@ -69,7 +69,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
   ],
   [
     "div [] [[\\"id\\",\\"edit-c1\\"],[\\"w_full\\"],[\\"gap\\",2]]",
-    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",9]]",
     "  div [] [[\\"w\\",11],[\\"pl\\",1],[\\"pb\\",2],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"id\\",\\"c1-mark\\"],[\\"size\\",8],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#e6e6e6\\"]]",
     "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"flex_shrink_0\\"],[\\"font_bold\\"]]",
@@ -79,7 +79,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
     "    \\"view/\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
     "    \\"draw-tools.ts\\"",
-    "  div [] [[\\"gap\\",6],[\\"flex_shrink_0\\"]]",
+    "  div [] [[\\"gap\\",9],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
     "    \\"+1\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
@@ -496,7 +496,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
   ],
   [
     "div [] [[\\"id\\",\\"edit-c1\\"],[\\"w_full\\"],[\\"gap\\",2]]",
-    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",9]]",
     "  div [] [[\\"w\\",11],[\\"pl\\",1],[\\"pb\\",2],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"id\\",\\"c1-mark\\"],[\\"size\\",8],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#ff5544\\"]]",
     "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"flex_shrink_0\\"],[\\"font_bold\\"]]",
@@ -506,7 +506,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
     "    \\"view/\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
     "    \\"draw-tools.ts\\"",
-    "  div [] [[\\"gap\\",6],[\\"flex_shrink_0\\"]]",
+    "  div [] [[\\"gap\\",9],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
     "    \\"+1\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
@@ -560,16 +560,13 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
     "   div [] [[\\"flex_1\\"],[\\"min_w\\",0],[\\"overflow_x_hidden\\"]]",
     "    div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
     "     \\"];\\"",
-    " div [] [[\\"w_full\\"],[\\"pl\\",18],[\\"gap\\",6],[\\"items_start\\"]]",
-    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#666666\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"]]",
-    "   \\"⎿\\"",
-    "  div [] [[\\"flex_1\\"],[\\"min_w\\",0],[\\"gap\\",0]]",
-    "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#ff5544\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"whitespace_normal\\"]]",
-    "    \\"No match\\""
+    " div [] [[\\"w_full\\"],[\\"pl\\",20],[\\"gap\\",0]]",
+    "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#ff5544\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"whitespace_normal\\"]]",
+    "   \\"No match\\""
   ],
   [
     "div [] [[\\"id\\",\\"edit-c1\\"],[\\"w_full\\"],[\\"gap\\",2]]",
-    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",9]]",
     "  div [] [[\\"w\\",11],[\\"pl\\",1],[\\"pb\\",2],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"id\\",\\"c1-mark\\"],[\\"size\\",8],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#ddbb55\\"],[\\"loop\\",\\"opacity\\",{\\"from\\":0.35,\\"to\\":1,\\"period\\":1200,\\"easing\\":\\"ease-in-out\\"}]]",
     "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"flex_shrink_0\\"],[\\"font_bold\\"]]",
@@ -579,7 +576,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
     "    \\"view/\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
     "    \\"draw-tools.ts\\"",
-    "  div [] [[\\"gap\\",6],[\\"flex_shrink_0\\"]]",
+    "  div [] [[\\"gap\\",9],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
     "    \\"+1\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"text_color\\",\\"#e6e6e6\\"]]",
@@ -636,7 +633,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
   ],
   [
     "div [] [[\\"id\\",\\"edit-c1\\"],[\\"w_full\\"],[\\"gap\\",2]]",
-    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",6]]",
+    " div [] [[\\"w_full\\"],[\\"items_center\\"],[\\"gap\\",9]]",
     "  div [] [[\\"w\\",11],[\\"pl\\",1],[\\"pb\\",2],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"id\\",\\"c1-mark\\"],[\\"size\\",8],[\\"flex_shrink_0\\"],[\\"rounded_full\\"],[\\"bg\\",\\"#e6e6e6\\"]]",
     "  div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"flex_shrink_0\\"],[\\"font_bold\\"]]",
@@ -646,7 +643,7 @@ exports[`a change to a file in the terminal look > is drawn as its snapshot says
     "    \\"view/\\"",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#e6e6e6\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"],[\\"min_w\\",0],[\\"truncate\\"]]",
     "    \\"draw-tools.ts\\"",
-    "  div [] [[\\"gap\\",6],[\\"flex_shrink_0\\"]]",
+    "  div [] [[\\"gap\\",9],[\\"flex_shrink_0\\"]]",
     "   div [] [[\\"text_size\\",12],[\\"text_color\\",\\"#666666\\"],[\\"whitespace_nowrap\\"],[\\"font_family\\",\\"Mono\\"]]",
     "    \\"no changes\\""
   ]
