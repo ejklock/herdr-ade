@@ -378,6 +378,7 @@ describe("the views of the calls Claude Code ran for the edit prompt", () => {
       command: { kind: "text", text: "echo fake-tool-ok" },
       output: [{ kind: "text", text: "fake-tool-ok" }],
       exitCode: null,
+      about: "Print fake-tool-ok",
     });
   });
 });

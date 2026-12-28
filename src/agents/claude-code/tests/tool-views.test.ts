@@ -319,7 +319,16 @@ describe("a Bash call", () => {
       command: text("make"),
       output: [text("built"), text("2 warnings"), text("warning: unused")],
       exitCode: null,
+      about: "Build",
     } satisfies ToolView);
+  });
+
+  it("says what was said of it, and nothing when that is no text that holds something", () => {
+    const plain = { kind: "command", command: text("make"), output: [], exitCode: null } satisfies ToolView;
+    const described = (description: unknown) => viewOf({ name: "Bash", input: { command: "make", description } });
+    assert.deepEqual(described("Build the app"), { ...plain, about: "Build the app" });
+    for (const nothing of [undefined, "", " \n\t", 7, helperElided(80_000)])
+      assert.deepEqual(described(nothing), plain, JSON.stringify(nothing));
   });
 
   it("carries the exit code Claude Code recorded", () => {

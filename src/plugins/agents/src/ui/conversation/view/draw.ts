@@ -40,7 +40,17 @@ import {
 } from "./draw-tools.ts";
 import { drawSubAgentRow, type SubAgentEnv } from "#ui/sub-agent/view/draw-subagents.ts";
 import { drawRequestRow } from "#ui/request/view/draw-request-row.ts";
-import { GAP as CARD_GAP, accentBubble, drawCardsEdit, drawCardsToolCall, groupCard } from "./draw-cards.ts";
+import {
+  CARD_BODY_LEFT,
+  CARD_CALLS_INSET,
+  CARD_CALL_GAP,
+  CARD_HEADER_HEIGHT,
+  CARD_INSET,
+  accentBubble,
+  drawCardsEdit,
+  drawCardsToolCall,
+  groupCard,
+} from "./draw-cards.ts";
 import { fenceBlock, outputFold } from "./draw-shell.ts";
 import { shellFences } from "#chat-view/shell-syntax.ts";
 import type { ColumnWidth, ConversationLook } from "#kernel/options.ts";
@@ -59,7 +69,6 @@ const BUBBLE_FREE_SIDE = 48;
 const PENDING_LABEL = "Sending…";
 const PENDING_OPACITY = 0.7;
 const TOOL_ROW_HEIGHT = 32;
-const CARD_ROW_HEIGHT = 38;
 const WORKED_ROW_HEIGHT = 28;
 const TOOL_INDENT = 22;
 const DOT = 7;
@@ -373,22 +382,36 @@ function runningDot(env: DrawEnv, id: string): Element {
     .loop("opacity", STATUS_PULSE);
 }
 
+/** Whether what a call draws depends on the column's width: a command's lines, or links standing in columns. */
+const drawnToWidth = (env: DrawEnv, row: ToolCallRow): boolean => {
+  if (row.content.kind === "command") return true;
+  if (env.look !== "cards" || row.content.kind !== "fields" || row.content.links === undefined) return false;
+  return env.disclosure.isOpen(callFold(row));
+};
+
 /**
- * One call of an open group: its terminal-look lines, and under them a thumbnail for each image its result holds,
- * indented as the call's output lines are.
+ * One call of an open group, in the env's look, and under it a thumbnail for each image its result holds, indented as
+ * what the call opens to is.
  */
 function call(env: DrawEnv, row: ToolCallRow): Element {
-  const pictures = row.result === undefined ? [] : images(env, row.result.images, RESULT_INSET);
-  const drawCall = env.look === "cards" ? drawCardsToolCall : drawToolCall;
+  const cards = env.look === "cards";
+  const inset = cards ? CARD_INSET : RESULT_INSET;
+  const pictures = row.result === undefined ? [] : images(env, row.result.images, inset);
+  const drawCall = cards ? drawCardsToolCall : drawToolCall;
   const stamp = [
     resultStamp(row.result),
     env.disclosure.isOpen(outputFold(row)),
     env.disclosure.isOpen(callFold(row)),
     env.disclosure.isOpen(codeFold(row)),
-    row.content.kind === "command" ? env.column : "",
+    drawnToWidth(env, row) ? env.column : "",
   ];
   const drawn = blockOf(env, `call-${row.id}`, stamp, (scrolls) => drawCall({ ...env, scrolls }, row));
-  if (env.look === "cards") return v_flex().w_full().gap(SPACE.tight).children(drawn).children(pictures);
+  if (cards)
+    return v_flex()
+      .w_full()
+      .gap(SPACE.tight)
+      .children(drawn)
+      .children(pictures.map((picture) => h_flex().w_full().pl(CARD_BODY_LEFT).child(picture)));
   return v_flex()
     .w_full()
     .gap(SPACE.tight)
@@ -409,8 +432,8 @@ const callsOf = (env: DrawEnv, row: ToolGroupRow, within: NearList | undefined):
   const cards = env.look === "cards";
   return nearItems(env.near, within, {
     items: row.calls,
-    gap: cards ? CARD_GAP : 0,
-    inset: cards ? CARD_ROW_HEIGHT + CARD_GAP : TOOL_ROW_HEIGHT,
+    gap: cards ? CARD_CALL_GAP : 0,
+    inset: cards ? CARD_CALLS_INSET : TOOL_ROW_HEIGHT,
     of: ({ result }) => resultStamp(result),
     moves: ({ result }, { loads }) => result?.images.some(loads) === true,
     atOnce: () => true,
@@ -478,7 +501,7 @@ function toolGroup(env: DrawEnv, row: ToolGroupRow, within: NearList | undefined
       status,
     ];
     return groupCard(env.palette, (cardHeader, cardBody) =>
-      fold(env, row, cardHeader(header(env, row, open, CARD_ROW_HEIGHT, title)), () =>
+      fold(env, row, cardHeader(header(env, row, open, CARD_HEADER_HEIGHT, title)), () =>
         cardBody(callsOf(env, row, within)),
       ),
     );

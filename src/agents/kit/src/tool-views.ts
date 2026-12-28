@@ -126,12 +126,15 @@ export function planTitle(plan: unknown): string {
  * @param {unknown} command - The command's text, as the call holds it.
  * @param {TextPart[]} output - The lines it printed.
  * @param {number | null} exitCode - How it ended; null when that is not known.
- * @returns {ToolView} The command; other when the call names none.
+ * @param {unknown} [about] - What was said of what it does, as the call holds it.
+ * @returns {ToolView} The command, with what was said of it when that is a text that holds something; other when the
+ *   call names no command.
  */
-export function commandView(command: unknown, output: TextPart[], exitCode: number | null): ToolView {
+export function commandView(command: unknown, output: TextPart[], exitCode: number | null, about?: unknown): ToolView {
   const line = partOf(command);
   if (line === undefined || (line.kind === "text" && line.text === "")) return OTHER_VIEW;
-  return { kind: "command", command: line, output, exitCode };
+  const said = wordsOf(about);
+  return { kind: "command", command: line, output, exitCode, ...(said === undefined ? {} : { about: said }) };
 }
 
 /**

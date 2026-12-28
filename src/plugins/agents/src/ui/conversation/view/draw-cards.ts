@@ -1,37 +1,42 @@
 // Draws the conversation's cards look, chosen in Settings > Look beside the terminal's: a tool group is a rounded card
-// whose header opens it, its calls inside under a line, each with its kind's icon, its name in the app's font and a
-// command's output in a sunken well, the fields, links and result of any other call in wells once its line, which holds
-// a chevron, is pressed, a program's first lines in one at once; a change to a file is a card whose header bar holds its file and its counts in
-// pills, and whose lines sit under two gutters (the old file's number and the new file's) with a bar in the change's
-// color at the left of each changed line; the person's message is a bubble in the theme's accent color. The texts,
-// folds and "… +N lines" are draw-tools.ts's, so both looks read the same rows.
-import { div, svg } from "gpui-kit";
+// whose header opens it, its calls inside under a line. Each call's line holds its kind's icon in a tile, its name in the
+// app's font, what it acted on or says it does, its detail in a pill and, when a press on the line opens something, a
+// chevron at its end. Under the name stand a command's black block, and in sunken wells the fields and result of any
+// other call once opened, a program's first lines at once and a failed call's error; an opened call's links are small
+// cards in columns. A change to a file is a card whose header bar holds its file and its counts in pills, and whose lines
+// sit under two gutters (the old file's number and the new file's) with a bar in the change's color at the left of each
+// changed line; the person's message is a bubble in the theme's accent color. The texts, folds and "… +N lines" are
+// draw-tools.ts's, so both looks read the same rows.
+import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { STATUS_PULSE, type ChangeTint, type Palette } from "@herdr-ade/look";
+import { STATUS_PULSE, withAlpha, type ChangeTint, type Color, type Palette } from "@herdr-ade/look";
 import {
+  OPEN_VALUE_LEAST,
+  besideFirstLine,
   callFold,
-  clipped,
   codeUnder,
   editTints,
   fieldText,
-  fieldsLine,
   lineWords,
-  linksUnder,
   mono,
   moreFold,
   moreLines,
   opensUp,
   pressedToOpen,
   showMore,
+  shownClosed,
   tintOf,
   type ToolDrawEnv,
 } from "./draw-tools.ts";
 import { outputFold, shellCallBlock } from "./draw-shell.ts";
+import { linkCards } from "./draw-web.ts";
+import { icon } from "#ui/conversation/view/primitives.ts";
 import {
   callResultLines,
   foldedResultLines,
   type CallContent,
+  type CallLink,
   type DiffLineRow,
   type EditRow,
   type FieldsContent,
@@ -46,7 +51,7 @@ const WELL_RADIUS = 8;
 const BUBBLE_TAIL = 6;
 const PAD_X = 12;
 const PAD_Y = 9;
-export const GAP = 8;
+const GAP = 8;
 const STACK = 6;
 const ICON = 13;
 const NAME_TEXT = 12;
@@ -55,13 +60,52 @@ const SIGN = 16;
 const BAR = 3;
 const PILL_PAD_X = 7;
 const OUTPUT_MAX_HEIGHT = 240;
-/** How far a command's block sits in from the conversation's column: the card's sides and padding. */
-const CARD_INSET = 2 * (PAD_X + 1);
 /** The line height of a change's lines, as a multiple of the text size. */
 const DIFF_LINE_HEIGHT = 1.7;
 
-const icon = (palette: Palette, name: string, color: string): Element =>
-  svg(`mods/chat-view/${name}.svg`).size(ICON).flex_shrink_0().text_color(palette.get(color));
+const CARD_BORDER = 1;
+/** The height of a tool group's header, over its calls. */
+export const CARD_HEADER_HEIGHT = 42;
+const HEADER_PAD_X = 14;
+const HEADER_GAP = 10;
+const CALLS_PAD = 6;
+/** The room between two calls of a group. */
+export const CARD_CALL_GAP = 0;
+/** What stands over the first call of a group: the card's border, its header, and the line and padding under it. */
+export const CARD_CALLS_INSET = CARD_BORDER + CARD_HEADER_HEIGHT + CARD_BORDER + CALLS_PAD;
+const LINE_LEAST = 38;
+const LINE_PAD_X = 8;
+const LINE_PAD_Y = 6;
+const LINE_RADIUS = 8;
+const LINE_GAP = 10;
+const TILE = 26;
+const TILE_RADIUS = 7;
+const TILE_ICON = 14;
+const CHEVRON = 14;
+const CALL_TEXT = 13;
+/** The line height of an open call's wrapped value, as a multiple of its text size. */
+const VALUE_LINE_HEIGHT = 1.5;
+/** What puts the middle of a value's first line at the middle of the tile. */
+const WRAPPED_PAD = (TILE - CALL_TEXT * VALUE_LINE_HEIGHT) / 2;
+const DETAIL_TEXT = 11.5;
+const DETAIL_PAD_X = 9;
+const DETAIL_PAD_Y = 2;
+/** How far what a line opens to sits in from the line's padding, so that it starts under the call's name. */
+const BODY_INDENT = TILE + LINE_GAP;
+const BODY_PAD_TOP = 2;
+const BODY_PAD_BOTTOM = 10;
+/** How far what a call opens to sits in from the left of its line. */
+export const CARD_BODY_LEFT = LINE_PAD_X + BODY_INDENT;
+/** How much narrower than the conversation's column what a call opens to is. */
+export const CARD_INSET = 2 * (CARD_BORDER + CALLS_PAD) + CARD_BODY_LEFT + LINE_PAD_X;
+/** The alphas of the raised color as a card's fill and as a tint under the pointer. */
+const CARD_FILL_ALPHA = "48";
+const HOVER_ALPHA = "99";
+/** The alpha of a status color as the fill of a running or failed call's tile and pill. */
+const STATE_ALPHA = "2b";
+
+/** The tint of what the pointer is over. */
+const hovered = (palette: Palette): Color => withAlpha(palette.get("raised"), HOVER_ALPHA);
 
 /**
  * The person's message as the cards look draws it: the bubble in the accent color, its text in the accent's own ink,
@@ -81,7 +125,7 @@ export function accentBubble(palette: Palette, bubble: Element): Element {
 
 /**
  * A tool group as a card: its header with room around it and a tint when the pointer is over it, then its folding
- * content, all in a rounded box on the raised color.
+ * content, all in a rounded box faintly filled with the raised color.
  *
  * @param {Palette} palette - The theme's colors.
  * @param {(header: (element: Element) => Element, body: (calls: Element[]) => Element[]) => Element} fold - Draws the group's folding row from the card's header and body.
@@ -91,64 +135,142 @@ export function groupCard(
   palette: Palette,
   fold: (header: (element: Element) => Element, body: (calls: Element[]) => Element[]) => Element,
 ): Element {
-  const header = (element: Element): Element => element.px(PAD_X).hover((style) => style.bg(palette.get("hover")));
+  const header = (element: Element): Element =>
+    element
+      .px(HEADER_PAD_X)
+      .gap(HEADER_GAP)
+      .hover((style) => style.bg(hovered(palette)));
   const body = (calls: Element[]): Element[] => [
     v_flex()
       .w_full()
-      .gap(GAP)
-      .px(PAD_X)
-      .pt(GAP)
-      .pb(PAD_Y + 1)
-      .border_t(1)
+      .gap(CARD_CALL_GAP)
+      .p(CALLS_PAD)
+      .border_t(CARD_BORDER)
       .border_color(palette.get("border"))
       .children(calls),
   ];
   return v_flex()
     .w_full()
     .rounded(CARD_RADIUS)
-    .border(1)
+    .border(CARD_BORDER)
     .border_color(palette.get("border"))
-    .bg(palette.get("raised"))
+    .bg(withAlpha(palette.get("raised"), CARD_FILL_ALPHA))
     .overflow_hidden()
     .child(fold(header, body));
 }
 
-/** The icon a call shows by what it did: a terminal for a command, a magnifier for a search, a file for a read, a wrench for any other. */
+/** The icon of each kind of call of fields that has one of its own. */
+const FIELDS_ICONS: Readonly<Record<NonNullable<FieldsContent["did"]>, string>> = {
+  "web-search": "search",
+  "web-page": "globe",
+  program: "code",
+  message: "message-square",
+};
+
+/** The icon a call shows by what it did; a wrench for a call of no kind of its own. */
 function callIcon(content: CallContent): string {
   if (content.kind === "command") return "square-terminal";
-  if (content.kind === "fields") return "wrench";
-  return content.folder === "" ? "search" : "file";
+  if (content.kind === "line") return content.did === "read" ? "file" : "search";
+  return content.did === undefined ? "wrench" : FIELDS_ICONS[content.did];
 }
 
-/** The icon's color: muted once the call ran, the blocked color for a failure, the working color pulsing while it runs. */
-function callIconOf(env: ToolDrawEnv, row: ToolCallRow): Element {
-  const color = row.result === undefined ? "working" : row.result.failed ? "blocked" : "muted";
-  const mark = icon(env.palette, callIcon(row.content), color).id(`${row.id}-mark`);
-  return row.result === undefined ? mark.loop("opacity", STATUS_PULSE) : mark;
+/** A call's state as its tile and pill show it: the fill behind, and the theme's color on it. */
+function toneOf(env: ToolDrawEnv, result: ToolResultRow | undefined): { fill: Color; ink: string } {
+  if (result !== undefined && !result.failed) return { fill: env.palette.get("raised"), ink: "muted" };
+  const ink = result === undefined ? "working" : "blocked";
+  return { fill: withAlpha(env.palette.get(ink), STATE_ALPHA), ink };
 }
 
-/** A call's name in the app's font. */
-const callName = (env: ToolDrawEnv, row: ToolCallRow): Element =>
-  div().text_size(NAME_TEXT).font_semibold().text_color(env.palette.get("foreground")).child(row.name);
-
-/** A call's line: its icon, its name, what it acted on cut at the right edge, and a detail at the right. */
-function callLine(env: ToolDrawEnv, row: ToolCallRow, target: Element[], detail: string | undefined): Element {
-  return h_flex()
-    .w_full()
-    .items_center()
-    .gap(GAP)
-    .child(callIconOf(env, row))
-    .child(callName(env, row).flex_shrink_0())
-    .child(h_flex().flex_1().min_w(0).overflow_x_hidden().children(target))
-    .children(detail === undefined ? [] : [detailText(env, detail).flex_shrink_0()]);
+/** A call's icon in its tile: its kind's, or a crossed circle once it failed; it pulses while the call runs. */
+function callTile(env: ToolDrawEnv, row: ToolCallRow): Element {
+  const { result } = row;
+  const { fill, ink } = toneOf(env, result);
+  const name = result?.failed === true ? "circle-x" : callIcon(row.content);
+  const mark = icon(env, name, ink, TILE_ICON).id(`${row.id}-mark`);
+  return (
+    div()
+      .size(TILE)
+      .flex_shrink_0()
+      .rounded(TILE_RADIUS)
+      .flex()
+      .items_center()
+      .justify_center()
+      .bg(fill)
+      // The icon alone pulses: Herdr fades a bare icon without drawing the conversation again.
+      .child(result === undefined ? mark.loop("opacity", STATUS_PULSE) : mark)
+  );
 }
 
-/** A call's detail in the app's font, smaller and dim. */
-const detailText = (env: ToolDrawEnv, detail: string): Element =>
-  div()
-    .text_size(NAME_TEXT - 1)
-    .text_color(env.palette.get("dim"))
-    .child(detail);
+/** A call's detail in a round pill, "running" for one that runs with none; nothing for any other call with none. */
+function callPill(env: ToolDrawEnv, result: ToolResultRow | undefined, detail: string | undefined): Element[] {
+  const said = detail ?? (result === undefined ? "running" : undefined);
+  if (said === undefined) return [];
+  const { fill, ink } = toneOf(env, result);
+  return [
+    div()
+      .flex_shrink_0()
+      .px(DETAIL_PAD_X)
+      .py(DETAIL_PAD_Y)
+      .rounded_full()
+      .bg(fill)
+      .text_size(DETAIL_TEXT)
+      .text_color(env.palette.get(ink))
+      .whitespace_nowrap()
+      .child(said),
+  ];
+}
+
+/** A line of text in the app's font, as a call's line writes it. */
+const words = (env: ToolDrawEnv, text: string, color = "muted"): Element =>
+  div().text_size(CALL_TEXT).text_color(env.palette.get(color)).whitespace_nowrap().child(text);
+
+/** The same, ending in "…" when the space left is too narrow for it. */
+const cutWords = (env: ToolDrawEnv, text: string, color = "muted"): Element =>
+  words(env, text, color).min_w(0).truncate();
+
+/** What a call's line holds beside its icon and name, and whether it opens and stands open. */
+type CardsLine = { main: Element[]; detail: string | undefined; opens: boolean; open: boolean };
+
+/**
+ * A call's line: its tile, its name, what it acted on cut at the right edge, its detail in a pill and, when it opens,
+ * a chevron. Open with a value, which is then wrapped, the others stand beside the value's first line.
+ */
+function callLine(env: ToolDrawEnv, row: ToolCallRow, { main, detail, opens, open }: CardsLine): Element {
+  const wraps = open && main.length > 0;
+  const side = (thing: Element): Element => (wraps ? besideFirstLine(env, thing).h(TILE) : thing);
+  const level = (text: Element): Element => (wraps ? text.pt(WRAPPED_PAD).line_height(VALUE_LINE_HEIGHT) : text);
+  const chevron = opens ? [side(icon(env, open ? "chevron-down" : "chevron-right", "dim", CHEVRON))] : [];
+  const line = h_flex().w_full().min_h(LINE_LEAST).px(LINE_PAD_X).py(LINE_PAD_Y).rounded(LINE_RADIUS).gap(LINE_GAP);
+  return (wraps ? line.items_start() : line.items_center())
+    .child(side(callTile(env, row)))
+    .child(level(cutWords(env, row.name, "foreground").font_semibold()))
+    .child(
+      level(
+        h_flex()
+          .flex_1()
+          .min_w(wraps ? OPEN_VALUE_LEAST : 0)
+          .overflow_x_hidden()
+          .children(main),
+      ),
+    )
+    .children(callPill(env, row.result, detail).map(side))
+    .children(chevron);
+}
+
+/** What a call opens to, under its name; nothing for a call with nothing under its line. */
+const callBody = (held: Element[]): Element[] =>
+  held.length === 0
+    ? []
+    : [
+        v_flex()
+          .w_full()
+          .pl(CARD_BODY_LEFT)
+          .pr(LINE_PAD_X)
+          .pt(BODY_PAD_TOP)
+          .pb(BODY_PAD_BOTTOM)
+          .gap(STACK)
+          .children(held),
+      ];
 
 /** What a well holds: a call's fields, or what it answered, in the blocked color when it failed. */
 type WellContent = { lines: readonly string[]; failed: boolean; part: keyof BlockScrolls };
@@ -181,9 +303,21 @@ const failure = (env: ToolDrawEnv, row: ToolCallRow, result: ToolResultRow | und
     ? [well(env, `${row.id}-error`, { lines: result.text.split("\n"), failed: true, part: "output" })]
     : [];
 
+/** An opened call's links as cards in the room its body has, over "… +N links" while some are hidden. */
+function cardsOfLinks(env: ToolDrawEnv, row: ToolCallRow, links: readonly CallLink[]): Element[] {
+  const fold = outputFold(row);
+  const { grid, more } = linkCards(links, {
+    id: row.id,
+    open: env.disclosure.isOpen(fold),
+    palette: env.palette,
+    width: env.column - CARD_INSET,
+  });
+  return [grid, ...showMore(env, fold, more, 0, "link")];
+}
+
 /**
- * What a call of fields holds under its line. Open: its other fields in a well, its links in another, then its result's
- * first lines in one over "… +N lines", unless its links say all the result holds. A failed call's error shows whether
+ * What a call of fields holds under its line. Open: its other fields in a well, its links as cards, then its result's
+ * first lines in a well over "… +N lines", unless its links say all the result holds. A failed call's error shows whether
  * it is open or not.
  */
 function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent, open: boolean): Element[] {
@@ -194,7 +328,7 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
         ...(fields.length === 0
           ? []
           : [well(env, `${row.id}-input`, { lines: fields.map(fieldText), failed: false, part: "input" })]),
-        ...linksUnder(env, row, { links, box: (lines) => sunken(env, lines), indent: PAD_X - 2 }),
+        ...(links === undefined ? [] : cardsOfLinks(env, row, links)),
       ];
   const { result } = row;
   if (result === undefined) return given;
@@ -215,45 +349,60 @@ function fieldsAndResult(env: ToolDrawEnv, row: ToolCallRow, content: FieldsCont
   ];
 }
 
+/** A call's line as the press that opens it, tinted while the pointer is over it. */
+const pressable = (env: ToolDrawEnv, row: ToolCallRow, line: Element): Element =>
+  pressedToOpen(env, row, line).hover((style) => style.bg(hovered(env.palette)));
+
 /** A call with no drawing of its own: its line with its main field, pressed to open what else it holds, over its program. */
 function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent): Element[] {
   const opens = opensUp(row, content);
   const open = opens && env.disclosure.isOpen(callFold(row));
-  const line = fieldsLine(env, GAP, {
-    lead: callIconOf(env, row),
-    name: callName(env, row),
-    main: content.main,
-    detail: content.detail === undefined ? undefined : detailText(env, content.detail),
-    opens,
+  const { main } = content;
+  const value =
+    main === undefined
+      ? []
+      : [open ? words(env, main).flex_1().min_w(0).whitespace_normal() : cutWords(env, shownClosed(main))];
+  const line = callLine(env, row, { main: value, detail: content.detail, opens, open });
+  // The count of a program's lines stands inside its well.
+  const code = codeUnder(env, row, {
+    code: content.code,
     open,
+    box: (lines, more) => [sunken(env, [...lines, ...more])],
+    indent: 0,
   });
   return [
-    opens ? pressedToOpen(env, row, line) : line,
-    ...codeUnder(env, row, { code: content.code, open, box: (lines) => sunken(env, lines), indent: PAD_X - 2 }),
-    ...fieldsAndResult(env, row, content, open),
+    opens ? pressable(env, row, line) : line,
+    ...callBody([...code, ...fieldsAndResult(env, row, content, open)]),
   ];
 }
+
+/** A line that opens to nothing: a command's or a read's and a search's. */
+const closedLine = (env: ToolDrawEnv, row: ToolCallRow, main: Element[], detail: string | undefined): Element =>
+  callLine(env, row, { main, detail, opens: false, open: false });
 
 /**
  * One call of a tool group, in the cards look.
  *
- * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
+ * @param {ToolDrawEnv} env - The colors, the code font, the column's width and the rows kept open.
  * @param {ToolCallRow} row - The call: its name, what it did and its result.
  * @returns {Element} The call's line, and under it a command's output, a program's lines, the fields and result of a
  *   call that was opened, or a failure.
  */
 export function drawCardsToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   const { content } = row;
-  const column = v_flex().w_full().gap(STACK);
+  const column = v_flex().w_full().gap(0);
   switch (content.kind) {
-    case "command":
-      return column.child(callLine(env, row, [], content.status)).child(shellCallBlock(env, row, content, CARD_INSET));
+    case "command": {
+      const about = content.about === undefined ? [] : [cutWords(env, shownClosed(content.about))];
+      return column
+        .child(closedLine(env, row, about, content.status))
+        .children(callBody([shellCallBlock(env, row, content, CARD_INSET)]));
+    }
     case "line": {
-      const target =
-        content.folder === ""
-          ? [clipped(env, content.target, "muted")]
-          : [clipped(env, content.folder, "dim"), clipped(env, content.target, "muted")];
-      return column.child(callLine(env, row, target, content.detail)).children(failure(env, row, row.result));
+      const folder = content.folder === "" ? [] : [cutWords(env, content.folder, "dim")];
+      return column
+        .child(closedLine(env, row, [...folder, cutWords(env, content.target)], content.detail))
+        .children(callBody(failure(env, row, row.result)));
     }
     case "fields":
       return column.children(fieldsCall(env, row, content));
@@ -348,7 +497,7 @@ function editHeader(env: ToolDrawEnv, row: EditRow, tints: ReturnType<typeof edi
     .bg(env.palette.get("hover"))
     .border_b(1)
     .border_color(env.palette.get("border"))
-    .child(icon(env.palette, "square-pen", color))
+    .child(icon(env, "square-pen", color, ICON))
     .child(
       div()
         .flex_shrink_0()

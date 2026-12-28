@@ -57,7 +57,9 @@ export type CallCode = { head: readonly string[]; more: number; rest: readonly s
  * something to say, what came back (`detail`, at the line's right), the `links` they open to, and that the result's text
  * holds nothing the links do not (`hidesResult`). A program says what was said of it, else how many lines it has, and
  * holds its `code`; a message says who it went to and about what; a search for tools names what it asked for and holds
- * those loaded; a tool of an MCP server has the tool's name before its main field.
+ * those loaded; a tool of an MCP server has the tool's name before its main field. A command also holds what was said
+ * of it (`about`), when something was. `did` says what kind of call it was, for a look that marks each kind: a read, a
+ * search, a web search, a page read, a program or a message; absent for any other.
  */
 export type CallContent =
   | {
@@ -67,10 +69,12 @@ export type CallContent =
       more: number;
       rest: string;
       status: string | undefined;
+      about?: string;
     }
-  | { kind: "line"; folder: string; target: string; detail: string | undefined }
+  | { kind: "line"; did: "read" | "search"; folder: string; target: string; detail: string | undefined }
   | {
       kind: "fields";
+      did?: "web-search" | "web-page" | "program" | "message";
       main: string | undefined;
       fields: readonly CallField[];
       detail?: string;
@@ -533,11 +537,13 @@ function resultRow(result: ToolResult): ToolResultRow {
 
 const partText = (part: TextPart): string => (part.kind === "text" ? part.text : leftOut(part.bytes));
 
-/** A command's first lines of output that hold something, and the rest of them behind their count. */
+/** A command's first lines of output that hold something, the rest of them behind their count, and what was said of it. */
 function commandContent(view: CommandView): CallContent {
   const lines = view.output.map(partText).filter(holdsText);
   const rest = lines.slice(OUTPUT_HEAD_LINES);
+  const about = oneLine(view.about ?? "");
   return {
+    ...(about === "" ? {} : { about: cutInput(about, MAIN_VALUE_LIMIT) }),
     kind: "command",
     command: partText(view.command),
     head: lines.slice(0, OUTPUT_HEAD_LINES),
@@ -598,7 +604,7 @@ function linkRow(title: string, url: string): CallLink {
 
 /** A search of the web: how many links it found and how long it took, and its links in place of its result's text. */
 function webSearchContent(view: WebSearchView, input: ToolCallItem["input"]): FieldsContent {
-  const content = fieldsContent(input);
+  const content: FieldsContent = { ...fieldsContent(input), did: "web-search" };
   const { links, durationMs } = view;
   if (links === null) return content;
   const time = durationMs === null ? undefined : shortTime(durationMs);
@@ -616,6 +622,7 @@ function webPageContent(view: WebPageView, input: ToolCallItem["input"]): Fields
   const link = linkRow("Open the page", view.url);
   return {
     ...content,
+    did: "web-page",
     main: content.main?.replace(/^https?:\/\//i, ""),
     ...detailOf([
       status === null ? undefined : String(status),
@@ -640,6 +647,7 @@ function programContent(view: ProgramView): FieldsContent {
   const size = `${counted(lines.length, "line")} of ${view.language}`;
   return {
     kind: "fields",
+    did: "program",
     main: about === "" ? size : cutInput(about, MAIN_VALUE_LIMIT),
     fields: [],
     code: {
@@ -666,6 +674,7 @@ function messageContent(view: MessageView, input: ToolCallItem["input"]): Fields
   const line = about === "" ? `→ ${who}` : `→ ${who} · ${about}`;
   return {
     kind: "fields",
+    did: "message",
     main: cutInput(line, MAIN_VALUE_LIMIT),
     // A message the view holds no text of is shown as its input has it: one the reader helper left out, or an object.
     fields: [
@@ -740,10 +749,10 @@ function contentOf(call: ToolCallItem): CallContent {
       return commandContent(view);
     case "read": {
       const { folder, file } = fileParts(view.path);
-      return { kind: "line", folder, target: file, detail: view.detail ?? undefined };
+      return { kind: "line", did: "read", folder, target: file, detail: view.detail ?? undefined };
     }
     case "search":
-      return { kind: "line", folder: "", target: view.pattern, detail: view.detail ?? undefined };
+      return { kind: "line", did: "search", folder: "", target: view.pattern, detail: view.detail ?? undefined };
     default:
       return fieldsViewContent(call);
   }

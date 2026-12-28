@@ -4,11 +4,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { elementTree, findNode, type ElementNode } from "@herdr-ade/view-program/testing";
 import type { Element } from "gpui-kit";
-import type { ToolCallItem, ToolResult, ToolView, Turn } from "@herdr-ade/agent-port";
+import type { ImageReference, ToolCallItem, ToolResult, ToolView, Turn } from "@herdr-ade/agent-port";
 import { Palette } from "@herdr-ade/look";
 import { ConversationRows, Disclosure, type ToolCallRow, type ToolGroupRow } from "#chat-view/rows.ts";
 import type { ConversationLook } from "#kernel/options.ts";
+import type { ListDraw, NearList, WindowPart } from "#ui/conversation/near-window.ts";
 import type { DrawEnv } from "#ui/conversation/view/draw.ts";
+import type { NearEnv } from "#ui/conversation/view/near-items.ts";
 import "./bench-mounted.ts";
 
 // Loaded once the stand-ins for the kit are registered, which a static import would come before.
@@ -18,7 +20,18 @@ const { drawTurn } = await import("#ui/conversation/view/draw.ts");
 
 const LOOKS = ["terminal", "cards"] as const;
 const DRAW = { terminal: drawToolCall, cards: drawCardsToolCall };
-const PALETTE = new Palette({ foreground: "#e6e6e6", background: "#101010", muted: "#8a8a8a", blocked: "#ff5544" });
+const PALETTE = new Palette({
+  foreground: "#e6e6e6",
+  background: "#101010",
+  muted: "#8a8a8a",
+  dim: "#666666",
+  blocked: "#ff5544",
+  working: "#ddbb55",
+  raised: "#252a31",
+  border: "#2f353d",
+});
+/** What a call with no detail says on its line while it runs: only the cards look says it. */
+const running = (look: ConversationLook): string[] => (look === "cards" ? ["running"] : []);
 const ERROR = ["boom", "  at a", "", "  at b", "  at c", "  at d", "  at e"];
 
 const lines = (count: number): string => Array.from({ length: count }, (_, at) => `line ${at + 1}`).join("\n");
@@ -135,7 +148,7 @@ function layoutOf(tree: ElementNode, text: string): "cut" | "wrapped" | "one lin
 }
 
 /** A call drawn in one look, as the chat draws it again after each press. */
-function drawnCall(look: ConversationLook, row: ToolCallRow) {
+function drawnCall(look: ConversationLook, row: ToolCallRow, column = 900) {
   let disclosure = new Disclosure();
   let shown = row;
   const tree = (): ElementNode =>
@@ -144,7 +157,7 @@ function drawnCall(look: ConversationLook, row: ToolCallRow) {
         {
           palette: PALETTE,
           mono: "",
-          column: 900,
+          column,
           disclosure,
           toggle: (fold) => void (disclosure = disclosure.toggled(fold)),
         },
@@ -152,6 +165,8 @@ function drawnCall(look: ConversationLook, row: ToolCallRow) {
       ),
     );
   return {
+    /** The whole call as drawn now. */
+    tree,
     /** The line that takes the press. */
     line: (): ElementNode => {
       const [line] = pressables(tree());
@@ -216,7 +231,7 @@ for (const look of LOOKS) {
       for (const outcome of [result(""), result("\n"), null]) {
         const call = drawnCall(look, rowOf({ query: "q" }, outcome));
         assert.equal(call.presses(), 0);
-        assert.deepEqual(call.texts(), ["WebSearch", "q"]);
+        assert.deepEqual(call.texts(), ["WebSearch", "q", ...(outcome === null ? running(look) : [])]);
       }
       const empty = drawnCall(look, rowOf({ query: "q", limit: 1 }, result("")));
       assert.deepEqual(empty.texts(), ["WebSearch", "q"]);
@@ -226,9 +241,9 @@ for (const look of LOOKS) {
 
     it("opens what a call holds when its line is pressed, also while the call runs", () => {
       const call = drawnCall(look, rowOf({ query: "q", limit: 1 }, null));
-      assert.deepEqual(call.texts(), ["WebSearch", "q"]);
+      assert.deepEqual(call.texts(), ["WebSearch", "q", ...running(look)]);
       call.press("WebSearch");
-      assert.deepEqual(call.texts(), ["WebSearch", "q", "limit 1"]);
+      assert.deepEqual(call.texts(), ["WebSearch", "q", ...running(look), "limit 1"]);
     });
 
     it("opens what a call holds when its line is pressed, and shows a long main value whole", () => {
@@ -249,18 +264,18 @@ for (const look of LOOKS) {
     it("opens what a call holds when its line is pressed, drawing 200 characters of its value closed and all open", () => {
       const q = (length: number): string => "q".repeat(length);
       const short = drawnCall(look, rowOf({ query: q(200) }, null));
-      assert.deepEqual(short.texts(), ["WebSearch", q(200)]);
+      assert.deepEqual(short.texts(), ["WebSearch", q(200), ...running(look)]);
       for (const length of [201, 2000]) {
         const call = drawnCall(look, rowOf({ query: q(length) }, null));
-        assert.deepEqual(call.texts(), ["WebSearch", `${q(200)}…`], `${length} closed`);
+        assert.deepEqual(call.texts(), ["WebSearch", `${q(200)}…`, ...running(look)], `${length} closed`);
         call.press("WebSearch");
-        assert.deepEqual(call.texts(), ["WebSearch", q(length)], `${length} open`);
+        assert.deepEqual(call.texts(), ["WebSearch", q(length), ...running(look)], `${length} open`);
       }
       const over = drawnCall(look, rowOf({ query: q(2001) }, null));
-      assert.deepEqual(over.texts(), ["WebSearch", `${q(200)}…`]);
+      assert.deepEqual(over.texts(), ["WebSearch", `${q(200)}…`, ...running(look)]);
       over.press("WebSearch");
       const held = `${q(2000)}… 1 more character`;
-      assert.deepEqual(over.texts(), ["WebSearch", held, `query ${held}`]);
+      assert.deepEqual(over.texts(), ["WebSearch", held, ...running(look), `query ${held}`]);
     });
 
     it("opens what a call holds when its line is pressed, its mark, name and chevron beside a value's first line", () => {
@@ -449,16 +464,21 @@ function openedBy(call: ReturnType<typeof drawnCall>, title: string): string[] {
   return opened;
 }
 
+/** What stands before a link's title: the square with its site's letter, which only the cards look draws. */
+const letter = (look: ConversationLook, value: string): string[] => (look === "cards" ? [value] : []);
+
 /** The titles of a search's links a drawn call shows. */
 const titlesIn = (texts: readonly string[]): string[] => texts.filter((text) => /^Page \d+$/.test(text));
 
 for (const look of LOOKS) {
   describe(`a web search and a page read, in the ${look} look`, () => {
-    it("says at the line's right end what came back, after the chevron, and shows no link while closed", () => {
+    it("says at the line's right end what came back, beside the chevron, and shows no link while closed", () => {
       const call = drawnCall(look, searchRow(found(9)));
       assert.deepEqual(call.texts(), ["WebSearch", "gpui", "9 links · 6.1s"]);
       assert.equal(call.presses(), 1);
-      const [chevron, detail] = elementsOf(call.line()).slice(-2);
+      const ends = elementsOf(call.line()).slice(-2);
+      // The terminal's chevron stands before the detail, the cards' is the last of the line.
+      const [chevron, detail] = look === "cards" ? [ends[1], ends[0]] : ends;
       assert.ok(chevron !== undefined && detail !== undefined);
       assert.equal(chevronsIn(chevron), 1);
       assert.deepEqual(
@@ -475,10 +495,13 @@ for (const look of LOOKS) {
         "gpui",
         "9 links · 6.1s",
         "allowed_domains github.com",
+        ...letter(look, "S"),
         "Page 1",
         "site1.com",
+        ...letter(look, "S"),
         "Page 2",
         "site2.com",
+        ...letter(look, "S"),
         "Page 3",
         "site3.com",
         "…",
@@ -531,6 +554,7 @@ for (const look of LOOKS) {
       const open = call.texts().filter((text) => text !== "⎿");
       assert.deepEqual(open.slice(3), [
         "prompt what is wrong",
+        ...letter(look, "A"),
         "Open the page",
         "a.com",
         "line 1",
@@ -572,12 +596,12 @@ for (const look of LOOKS) {
       }
     });
 
-    it("shows the line of a running call with nothing at its right", () => {
-      assert.deepEqual(drawnCall(look, searchRow(null, null, null)).texts(), ["WebSearch", "gpui"]);
+    it("says nothing of what came back on the line of a running call", () => {
+      assert.deepEqual(drawnCall(look, searchRow(null, null, null)).texts(), ["WebSearch", "gpui", ...running(look)]);
       const none = { status: null, bytes: null, durationMs: null };
       const view: ToolView = { kind: "web-page", url: PAGE, ...none };
       const page = drawnCall(look, webRow("WebFetch", { url: PAGE, prompt: "p" }, view, null));
-      assert.deepEqual(page.texts(), ["WebFetch", "a.com/x"]);
+      assert.deepEqual(page.texts(), ["WebFetch", "a.com/x", ...running(look)]);
     });
 
     it("gives the main value's room to the detail, and cuts a link's title before its site", () => {
@@ -593,7 +617,9 @@ for (const look of LOOKS) {
 
       call.press("WebSearch");
       assert.equal(call.layout("Page 1"), "cut");
-      assert.ok(keepsWidth("site1.com"), "the site does not shrink");
+      // A terminal's link is one line whose site keeps its width; a card's site has its own line, cut at its edge.
+      if (look === "cards") assert.equal(call.layout("site1.com"), "cut");
+      else assert.ok(keepsWidth("site1.com"), "the site does not shrink");
     });
   });
 }
@@ -735,7 +761,8 @@ for (const look of LOOKS) {
       const blocked = call.runs().filter((run) => run.color === PALETTE.get("blocked"));
       assert.deepEqual(
         blocked.map((run) => run.text),
-        ["No agent of that name"],
+        // The cards' pill of a failed call is in the blocked color too.
+        [...(look === "cards" ? ["not sent"] : []), "No agent of that name"],
       );
     });
 
@@ -754,3 +781,379 @@ for (const look of LOOKS) {
     });
   });
 }
+
+const commandRow = (about?: string, outcome: ToolResult | null = result("built"), exitCode: number | null = 0) =>
+  webRow(
+    "Bash",
+    { command: "make" },
+    {
+      kind: "command",
+      command: { kind: "text", text: "make" },
+      output: outcome === null ? [] : [{ kind: "text", text: "built" }],
+      exitCode,
+      ...(about === undefined ? {} : { about }),
+    },
+    outcome,
+  );
+
+for (const look of LOOKS) {
+  describe(`what a command says it does, in the ${look} look`, () => {
+    it("stands muted after the command's name, cut at the edge, over the command and its output as before", () => {
+      const said = drawnCall(look, commandRow("Build the app"));
+      const plain = drawnCall(look, commandRow());
+      const texts = said.texts();
+      assert.deepEqual(texts.slice(0, 2), ["Bash", "Build the app"]);
+      assert.equal(said.runs()[1]?.color, PALETTE.get("muted"));
+      assert.equal(said.layout("Build the app"), "cut");
+      assert.deepEqual(
+        texts.filter((text) => text !== "Build the app"),
+        plain.texts(),
+      );
+      assert.ok(plain.texts().includes("built"), plain.texts().join(" | "));
+    });
+
+    it("draws no more than the first 200 characters of a long one", () => {
+      assert.equal(drawnCall(look, commandRow("x".repeat(5000))).texts()[1], `${"x".repeat(200)}…`);
+    });
+
+    it("draws no empty text for a command that says nothing", () => {
+      assert.ok(!drawnCall(look, commandRow()).texts().includes(""));
+    });
+  });
+}
+
+const readRow = (outcome: ToolResult | null = result("x"), detail: string | null = "12 lines", path = "/w/src/a.ts") =>
+  webRow("Read", { file_path: path }, { kind: "read", path, detail }, outcome);
+
+/** The icon a drawn call marks itself with: the drawing under its mark's id. */
+function markOf(tree: ElementNode): ElementNode {
+  const mark = findNode(tree, (node) => argOf(node, "id") === "c1-mark");
+  assert.ok(mark !== undefined, "the call has no mark");
+  return mark;
+}
+
+const iconOf = (tree: ElementNode): string =>
+  String(markOf(tree).args?.[0]).replace("mods/chat-view/", "").replace(".svg", "");
+
+/** The box that holds the call's mark, which the cards look fills. */
+function tileOf(tree: ElementNode): ElementNode {
+  const tile = findNode(tree, (node) => elementsOf(node).some((part) => argOf(part, "id") === "c1-mark"));
+  assert.ok(tile !== undefined, "the mark has no tile");
+  return tile;
+}
+
+/** The parts of a closed call's line, in order: the line is what holds the tile first. */
+function partsOfLine(tree: ElementNode): ElementNode[] {
+  const tile = tileOf(tree);
+  const line = findNode(tree, (node) => elementsOf(node)[0] === tile);
+  assert.ok(line !== undefined, "the tile starts no line");
+  return elementsOf(line);
+}
+
+const textsOf = (node: ElementNode): string[] => runs(node).map((run) => run.text);
+
+function holderOf(tree: ElementNode, text: string): ElementNode {
+  const holder = findNode(tree, (node) => node.children.includes(text));
+  assert.ok(holder !== undefined, `"${text}" is not drawn`);
+  return holder;
+}
+
+describe("a call's line in the cards look", () => {
+  it("is its tile, name, main value, detail in a pill and chevron, in that order", () => {
+    const call = drawnCall("cards", searchRow(found(9)));
+    const parts = partsOfLine(call.tree());
+    assert.deepEqual(parts.map(textsOf), [[], ["WebSearch"], ["gpui"], ["9 links · 6.1s"], []]);
+    assert.equal(iconOf(call.tree()), "search");
+    assert.match(String(parts[4]?.args?.[0]), /chevron-right\.svg$/);
+    const pill = holderOf(call.tree(), "9 links · 6.1s");
+    assert.ok(has(pill, "rounded_full"), "the detail stands in a round pill");
+    assert.equal(argOf(pill, "bg"), PALETTE.get("raised"));
+    assert.equal(argOf(pill, "text_color"), PALETTE.get("muted"));
+    assert.equal(argOf(tileOf(call.tree()), "bg"), PALETTE.get("raised"));
+
+    call.press("WebSearch");
+    assert.deepEqual(call.chevronsAtEnd(), ["chevron-down"]);
+  });
+
+  it("marks each kind of call with an icon of its own, and any other with a wrench", () => {
+    const view = (made: ToolView) => webRow("tool", { query: "q" }, made, result("x"));
+    const rows: [string, ToolCallRow][] = [
+      ["file", readRow()],
+      ["file", readRow(result("x"), null, "a.ts")],
+      ["search", view({ kind: "search", pattern: "a+", detail: null })],
+      ["search", searchRow(found(1))],
+      ["globe", pageRow(result("x"))],
+      ["code", programRow()],
+      ["square-terminal", commandRow()],
+      ["message-square", messageRow()],
+      ["wrench", view({ kind: "other" })],
+      ["wrench", view({ kind: "mcp", server: "codegraph", tool: "explore" })],
+      ["wrench", view({ kind: "loaded-tools", query: "q", names: [] })],
+    ];
+    for (const [icon, row] of rows) assert.equal(iconOf(drawnCall("cards", row).tree()), icon, row.name);
+  });
+
+  it("says it runs, in the working color and pulsing, when a running call has no detail", () => {
+    const tinted = `${PALETTE.get("working")}2b`;
+    for (const row of [commandRow(undefined, null, null), readRow(null, null), searchRow(null, null, null)]) {
+      const tree = drawnCall("cards", row).tree();
+      const pill = holderOf(tree, "running");
+      assert.equal(argOf(pill, "bg"), tinted, row.name);
+      assert.equal(argOf(pill, "text_color"), PALETTE.get("working"), row.name);
+      assert.equal(argOf(tileOf(tree), "bg"), tinted, row.name);
+      assert.equal(argOf(markOf(tree), "text_color"), PALETTE.get("working"), row.name);
+      assert.ok(has(markOf(tree), "loop"), row.name);
+    }
+    const detailed = drawnCall("cards", readRow(null, "12 lines")).texts();
+    assert.ok(detailed.includes("12 lines") && !detailed.includes("running"), detailed.join(" | "));
+    const ran = drawnCall("cards", rowOf({ query: "q" }, result(""))).tree();
+    assert.deepEqual(partsOfLine(ran).map(textsOf), [[], ["WebSearch"], ["q"]]);
+    assert.ok(!has(markOf(ran), "loop"));
+    assert.equal(argOf(markOf(ran), "text_color"), PALETTE.get("muted"));
+  });
+
+  it("marks a failed call with a crossed circle and draws its pill in the blocked color", () => {
+    const tinted = `${PALETTE.get("blocked")}2b`;
+    const failed = result("Request failed", true);
+    for (const [row, detail] of [
+      [pageRow(failed, { status: 403, bytes: 0, durationMs: 100 }), "403 · 0.1s"],
+      [commandRow(undefined, failed, 1), "exit 1"],
+    ] as const) {
+      const tree = drawnCall("cards", row).tree();
+      assert.equal(iconOf(tree), "circle-x", detail);
+      assert.equal(argOf(markOf(tree), "text_color"), PALETTE.get("blocked"), detail);
+      assert.equal(argOf(tileOf(tree), "bg"), tinted, detail);
+      assert.equal(argOf(holderOf(tree, detail), "bg"), tinted, detail);
+      assert.equal(argOf(holderOf(tree, detail), "text_color"), PALETTE.get("blocked"), detail);
+    }
+  });
+
+  it("has no chevron, press or hover tint when it opens to nothing", () => {
+    for (const row of [commandRow(), readRow(), rowOf({ query: "q" }, result(""))]) {
+      const call = drawnCall("cards", row);
+      assert.equal(call.chevrons(), 0, row.name);
+      const tree = call.tree();
+      const tile = tileOf(tree);
+      const line = findNode(tree, (node) => elementsOf(node)[0] === tile);
+      assert.ok(line !== undefined && !has(line, "hover") && !has(line, "on_click"), row.name);
+    }
+    const opens = drawnCall("cards", rowOf({ query: "q", limit: 1 }, null));
+    const hover = argOf(opens.line(), "hover") as ElementNode | undefined;
+    assert.equal(hover && argOf(hover, "bg"), `${PALETTE.get("raised")}99`);
+  });
+
+  it("keeps its pill and chevron whole and cuts its main value", () => {
+    const call = drawnCall("cards", searchRow(found(1)));
+    const [, , main, pill, chevron] = partsOfLine(call.tree());
+    assert.ok(main !== undefined && has(main, "flex_1") && argOf(main, "min_w") === 0);
+    assert.equal(call.layout("gpui"), "cut");
+    assert.ok(pill !== undefined && has(pill, "flex_shrink_0"), "the pill does not shrink");
+    assert.ok(chevron !== undefined && has(chevron, "flex_shrink_0"), "the chevron does not shrink");
+
+    const read = drawnCall("cards", readRow());
+    assert.equal(read.layout("a.ts"), "cut");
+    assert.equal(read.runs().find((run) => run.text === "src/")?.color, PALETTE.get("dim"));
+    assert.equal(read.runs().find((run) => run.text === "a.ts")?.color, PALETTE.get("muted"));
+  });
+
+  it("opens to what starts under its name", () => {
+    const call = drawnCall("cards", rowOf({ query: "q", limit: 1 }, null));
+    call.press("WebSearch");
+    const body = findNode(call.tree(), (node) => has(node, "pl") && textsOf(node).includes("limit 1"));
+    assert.ok(body !== undefined);
+    assert.equal(Number(argOf(body, "pl")) - Number(argOf(call.line(), "px")), 36);
+  });
+
+  it("holds the count of a program's lines inside its well", () => {
+    const call = drawnCall("cards", programRow());
+    const well = findNode(call.tree(), (node) => argOf(node, "id") === "c1-code");
+    assert.ok(well !== undefined);
+    assert.equal(argOf(well, "bg"), PALETTE.get("background"));
+    assert.deepEqual(textsOf(well), [...CODE.slice(0, 3), "…", "+2 lines"]);
+    call.press("+2 lines");
+    assert.ok(call.texts().includes(CODE[4] as string) && !call.texts().includes("+2 lines"));
+  });
+});
+
+/** The rows of link cards of an opened search, each as its cells. */
+function linkRows(tree: ElementNode): ElementNode[][] {
+  const isLink = (node: ElementNode): boolean => /^c1-link-\d+$/.test(String(argOf(node, "id")));
+  const holdsCells = (node: ElementNode): boolean => elementsOf(node).some((cell) => elementsOf(cell).some(isLink));
+  const rowsIn = (node: ElementNode): ElementNode[][] =>
+    holdsCells(node) ? [elementsOf(node)] : elementsOf(node).flatMap(rowsIn);
+  return rowsIn(tree);
+}
+
+function openedSearch(links: readonly { title: string; url: string }[], column = 900) {
+  const call = drawnCall("cards", searchRow(links), column);
+  call.press("WebSearch");
+  return call;
+}
+
+describe("a search's links in the cards look", () => {
+  it("stand in as many columns as fit at 250 pixels each, one in a narrow pane", () => {
+    for (const [column, perRow] of [
+      [420, [1, 1, 1]],
+      [571, [1, 1, 1]],
+      [572, [2, 2]],
+      [960, [3]],
+    ] as const)
+      assert.deepEqual(
+        linkRows(openedSearch(found(9), column).tree()).map((row) => row.length),
+        perRow,
+        String(column),
+      );
+  });
+
+  it("are all of one width, those of the last row too", () => {
+    const rows = linkRows(openedSearch(found(3), 572).tree());
+    assert.deepEqual(
+      rows.map((row) => row.map(textsOf)),
+      [
+        [
+          ["S", "Page 1", "site1.com"],
+          ["S", "Page 2", "site2.com"],
+        ],
+        [["S", "Page 3", "site3.com"], []],
+      ],
+    );
+    for (const cell of rows.flat()) assert.ok(has(cell, "flex_1") && argOf(cell, "min_w") === 0);
+  });
+
+  it("show their site's first letter, or their title's when they have no site, both texts cut at the edge", () => {
+    const call = openedSearch([
+      { title: "Guide", url: "https://www.example.com/a" },
+      { title: "run me", url: "javascript:alert(1)" },
+    ]);
+    assert.deepEqual(linkRows(call.tree()).flat().map(textsOf), [["E", "Guide", "example.com"], ["R", "run me"], []]);
+    assert.equal(call.layout("Guide"), "cut");
+    assert.equal(call.layout("example.com"), "cut");
+  });
+
+  it("show more border while the pointer is over one that opens, and take a press only then", () => {
+    const call = openedSearch([
+      { title: "Guide", url: "https://example.com" },
+      { title: "Run me", url: "javascript:alert(1)" },
+    ]);
+    const card = (at: number): ElementNode => {
+      const node = findNode(call.tree(), (each) => argOf(each, "id") === `c1-link-${at}`);
+      assert.ok(node !== undefined);
+      return node;
+    };
+    const over = argOf(card(0), "hover") as ElementNode | undefined;
+    assert.ok(over !== undefined && argOf(over, "border_color") !== argOf(card(0), "border_color"));
+    assert.equal(argOf(card(1), "hover"), undefined);
+    assert.equal(argOf(card(1), "on_click"), undefined);
+    assert.deepEqual(openedBy(call, "Guide"), ["https://example.com"]);
+  });
+});
+
+describe("a tool group in the cards look", () => {
+  const drawnGroup = (
+    call: ToolCallItem,
+    column: number,
+    disclosure = new Disclosure(),
+    { near, within }: { near?: NearEnv; within?: NearList } = {},
+  ) => {
+    const stamps = new Map<string, string>();
+    const env: DrawEnv = {
+      palette: PALETTE,
+      look: "cards",
+      mono: "",
+      disclosure,
+      mounted: new Set(),
+      heights: new Map(),
+      entering: new Set(),
+      toggle: () => undefined,
+      measured: () => undefined,
+      width: 960,
+      column,
+      turnMeasured: () => undefined,
+      images: {
+        stateOf: () => ({ kind: "loading" }),
+        retry: () => undefined,
+        isOpen: () => false,
+        toggle: () => undefined,
+        appeared: () => false,
+      },
+      block: (place, stamp, drawBlock) => {
+        stamps.set(place, stamp);
+        return drawBlock();
+      },
+      ...(near === undefined ? {} : { near }),
+    };
+    const [turn] = new ConversationRows().of([turnOf(call)]);
+    assert.ok(turn !== undefined);
+    return { tree: treeOf(drawTurn(env, turn, { least: undefined, within })), stamp: stamps.get("call-c1") };
+  };
+
+  it("is a faint card with a header of 42 pixels over its calls, which stand with no gap", () => {
+    const { tree } = drawnGroup(item({ query: "q" }, result("found")), 900);
+    const card = findNode(tree, (node) => argOf(node, "bg") === `${PALETTE.get("raised")}48`);
+    assert.ok(card !== undefined, "the card has its own faint fill");
+    const header = findNode(card, (node) => has(node, "on_click"));
+    assert.equal(header === undefined ? undefined : argOf(header, "h"), 42);
+    const calls = findNode(card, (node) => has(node, "border_t"));
+    assert.ok(calls !== undefined);
+    assert.deepEqual([argOf(calls, "p"), argOf(calls, "gap")], [6, 0]);
+  });
+
+  it("tells the list of its calls what stands over the first one and between two of them, as they are drawn", () => {
+    const told: { gap: number; inset: number }[] = [];
+    const list = {
+      parts: (items: readonly unknown[], { gap }: ListDraw, inset = 0): readonly WindowPart[] => {
+        told.push({ gap, inset });
+        return items.map((_, index) => ({ kind: "item", index, least: undefined, within: list }));
+      },
+    } as unknown as NearList;
+    const near: NearEnv = {
+      measured: () => undefined,
+      moves: () => false,
+      loads: () => false,
+      ahead: () => undefined,
+    };
+    const { tree } = drawnGroup(item({ query: "q" }, result("found")), 900, undefined, { near, within: list });
+    const card = findNode(tree, (node) => argOf(node, "bg") === `${PALETTE.get("raised")}48`);
+    assert.ok(card !== undefined);
+    const header = findNode(card, (node) => has(node, "on_click"));
+    const calls = findNode(card, (node) => has(node, "border_t"));
+    assert.ok(header !== undefined && calls !== undefined);
+    const over = [argOf(card, "border"), argOf(header, "h"), argOf(calls, "border_t"), argOf(calls, "p")].map(Number);
+    assert.deepEqual(told.at(-1), {
+      gap: argOf(calls, "gap"),
+      inset: over.reduce((sum, height) => sum + height, 0),
+    });
+  });
+
+  it("stands a picture of a result under the call's name, where what the call opens to stands", () => {
+    const picture: ImageReference = {
+      kind: "image",
+      line: 1,
+      start: 2,
+      end: 3,
+      mediaType: "image/png",
+      bytes: 9,
+    };
+    const call = item({ query: "q" }, { ...result("found"), images: [picture] });
+    const { tree } = drawnGroup(call, 900, new Disclosure().toggled({ id: "c1#call", defaultOpen: false }));
+    const leftOf = (holds: (node: ElementNode) => boolean): unknown => {
+      const box = findNode(tree, (node) => has(node, "pl") && findNode(node, holds) !== undefined);
+      assert.ok(box !== undefined);
+      return argOf(box, "pl");
+    };
+    const picturesLeft = leftOf((node) => argOf(node, "id") === "image-1:2:3");
+    assert.equal(picturesLeft, 44);
+    assert.equal(
+      picturesLeft,
+      leftOf((node) => node.children.includes("found")),
+    );
+  });
+
+  it("draws a call again at another width only while its links stand in columns", () => {
+    const view: ToolView = { kind: "web-search", query: "gpui", links: found(3), durationMs: 10 };
+    const call: ToolCallItem = { ...item({ query: "gpui" }, result("x")), view };
+    assert.equal(drawnGroup(call, 420).stamp, drawnGroup(call, 960).stamp);
+    const open = new Disclosure().toggled({ id: "c1#call", defaultOpen: false });
+    assert.notEqual(drawnGroup(call, 420, open).stamp, drawnGroup(call, 960, open).stamp);
+  });
+});

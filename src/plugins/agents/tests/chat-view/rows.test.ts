@@ -275,8 +275,8 @@ describe("tool calls", () => {
     assert.deepEqual(
       calls.map((row) => row.content),
       [
-        { kind: "line", folder: "src/", target: "a.ts", detail: "12 lines" },
-        { kind: "line", folder: "", target: "a/b", detail: undefined },
+        { kind: "line", did: "read", folder: "src/", target: "a.ts", detail: "12 lines" },
+        { kind: "line", did: "search", folder: "", target: "a/b", detail: undefined },
       ],
     );
   });
@@ -1513,6 +1513,7 @@ describe("a program a call ran", () => {
       name: "codemode",
       content: {
         kind: "fields",
+        did: "program",
         main: "5 lines of JavaScript",
         fields: [],
         code: { head: ["a", "b", "c"], more: 2, rest: ["d", "e"] },
@@ -1578,6 +1579,7 @@ describe("a message sent to another agent", () => {
       name: "SendMessage",
       content: {
         kind: "fields",
+        did: "message",
         main: "→ coder · Fix the nits",
         fields: [
           { name: "to", value: "coder" },
@@ -1715,5 +1717,65 @@ describe("a tool of an MCP server", () => {
       call(`c${at}`, `mcp__${server}__${tool}`, {}, result("ok"), view(server, tool)),
     );
     assert.equal(groupOf(...calls).names, "agent-memory ×2");
+  });
+});
+
+describe("what was said of a command", () => {
+  const rowOfCommand = (about?: string) =>
+    rowOfView(
+      "Bash",
+      { command: "make" },
+      {
+        kind: "command",
+        command: { kind: "text", text: "make" },
+        output: [],
+        exitCode: 0,
+        ...(about === undefined ? {} : { about }),
+      },
+    );
+  const plain = { kind: "command", command: "make", head: [], more: 0, rest: "", status: "exit 0" };
+
+  it("is on its row, on one line", () => {
+    assert.deepEqual(rowOfCommand("  Build\n  the app ").content, { ...plain, about: "Build the app" });
+  });
+
+  it("is no member of the row when there is none or it is blank", () => {
+    for (const about of [undefined, "", " \n "]) assert.deepEqual(rowOfCommand(about).content, plain, String(about));
+  });
+
+  it("is cut where a main value is", () => {
+    const content = rowOfCommand("q".repeat(2100)).content;
+    assert.equal(content.kind === "command" && content.about, `${"q".repeat(2000)}… 100 more characters`);
+  });
+});
+
+describe("what a call did, for its icon", () => {
+  const didOf = (view: ToolView, input: Record<string, unknown> = {}): unknown => {
+    const { content } = rowOfView("tool", input, view);
+    return "did" in content ? content.did : "none";
+  };
+  const none = { status: null, bytes: null, durationMs: null };
+
+  it("is named by a read and a search, by a file's place or not", () => {
+    for (const path of ["a.ts", "/work/src/a.ts"])
+      assert.equal(didOf({ kind: "read", path, detail: null }), "read", path);
+    assert.equal(didOf({ kind: "search", pattern: "a+", detail: null }), "search");
+  });
+
+  it("is named by a web search, a page read, a program and a message, answered or not", () => {
+    const views: [string, ToolView][] = [
+      ["web-search", { kind: "web-search", query: "gpui", links: null, durationMs: null }],
+      ["web-search", { kind: "web-search", query: "gpui", links: [], durationMs: 10 }],
+      ["web-page", { kind: "web-page", url: "https://a.com", ...none }],
+      ["program", { kind: "program", language: "JavaScript", code: "exit();", about: null }],
+      ["message", { kind: "message", to: "coder", about: null, text: "x", sent: null, answer: null }],
+    ];
+    for (const [did, view] of views) assert.equal(didOf(view), did);
+  });
+
+  it("is not named by a tool with no view, a tool of an MCP server or a search for tools", () => {
+    assert.equal(didOf({ kind: "other" }, { query: "q" }), "none");
+    assert.equal(didOf({ kind: "mcp", server: "codegraph", tool: "explore" }, { query: "q" }), "none");
+    assert.equal(didOf({ kind: "loaded-tools", query: "q", names: null }), "none");
   });
 });

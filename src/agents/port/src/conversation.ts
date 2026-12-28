@@ -64,9 +64,16 @@ export type EditView = {
 
 /**
  * A shell command and what it printed, one part per line: stdout first, then stderr; empty while it runs. `exitCode`
- * is null while the agent has not said how the command ended.
+ * is null while the agent has not said how the command ended. `about` is what the agent said the command does; absent
+ * when it said nothing.
  */
-export type CommandView = { kind: "command"; command: TextPart; output: readonly TextPart[]; exitCode: number | null };
+export type CommandView = {
+  kind: "command";
+  command: TextPart;
+  output: readonly TextPart[];
+  exitCode: number | null;
+  about?: string;
+};
 
 /** A file read, and what the agent reports of the read ("12 lines"); null while nothing says. */
 export type ReadView = { kind: "read"; path: string; detail: string | null };

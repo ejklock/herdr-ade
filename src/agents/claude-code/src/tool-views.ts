@@ -1,5 +1,5 @@
 // What each of Claude Code's tools did, as the port's views: an Edit, a MultiEdit or a Write is a change to a file, a
-// Bash call a command and its output, a Read a read, a Grep or a Glob a search, a WebSearch a search of the web with
+// Bash call a command, its output and what it says it does, a Read a read, a Grep or a Glob a search, a WebSearch a search of the web with
 // its links, a WebFetch a page read from it, an Agent call a
 // sub-agent started, with its type, task and, once its result says so, its state, agent id, tool uses, time and the final
 // words it reported, an AskUserQuestion call the questions with the answers Claude Code recorded, an ExitPlanMode call the
@@ -161,7 +161,7 @@ function outputOf({ record, result }: CallOutcome): TextPart[] {
 }
 
 const commandOf = (input: Fields, outcome: CallOutcome): ToolView =>
-  commandView(input.command, outputOf(outcome), outcome.record?.exitCode ?? null);
+  commandView(input.command, outputOf(outcome), outcome.record?.exitCode ?? null, input.description);
 
 const readOf = (input: Fields, { record }: CallOutcome): ToolView =>
   readView(input.file_path, record?.numLines === undefined ? null : counted(record.numLines, "line"));

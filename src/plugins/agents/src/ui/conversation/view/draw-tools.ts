@@ -1,5 +1,6 @@
 // Draws tool calls the way the agent's terminal draws them: a round mark and the tool's name, monospace lines, ⎿ before
-// what came back. A command is its mark and "<tool> <command>" with its exit status at the right and its first lines of output,
+// what came back. A command is its mark and "<tool> <command>" with what was said of it muted after the name, its exit
+// status at the right and its first lines of output,
 // wrapped, over a "… +N lines" that shows the rest once pressed. A read is its file name after its muted folder, a
 // search its pattern, each with its detail at the right. A call of any other tool is its name and its main field, with a
 // chevron when a press on that line opens its other fields, its result's first lines and a long main field, all of it
@@ -86,7 +87,7 @@ const MAIN_FITS = 40;
 /** The most characters of a main value that a closed line draws, with "…" after them. */
 const LINE_SHOWN = 200;
 /** The least width of an open call's wrapped value, in pixels, which a long name is cut to leave. */
-const OPEN_VALUE_LEAST = 120;
+export const OPEN_VALUE_LEAST = 120;
 
 /** A run of monospace text in the env's code font, on one line. */
 export function mono(env: ToolDrawEnv, text: string, color = "foreground"): Element {
@@ -95,7 +96,7 @@ export function mono(env: ToolDrawEnv, text: string, color = "foreground"): Elem
 }
 
 /** Monospace text that ends in "…" when the space left is too narrow for it. */
-export const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element =>
+const clipped = (env: ToolDrawEnv, text: string, color = "foreground"): Element =>
   mono(env, text, color).min_w(0).truncate();
 
 /** "+N lines", the count after the "…" of something cut; of another noun, "+N links". */
@@ -207,15 +208,15 @@ export const opensUp = ({ result }: ToolCallRow, content: FieldsContent): boolea
   (content.hidesResult !== true && result !== undefined && !result.failed && holdsText(result.text));
 
 /**
- * The links of a call that was opened, in the look's box, over "… +N links" while some are hidden.
+ * The links of a call that was opened, over "… +N links" while some are hidden.
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call.
  * @param {{ links: readonly CallLink[] | undefined, box: (lines: Element[]) => Element, indent: number }} drawn - The
- *   call's links, the look's box for their lines, and how far the count sits in, in pixels.
+ *   call's links, the box for their lines, and how far the count sits in, in pixels.
  * @returns {Element[]} The box and the count; nothing for a call with no links.
  */
-export function linksUnder(
+function linksUnder(
   env: ToolDrawEnv,
   row: ToolCallRow,
   {
@@ -232,7 +233,8 @@ export function linksUnder(
 }
 
 /** What a closed line draws of a long text: its first characters, with "…" after them. */
-const shownClosed = (text: string): string => (text.length > LINE_SHOWN ? `${text.slice(0, LINE_SHOWN)}…` : text);
+export const shownClosed = (text: string): string =>
+  text.length > LINE_SHOWN ? `${text.slice(0, LINE_SHOWN)}…` : text;
 
 /** A main value on its line: its start, cut at the right edge, while closed; all of it, wrapped, once open. */
 function mainValue(env: ToolDrawEnv, main: string, open: boolean): Element {
@@ -253,34 +255,32 @@ function codeLine(env: ToolDrawEnv, line: string, open: boolean): Element {
   return open ? mono(env, text).whitespace_normal() : clipped(env, shownClosed(text));
 }
 
+/** A program's lines and the "… +N lines" button as a look boxes them: what scrolls first, then what stands under it. */
+type CodeBox = (lines: Element[], more: Element[]) => readonly [Element, ...Element[]];
+
 /**
- * The lines of a call's program, in the look's box that scrolls past a height, over "… +N lines" while some are hidden.
+ * The lines of a call's program, in the look's box that scrolls past a height, with "… +N lines" while some are hidden.
  * Only the lines shown are drawn.
  *
  * @param {ToolDrawEnv} env - The colors, the code font and the rows kept open.
  * @param {ToolCallRow} row - The call.
- * @param {{ code: CallCode | undefined, open: boolean, box: (lines: Element[]) => Element, indent: number }} drawn - The
- *   call's program, whether the call is open, the look's box for the lines, and how far the count sits in, in pixels.
- * @returns {Element[]} The box and the count; nothing for a call with no program.
+ * @param {{ code: CallCode | undefined, open: boolean, box: CodeBox, indent: number }} drawn - The call's program,
+ *   whether the call is open, the look's box for the lines and the count, and how far the count sits in, in pixels.
+ * @returns {Element[]} The box and what stands under it; nothing for a call with no program.
  */
 export function codeUnder(
   env: ToolDrawEnv,
   row: ToolCallRow,
-  {
-    code,
-    open,
-    box,
-    indent,
-  }: { code: CallCode | undefined; open: boolean; box: (lines: Element[]) => Element; indent: number },
+  { code, open, box, indent }: { code: CallCode | undefined; open: boolean; box: CodeBox; indent: number },
 ): Element[] {
   if (code === undefined) return [];
   const fold = codeFold(row);
   const lines = env.disclosure.isOpen(fold) ? [...code.head, ...code.rest] : code.head;
-  const drawn = box(lines.map((line) => codeLine(env, line, open)));
-  return [
-    scrollBox(`${row.id}-code`, drawn, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.input }),
-    ...showMore(env, fold, code.more, indent),
-  ];
+  const [scrolled, ...under] = box(
+    lines.map((line) => codeLine(env, line, open)),
+    showMore(env, fold, code.more, indent),
+  );
+  return [scrollBox(`${row.id}-code`, scrolled, { most: OUTPUT_MAX_HEIGHT, scroll: env.scrolls?.input }), ...under];
 }
 
 /**
@@ -302,17 +302,21 @@ export function pressedToOpen(env: ToolDrawEnv, row: ToolCallRow, line: Element)
 /**
  * A box as tall as one line of a call's text that holds `thing` at its middle, so that it stands beside the first line of a
  * value wrapped over several. The space in it takes no width and only gives the box that height.
+ *
+ * @param {ToolDrawEnv} env - The colors and the code font.
+ * @param {Element} thing - What stands beside the line.
+ * @returns {Element} The box.
  */
-const besideFirstLine = (env: ToolDrawEnv, thing: Element): Element =>
+export const besideFirstLine = (env: ToolDrawEnv, thing: Element): Element =>
   h_flex().items_center().flex_shrink_0().child(mono(env, " ").w(0).overflow_hidden()).child(thing);
 
-/** What the line of a call of fields holds: each look gives its own mark and name. */
+/** What the line of a call of fields holds. */
 type FieldsLine = {
-  /** The call's mark or icon, before the name. */
+  /** The call's mark, before the name. */
   lead: Element;
   name: Element;
   main: string | undefined;
-  /** What came back, in the look's own text; absent when there is nothing to say. */
+  /** What came back; absent when there is nothing to say. */
   detail: Element | undefined;
   opens: boolean;
   open: boolean;
@@ -324,11 +328,11 @@ type FieldsLine = {
  * detail stand beside the first line of the value.
  *
  * @param {ToolDrawEnv} env - The colors and the code font.
- * @param {number} gap - The look's room between the line's parts, in pixels.
+ * @param {number} gap - The room between the line's parts, in pixels.
  * @param {FieldsLine} parts - The mark, the name, the main value, the detail and whether the line opens and stands open.
  * @returns {Element} The line.
  */
-export function fieldsLine(env: ToolDrawEnv, gap: number, parts: FieldsLine): Element {
+function fieldsLine(env: ToolDrawEnv, gap: number, parts: FieldsLine): Element {
   const { lead, name, main, detail, opens, open } = parts;
   const wraps = open && main !== undefined;
   const side = (thing: Element): Element => (wraps ? besideFirstLine(env, thing) : thing);
@@ -402,7 +406,12 @@ function fieldsCall(env: ToolDrawEnv, row: ToolCallRow, content: FieldsContent):
   const indented = (lines: Element[]): Element => v_flex().w_full().pl(INDENT).gap(0).children(lines);
   return [
     opens ? pressedToOpen(env, row, line) : line,
-    ...codeUnder(env, row, { code: content.code, open, box: indented, indent: INDENT }),
+    ...codeUnder(env, row, {
+      code: content.code,
+      open,
+      box: (lines, more) => [indented(lines), ...more],
+      indent: INDENT,
+    }),
     ...fieldsAndResult(env, row, content, open),
   ];
 }
@@ -425,7 +434,8 @@ export function drawToolCall(env: ToolDrawEnv, row: ToolCallRow): Element {
   switch (content.kind) {
     case "command": {
       const status = content.status === undefined ? [] : [mono(env, content.status, "dim")];
-      return column.child(nameLine(env, row, row.name, [], status)).child(
+      const about = content.about === undefined ? [] : [clipped(env, shownClosed(content.about), "muted")];
+      return column.child(nameLine(env, row, row.name, about, status)).child(
         h_flex()
           .w_full()
           .pl(INDENT)
