@@ -513,16 +513,25 @@ function workedRow(turn: Turn, id: string, folded: readonly FoldedRow[]): Worked
 }
 
 /**
- * Where a finished turn's work ends: before its last text, or, when it said nothing, after its last tool group. What
- * follows stays visible.
+ * Where a finished turn's work ends: before its last text, or, when it said nothing, before the notice that the person
+ * stopped it or after its last tool group, whichever comes first. What follows, as a command the person ran after a stop,
+ * stays visible.
  */
-function foldEnd(entries: readonly FoldedRow[]): number {
+function foldEnd(entries: readonly FoldedRow[], items: readonly TurnItem[]): number {
   const text = lastIndexOf(entries, (entry) => entry.kind === "agent-text");
-  return text >= 0 ? text : lastIndexOf(entries, (entry) => entry.kind !== "notice") + 1;
+  if (text >= 0) return text;
+  const afterWork = lastIndexOf(entries, (entry) => entry.kind !== "notice") + 1;
+  const stop = items[lastIndexOf(items, (item) => item.kind === "notice" && item.reason === "interrupted")];
+  return stop === undefined
+    ? afterWork
+    : Math.min(
+        afterWork,
+        lastIndexOf(entries, (entry) => entry.id === stop.id),
+      );
 }
 
 /** The index of the last entry the test accepts; -1 when none. */
-function lastIndexOf(entries: readonly FoldedRow[], accepts: (entry: FoldedRow) => boolean): number {
+function lastIndexOf<Entry>(entries: readonly Entry[], accepts: (entry: Entry) => boolean): number {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index];
     if (entry !== undefined && accepts(entry)) return index;
@@ -544,7 +553,7 @@ function turnRows(turn: Turn, shown: ToolCallsShown): TurnRows {
   if (person !== undefined)
     rows.push({ kind: "person", id: person.id, text: textOf(person.body), images: person.images });
   if (!turn.finished || shown === "open") return { id: turn.id, rows: [...rows, ...entries] };
-  const end = foldEnd(entries);
+  const end = foldEnd(entries, turn.items);
   const work = entries.slice(0, end);
   const folded = work.filter((entry) => !staysInSight(entry));
   if (folded.length > 0) rows.push(workedRow(turn, person?.id ?? turn.id, folded));

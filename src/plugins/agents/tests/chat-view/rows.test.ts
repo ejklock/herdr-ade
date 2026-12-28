@@ -604,6 +604,18 @@ describe("a finished turn", () => {
     assert.deepEqual(rows.rows[2], { kind: "notice", id: "n1", text: "Interrupted by the person" });
   });
 
+  it("keeps the stop and what the person ran after it in sight, when the turn said nothing", () => {
+    const stop = notice("n1", "interrupted", "Interrupted");
+    const ranAfter = rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Bash"), stop, call("c2", "Bash")]));
+    assert.deepEqual(kinds(ranAfter.rows), ["person", "worked", "notice", "tool-group"]);
+    assert.deepEqual(kinds(worked(ranAfter).rows), ["tool-group"]);
+    const compacted = notice("n0", "compaction", "");
+    const shorter = rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Bash"), compacted, stop]));
+    assert.deepEqual(kinds(shorter.rows), ["person", "worked", "notice", "notice"]);
+    const goesOn = rowsOfTurn(turnOf([person("p1", "go"), call("c1", "Bash"), compacted, call("c2", "Bash")]));
+    assert.deepEqual(kinds(goesOn.rows), ["person", "worked"]);
+  });
+
   it("names a notice that carries no text by its reason", () => {
     const rows = rowsOfTurn(turnOf([person("p1", "go"), say("a1", "ok"), notice("n1", "compaction", "")]));
     assert.deepEqual(rows.rows[2], { kind: "notice", id: "n1", text: "Conversation compacted" });
