@@ -164,9 +164,10 @@ export type KeyboardAsks = {
 };
 
 /**
- * What reaches the asks for the keyboard: a click anywhere in the chat, a frame that is to give the keyboard for the ask
- * of a number that waited, which drew what holds it or, for a click's, a conversation, that the ask of a number was
- * applied, and that what stood in place of the pane and was left had the keyboard.
+ * What reaches the asks for the keyboard: a press in the chat outside its messages or a plain click in them, a frame that
+ * is to give the keyboard for the ask of a number that waited, which drew what holds it or, for a click's, a
+ * conversation, that the ask of a number was applied, and that what stood in place of the pane and was left had the
+ * keyboard.
  */
 export type KeyboardMsg =
   | { readonly type: "asked" }

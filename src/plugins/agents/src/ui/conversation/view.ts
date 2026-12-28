@@ -39,27 +39,36 @@ function content(draw: ChatDraw): Element {
   return model.subAgent.pinned === undefined ? drawMainConversation(draw, view) : message(unnamed(view));
 }
 
-/** What the root tells: the chat's sizes, Esc, and a click anywhere in it. */
-const rootEvents = ({ frame, focusWatch, presses }: ChatHandles): RootEvents => ({
-  // From the first size on the chat follows its terminal. The program is told of each and takes the first, after which the
-  // content, drawn at its start, moves to its place.
-  sized: () => {
-    if (!frame.laidOut) {
-      frame.laidOut = true;
-      // The pane focused at the first draw is likely this copy's: Herdr focuses a pane it just split.
+/** What the root tells: the chat's sizes, Esc, and the mouse going down and up. */
+const rootEvents = ({ frame, focusWatch, presses, rowPress }: ChatHandles): RootEvents => {
+  // Asks for the keyboard, so Esc and typing then reach the chat.
+  const ask = (): void => frame.send({ type: "keyboard", msg: { type: "asked" } });
+  return {
+    // From the first size on the chat follows its terminal. The program is told of each and takes the first, after which
+    // the content, drawn at its start, moves to its place.
+    sized: () => {
+      if (!frame.laidOut) {
+        frame.laidOut = true;
+        // The pane focused at the first draw is likely this copy's: Herdr focuses a pane it just split.
+        focusWatch.noteLikely(Date.now());
+      }
+      frame.send({ type: "appEvent", msg: { type: "laidOut" } });
+    },
+    keyDown: (keystroke) => {
+      if (keystroke === "escape") presses.escape();
+    },
+    // A press in the messages asks at its release, once it is known whether it selected anything. One anywhere else asks
+    // at once, so that a menu its click opens does not lose the keyboard to a later ask.
+    pressed: () => {
+      if (!rowPress.takeRootDown()) ask();
+      // The pane the press lands on is likely this copy's.
       focusWatch.noteLikely(Date.now());
-    }
-    frame.send({ type: "appEvent", msg: { type: "laidOut" } });
-  },
-  keyDown: (keystroke) => {
-    if (keystroke === "escape") presses.escape();
-  },
-  // A click anywhere in the chat asks for the keyboard, so Esc then reaches the chat; the pane it lands on is likely this copy's.
-  clicked: () => {
-    frame.send({ type: "keyboard", msg: { type: "asked" } });
-    focusWatch.noteLikely(Date.now());
-  },
-});
+    },
+    released: (release) => {
+      if (rowPress.release(release)) ask();
+    },
+  };
+};
 
 /**
  * Draws the conversation the model holds. It calls nothing of the session that starts work.

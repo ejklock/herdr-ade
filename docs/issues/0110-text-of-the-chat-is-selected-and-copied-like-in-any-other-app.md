@@ -2,7 +2,7 @@
 type: Issue
 title: Text of the chat is selected and copied like in any other app
 description: The copy key does nothing on text selected in the chat, because the click gives the keyboard to the message field; it is fixed, messages become selectable and the rest gets copy buttons.
-status: open
+status: in-progress
 timestamp: 2026-12-28T14:39:10Z
 ---
 
@@ -37,7 +37,7 @@ The cause, proved by removing one line of the installed mod: a click anywhere in
 
 ### Plan
 
-- S1: the copy key copies what is selected, and a click that selects nothing gives the message field the keyboard (A1, A2) | files: src/plugins/agents/src/ui/conversation/, its tests | after: none | proof: a new case in the plugin's conversation tests, and the drag and copy of the Measured section run again in the real app
+- S1: the copy key copies what is selected, and a click that selects nothing gives the message field the keyboard (A1, A2) | files: src/plugins/agents/src/ui/conversation/, src/plugins/agents/src/adapters/keyboard.ts, src/plugins/agents/src/roles/conversation.ts, its tests | after: none | proof: passed 2026-12-28, `node --test src/plugins/agents/tests/ui/conversation/selection-keyboard.test.ts`, and the drags, clicks and copies of the Measured section run in Herdr 0.1.21 on Linux, alone and beside a terminal
 - S2: a selection outlives a new turn (A3) | files: src/plugins/agents/src/ui/conversation/ | after: S1 | proof: as S1, with a turn that arrives while text is selected
 - S3: a person's message can be selected (A4) | files: src/plugins/agents/src/ui/conversation/view/draw.ts | after: S1 | proof: as S1
 - S4: a copy button on every block of code, a command, a result and a change (A5) | files: src/plugins/agents/src/ui/conversation/view/ | after: S3, and the "Cards" and "Terminal" slices of issue 0109, which redraw the same lines | proof: the plugin's conversation tests, and shots of both looks

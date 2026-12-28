@@ -1,5 +1,6 @@
 // The adapters of the keyboard's commands, over a focus that is a fake and the watch the chat view holds: an ask is given
-// once, a press that moved the keyboard since it was sent overtakes it, and a focus that throws leaves it to be given.
+// once, a press that moved the keyboard since it was sent overtakes it, a selection in the messages that keeps the keyboard
+// ends it, and a focus that throws leaves it to be given.
 // One tied to a pane moves nothing while the focus is away from that pane, and still waits to be given. The sub-agent's view
 // that was left says whether it had the keyboard, and moves nothing.
 import { describe, it } from "node:test";
@@ -17,8 +18,13 @@ function mounted() {
     onView: false,
   };
   const host: { focus: HostFocus | null; broken: string | undefined } = { focus: null, broken: undefined };
+  const selection: { keeps: boolean; broken: string | undefined } = { keeps: false, broken: undefined };
   const watch = new KeyboardWatch();
   const deps: KeyboardDeps = {
+    selectionKeepsKeyboard: () => {
+      if (selection.broken !== undefined) throw new Error(selection.broken);
+      return selection.keeps;
+    },
     focusHolder: () => {
       if (focus.broken !== undefined) throw new Error(focus.broken);
       focus.given += 1;
@@ -37,7 +43,7 @@ function mounted() {
   const adapters = keyboardAdapters(deps);
   const give = (seq: number, tiedPane?: string) => adapters["keyboard.give"]({ type: "keyboard.give", seq, tiedPane });
   const viewLeft = () => adapters["keyboard.viewLeft"]({ type: "keyboard.viewLeft" });
-  return { deps, give, viewLeft, watch, focus, host, lines };
+  return { deps, give, viewLeft, watch, focus, host, selection, lines };
 }
 
 const applied = (seq: number) => ({ type: "keyboard", msg: { type: "applied", seq } });
@@ -92,6 +98,29 @@ describe("the ask for the keyboard that a draw sent", () => {
       give(3);
       assert.equal(focus.given, 1);
     }
+  });
+
+  it("moves nothing while a selection keeps the keyboard, and is over: answered as applied and not sent again", () => {
+    const { give, watch, focus, selection, lines } = mounted();
+    watch.due(2, true);
+    selection.keeps = true;
+    assert.deepEqual(give(2), applied(2));
+    assert.equal(focus.given, 0);
+    assert.equal(watch.due(2, true), undefined, "a later draw sends it again");
+
+    selection.keeps = false;
+    assert.deepEqual(give(2), applied(2));
+    assert.equal(focus.given, 0);
+    assert.deepEqual(lines, []);
+  });
+
+  it("is given when whether a selection keeps the keyboard cannot be read, and the reason is written", () => {
+    const { give, watch, focus, selection, lines } = mounted();
+    watch.due(2, true);
+    selection.broken = "released";
+    assert.deepEqual(give(2), applied(2));
+    assert.equal(focus.given, 1);
+    assert.deepEqual(lines, ['The command "keyboard.give" failed: Error: released']);
   });
 
   it("stays to be given when the focus cannot move, and nothing is thrown or answered", () => {

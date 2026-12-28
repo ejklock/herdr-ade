@@ -160,6 +160,19 @@ export function focusIsAway(own: string, focus: HostFocus | null | undefined): b
   return typeof focus?.terminal === "string";
 }
 
+/**
+ * Whether a look finds that the focus left the pane the copy holds. A look that carries a press in the chat finds no such
+ * thing, since it may still read the pane the focus is coming from.
+ *
+ * @param {string | undefined} own - The pane the copy holds; undefined while it knows none, which the focus cannot leave.
+ * @param {PaneLook} look - The look.
+ * @returns {boolean} True when the focus is on another pane or on a terminal in no pane.
+ */
+export function focusLeftPane(own: string | undefined, { focused, terminalInNoPane, likelyAt }: PaneLook): boolean {
+  if (own === undefined || likelyAt !== undefined) return false;
+  return focusIsAway(own, { pane: focused, terminal: terminalInNoPane });
+}
+
 /** The state with a new proof, which a likely one is not while a sure one still counts. */
 function proved(model: OwnPaneModel, kind: Exclude<PaneProof, "none">, at: number): OwnPaneModel {
   if (kind === "likely" && model.proof?.kind === "sure" && at < model.proof.until) return model;

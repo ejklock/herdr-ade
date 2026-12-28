@@ -28,7 +28,7 @@
 * [0105 — Every agent adapter is built from one kit of shared parts](0105-every-agent-adapter-is-built-from-one-kit-of-shared-parts.md) - open
 * [0106 — Every agent Herdr knows gets a chat and its usage](0106-every-agent-herdr-knows-gets-a-chat-and-its-usage.md) - open
 * [0109 — Each tool call of the chat says what it did in one line](0109-each-tool-call-of-the-chat-says-what-it-did-in-one-line.md) - in-progress
-* [0110 — Text of the chat is selected and copied like in any other app](0110-text-of-the-chat-is-selected-and-copied-like-in-any-other-app.md) - open
+* [0110 — Text of the chat is selected and copied like in any other app](0110-text-of-the-chat-is-selected-and-copied-like-in-any-other-app.md) - in-progress
 * [0111 — The frame-time bench measures the chat as it is drawn today](0111-the-frame-time-bench-measures-the-chat-as-it-is-drawn-today.md) - open
 
 ## Closed

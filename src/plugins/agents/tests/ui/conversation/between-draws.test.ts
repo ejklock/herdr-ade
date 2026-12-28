@@ -44,21 +44,29 @@ const REQUESTED: Partial<Model> = {
 function made(held?: string) {
   const frame = new DrawnFrame();
   const asks = new KeyboardWatch();
-  const now: { held: string | undefined; state: SessionState; settle: SettleField | undefined } = {
+  const now: { held: string | undefined; state: SessionState; settle: SettleField | undefined; refuses: boolean } = {
     held,
     state: CONVERSATION,
     settle: undefined,
+    refuses: false,
   };
   const sent: Msg[] = [];
   const focused: KeyboardHolder[] = [];
   const asked: unknown[][] = [];
-  const taking = (holder: KeyboardHolder) => ({ focus: () => void focused.push(holder) });
+  const told: (KeyboardHolder | undefined)[] = [];
+  const taking = (holder: KeyboardHolder) => ({
+    focus: () => {
+      if (now.refuses) throw new Error("released");
+      focused.push(holder);
+    },
+  });
   const lists: StatusLists = {
     agents: [{ address: "t1", status: "working", program: { name: "Claude Code" } }],
     panes: [],
     terminals: [],
   } as unknown as StatusLists;
   const between = betweenDraws({
+    keyboardGiven: () => void told.push(focused.at(-1)),
     frame,
     asks,
     session: { state: () => now.state },
@@ -86,7 +94,7 @@ function made(held?: string) {
     },
   });
   const draw = (model: Model): void => frame.begin(model, (msg) => void sent.push(msg), false);
-  return { frame, asks, now, sent, focused, asked, between, draw };
+  return { frame, asks, now, sent, focused, told, asked, between, draw };
 }
 
 describe("the terminal a press acts on", () => {
@@ -160,9 +168,25 @@ describe("what takes the keyboard", () => {
     });
 
   it("is nothing before the first draw", () => {
-    const { between, focused } = made();
+    const { between, focused, told } = made();
     between.focusHolder();
-    assert.deepEqual(focused, []);
+    assert.deepEqual([focused, told], [[], []]);
+  });
+
+  it("is told as given once it has the keyboard, at each give and at the choice of a sub-agent", () => {
+    const { between, draw, told } = made();
+    draw(chat(inPane(undefined)));
+    between.focusHolder();
+    between.choose("a");
+    assert.deepEqual(told, ["field", "pane"]);
+  });
+
+  it("is not told as given when giving it throws", () => {
+    const { between, draw, now, told } = made();
+    draw(chat());
+    now.refuses = true;
+    assert.throws(() => between.focusHolder(), /released/);
+    assert.deepEqual(told, []);
   });
 });
 

@@ -16,17 +16,20 @@ import type { DrawnRows } from "#ui/conversation/drawn-rows.ts";
 import type { MeasuredSizes } from "#ui/conversation/measured-sizes.ts";
 import type { ScrollAreas } from "#ui/conversation/view/areas.ts";
 import type { Presses } from "#ui/conversation/view/presses.ts";
+import type { RowPress } from "#ui/conversation/view/row-press.ts";
 
 /**
  * The places the chat's keyboard can be, made by the view that mounts the program, which releases them as it closes: the
- * input card's field, the handles of the completion menu's wrapper, of a sub-agent's view in place of the pane and of the
- * request card, and the field for the person's own words.
+ * input card's field, the handles of the completion menu's wrapper, of a sub-agent's view in place of the pane, of the
+ * request card and of the message area, which holds it for a selection begun beside a text, and the field for the person's
+ * own words.
  */
 export type KeyboardHandles = {
   readonly field: ComposerFieldHandle;
   readonly menu: FocusHandle;
   readonly pane: FocusHandle;
   readonly request: FocusHandle;
+  readonly rows: FocusHandle;
   readonly ownField: TextareaState;
 };
 
@@ -43,6 +46,8 @@ export type ChatHandles = {
   readonly clocks: ClockSlots<ClockEntity>;
   /** The small views of the tool calls, the changes to files and the shell fences, so a draw of the chat only mounts them. */
   readonly blocks: BlockSlots<BlockEntity, Element, BlockScrolls>;
+  /** The press in the message area that waits for its release. */
+  readonly rowPress: RowPress;
   /** Where a click and the first layout are noted for the next look at the focus. */
   readonly focusWatch: Pick<FocusWatch, "noteLikely">;
   readonly rows: DrawnRows;

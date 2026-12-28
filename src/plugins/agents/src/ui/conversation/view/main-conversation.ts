@@ -11,6 +11,7 @@ import {
   drawChosen,
   drawHeader,
   drawLatest,
+  drawMessageArea,
   drawNotice,
   quietLine,
   SIDE_PADDING,
@@ -93,7 +94,7 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
  */
 export function drawMainConversation(draw: ChatDraw, view: Conversation): Element {
   const { model, palette, width, chat } = draw;
-  const { areas, frame } = draw.handles;
+  const { areas, frame, keyboard, rowPress } = draw.handles;
   const chrome = chromeEnv(draw);
   const input = inputParts(draw);
   const area = turnsArea(draw, view);
@@ -104,11 +105,7 @@ export function drawMainConversation(draw: ChatDraw, view: Conversation): Elemen
     .children(view.choice === "made" ? [drawChosen(chrome)] : [])
     .children(view.notice === undefined ? [] : [drawNotice(palette, view.notice)])
     .child(
-      v_flex()
-        .relative()
-        .flex_1()
-        .min_h(0)
-        .child(area)
+      drawMessageArea(area, { rowPress, focus: keyboard.rows })
         // Heard here once the area moved: the turns that came near the screen are then in the very next frame, where the
         // chat's next look, up to 100 ms away, would leave a fast scroll on a space for a moment.
         .on_scroll_wheel((_event, cx) => {

@@ -1,8 +1,8 @@
-// The frame around the chat's content, as functions of the model: the root, which tells of the chat's size, its keys and its
-// clicks; what the chat says while it has no conversation to draw; the header over a conversation, with the way back to the
-// terminal; and the Latest button over the rows.
+// The frame around the chat's content, as functions of the model: the root, which tells of the chat's size, its keys and the
+// mouse going down and up on it; the message area of a conversation; what the chat says while it has no conversation to
+// draw; the header over a conversation, with the way back to the terminal; and the Latest button over the rows.
 import { div, svg } from "gpui-kit";
-import type { Element } from "gpui-kit";
+import type { Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
 import { Button, h_flex, v_flex } from "gpui-base";
 import { ENTER, ENTER_RISE, STATUS_PULSE, type Palette } from "@herdr-ade/look";
 import type { SessionState } from "#chat-view/session.ts";
@@ -10,6 +10,7 @@ import type { ChatState, Status } from "#chat-view/state.ts";
 import type { ColumnWidth } from "#kernel/options.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
 import { drawChoices, type ChoicesEnv } from "#ui/conversation/view/draw-choices.ts";
+import type { RowPress } from "#ui/conversation/view/row-press.ts";
 import { drawProgramIcon, type ProgramIcon } from "#ui/program-icon.ts";
 
 /** The space between the chat's sides and what it draws. */
@@ -31,11 +32,15 @@ type Unlinked = Extract<ChatState, { kind: "unlinked" }>;
 /** What the frame is drawn with: the colors and the way to send the program a press. */
 export type ChromeEnv = { readonly palette: Palette; readonly send: (msg: Msg) => void };
 
-/** What the root tells: that the chat was given a size, a key pressed anywhere in it and a click anywhere in it. */
+/**
+ * What the root tells: that the chat was given a size, a key pressed anywhere in it, the mouse going down anywhere in it
+ * and its release anywhere in the window.
+ */
 export type RootEvents = {
   readonly sized: () => void;
   readonly keyDown: (keystroke: string) => void;
-  readonly clicked: () => void;
+  readonly pressed: () => void;
+  readonly released: (release: MouseButtonEvent) => void;
 };
 
 /**
@@ -60,7 +65,8 @@ export function drawRoot(
     .text_color(palette.get("foreground"))
     .on_size_change(() => events.sized())
     .on_key_down((event) => events.keyDown(event.keystroke))
-    .on_mouse_down("left", () => events.clicked())
+    .on_mouse_down("left", () => events.pressed())
+    .on_window_mouse_up("left", (release) => events.released(release))
     .child(
       v_flex()
         .id("chat-content")
@@ -73,6 +79,33 @@ export function drawRoot(
         .transition("top", ENTER)
         .child(content),
     );
+}
+
+/** Where a press in the message area is remembered, and the handle the area holds the keyboard on. */
+export type MessageAreaEnv = {
+  readonly rowPress: Pick<RowPress, "down">;
+  /** Undefined where what stands around the area holds the keyboard. */
+  readonly focus: FocusHandle | undefined;
+};
+
+/**
+ * The message area of a conversation, around the scroll area of its rows. The kit gives the handle it tracks the focus on
+ * a press in it that lands beside a text, which takes the focus itself otherwise, so the copy key finds a holder in the
+ * chat whatever the drag began on.
+ *
+ * @param {Element} rows - The rows' scroll area.
+ * @param {MessageAreaEnv} env - What hears a press, and the handle.
+ * @returns {Element} The area, which takes what else stands over the rows as further children.
+ */
+export function drawMessageArea(rows: Element, { rowPress, focus }: MessageAreaEnv): Element {
+  const area = v_flex()
+    .id("chat-rows")
+    .relative()
+    .flex_1()
+    .min_h(0)
+    .on_mouse_down("left", (press) => rowPress.down(press))
+    .child(rows);
+  return focus === undefined ? area : area.track_focus(focus);
 }
 
 /** A line in the small, muted type: a hint, or what stands where rows would be. */
