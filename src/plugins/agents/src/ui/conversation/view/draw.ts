@@ -3,7 +3,7 @@
 // open and close by height, and a change to a file, drawn open. A group's header is the terminal's: a chevron that
 // turns when the group opens, its label and the names of its tools in the code font, the names cut with "…", and its
 // state at the right. draw-tools.ts draws the calls and the changes in the terminal's look, draw-cards.ts in the cards
-// look the person chose in Settings > Look (env.look), which also gives the person's bubble the accent color and puts a
+// look the person chose in Settings > Look (env.look), which also squares a corner of the person's bubble and puts a
 // group in a rounded card. `#ui/images/view/draw-images.ts` draws the images of a message and of a tool's result. The
 // rows of messages that wait for the agent's turn to end are drawn here, with their Edit, Remove and Send now. It holds
 // no state of its own: the view passes in what is open and what was measured.
@@ -46,7 +46,6 @@ import {
   CARD_CALL_GAP,
   CARD_HEADER_HEIGHT,
   CARD_INSET,
-  accentBubble,
   drawCardsEdit,
   drawCardsToolCall,
   groupCard,
@@ -67,9 +66,9 @@ import type { BlockDraw } from "#ui/blocks/slots.ts";
 const BODY_TEXT = 14;
 const LABEL_TEXT = 12;
 const BUBBLE_RADIUS = 18;
+const BUBBLE_TAIL = 6;
 const BUBBLE_FREE_SIDE = 48;
 const PENDING_LABEL = "Sending…";
-const PENDING_OPACITY = 0.7;
 const TOOL_ROW_HEIGHT = 32;
 const WORKED_ROW_HEIGHT = 28;
 const TOOL_INDENT = 22;
@@ -139,15 +138,19 @@ function blockOf(
 const muted = (env: DrawEnv, text: string, size = LABEL_TEXT): Element =>
   div().text_size(size).text_color(env.palette.get("muted")).child(text);
 
-/** The box of a person's message in the env's look: on the raised color in the terminal's, on the accent in the cards look. */
+/**
+ * The box of a person's message, on the raised color: what Herdr draws over selected text, which a mod cannot change, does
+ * not read on the accent of a dark theme. The cards look squares one corner, as a speech bubble's tail.
+ */
 function bubbleBox(env: DrawEnv): Element {
   const box = v_flex()
     .max_w("100%")
     .gap(SPACE.small - SPACE.hair)
     .px(SPACE.large - SPACE.hair)
     .py(SPACE.small + SPACE.hair)
-    .rounded(BUBBLE_RADIUS);
-  return env.look === "cards" ? accentBubble(env.palette, box) : box.bg(env.palette.get("raised"));
+    .rounded(BUBBLE_RADIUS)
+    .bg(env.palette.get("raised"));
+  return env.look === "cards" ? box.rounded_br(BUBBLE_TAIL) : box;
 }
 
 /** Each person's text as the Markdown that shows it: a message of 65,000 characters took 20 ms to write at each draw. */
@@ -166,7 +169,7 @@ function personText(env: DrawEnv, row: PersonRow): Element {
   return TextView.markdown(`person-text-${id}`, typedText(row))
     .raw_html(false)
     .text_size(BODY_TEXT)
-    .text_color(env.palette.get(env.look === "cards" ? "accent_foreground" : "foreground"))
+    .text_color(env.palette.get("foreground"))
     .selectable(true);
 }
 
@@ -185,17 +188,9 @@ function person(env: DrawEnv, row: PersonRow): Element {
  * arrived does.
  */
 export function drawPending(env: DrawEnv, message: PendingMessage): Element {
-  // On the accent, the muted color would not read: the cards look fades the whole bubble instead.
-  const cards = env.look === "cards";
-  const ink = cards ? "accent_foreground" : "muted";
   const bubble = bubbleBox(env)
-    .opacity(cards ? PENDING_OPACITY : 1)
-    .child(div().text_size(BODY_TEXT).text_color(env.palette.get(ink)).child(message.text))
-    .children(
-      message.files.length === 0
-        ? []
-        : [muted(env, message.files.join(", "), SMALL_TEXT).text_color(env.palette.get(ink))],
-    );
+    .child(div().text_size(BODY_TEXT).text_color(env.palette.get("muted")).child(message.text))
+    .children(message.files.length === 0 ? [] : [muted(env, message.files.join(", "), SMALL_TEXT)]);
   const sending = v_flex()
     .items_end()
     .gap(SPACE.hair)

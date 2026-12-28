@@ -4,9 +4,9 @@
 // chevron at its end. Under the name stand a command's black block, and in sunken wells the fields and result of any
 // other call once opened, a program's first lines at once and a failed call's error; an opened call's links are small
 // cards in columns. A change to a file is a card whose header holds its tile, its file and its counts, over the lines the
-// terminal's look draws, on the background; the person's message is a bubble in the theme's accent color. The texts,
-// folds and "… +N lines" are draw-tools.ts's, so both looks read the same rows. The card, its first line, the tile and
-// the pill are also what `#ui/sub-agent/view/draw-subagents.ts` draws a sub-agent's row from in this look.
+// terminal's look draws, on the background. The texts, folds and "… +N lines" are draw-tools.ts's, so both looks read
+// the same rows. The card, its first line, the tile and the pill are also what `#ui/sub-agent/view/draw-subagents.ts`
+// draws a sub-agent's row from in this look.
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -52,7 +52,6 @@ const CARD_RADIUS = 12;
 const WELL_RADIUS = 8;
 const WELL_PAD_X = 10;
 const WELL_MARK_TOP = 8;
-const BUBBLE_TAIL = 6;
 const PAD_X = 12;
 const GAP = 8;
 const STACK = 6;
@@ -112,22 +111,6 @@ export const CARD_TITLE_LEFT = CARD_PAD_X + TILE + HEADER_GAP;
  * @returns {Color} The raised color, partly seen through.
  */
 export const hovered = (palette: Palette): Color => withAlpha(palette.get("raised"), HOVER_ALPHA);
-
-/**
- * The person's message as the cards look draws it: the bubble in the accent color, its text in the accent's own ink,
- * its corner by the free side squarer, as a speech bubble's tail.
- *
- * @param {Palette} palette - The theme's colors.
- * @param {Element} bubble - The bubble's box with its size and padding.
- * @returns {Element} The bubble, colored.
- */
-export function accentBubble(palette: Palette, bubble: Element): Element {
-  return bubble
-    .rounded_br(BUBBLE_TAIL)
-    .bg(palette.get("accent"))
-    .text_color(palette.get("accent_foreground"))
-    .shadow_sm();
-}
 
 /**
  * A box as a card of this look: rounded, bordered and faintly filled with the raised color.

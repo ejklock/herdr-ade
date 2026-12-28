@@ -40,9 +40,16 @@ describe("a person's message", () => {
       assert.equal(text?.args?.[1], "Fix \\*this\\* \\<b\\>\\\n&#32; in \\`a\\.ts\\`");
       assert.equal(argOf(text, "selectable"), true);
       assert.equal(argOf(text, "raw_html"), false);
-      // The bubble's own color for text: the kit gives a Markdown text the theme's whatever holds it.
-      const ink = argOf(text, "text_color");
-      assert.ok(ink !== undefined);
-      if (look === "cards") assert.equal(ink, argOf(bubble, "text_color"));
+      assert.notEqual(argOf(text, "text_color"), undefined);
     });
+
+  it("is in the same colors in both looks, which its selected text reads on", async () => {
+    const colors = async (look: "terminal" | "cards"): Promise<unknown[]> => {
+      const bubble = await bubbleOf("Fix this", look);
+      const [text] = every(bubble, (node) => node.tag === "TextView");
+      assert.ok(text !== undefined);
+      return [argOf(bubble, "bg"), argOf(text, "text_color")];
+    };
+    assert.deepEqual(await colors("cards"), await colors("terminal"));
+  });
 });
