@@ -50,8 +50,8 @@ import {
 import { appAdapters } from "#adapters/app.ts";
 import { keyboardAdapters, settleField, type KeyboardDeps } from "#adapters/keyboard.ts";
 import {
-  dropClaims,
   focusSource,
+  leaveClaims,
   onScreenReading,
   paneAdapters,
   paneReading,
@@ -346,7 +346,7 @@ export default class ChatView extends View {
    * draw is to give, if it is, and has the small views of the blocks match that draw; undefined for the hidden copy.
    */
   private afterDraw: (() => void) | undefined;
-  /** Drops what this copy claims of the panes; undefined for the hidden copy, which claims none. */
+  /** Leaves what this copy claims of the panes; undefined for the hidden copy, which claims none. */
   private leavePanes: (() => void) | undefined;
 
   override init(_props: unknown, cx: AsyncContext): void {
@@ -476,7 +476,7 @@ export default class ChatView extends View {
       setShared,
       report: (message) => log.write("chat-view", message),
     };
-    this.leavePanes = () => dropClaims(paneDeps, paneToken);
+    this.leavePanes = () => leaveClaims(claimReads, paneToken);
     // The session stops its follows before the areas its conversation is drawn in go.
     this.leaveConversation = () => {
       link.session.hide();
@@ -587,7 +587,7 @@ export default class ChatView extends View {
 
   /**
    * The loop stops first, with the sources of the session's and the composer's changes, so a late change reaches no
-   * listener of a copy being released, no claim is written after this copy's are dropped and no small view is made after
+   * listener of a copy being released, no claim is read or written after this copy left its own and no small view is made after
    * they are released. The hidden copy's look at the queues and the small views' timers stop next, once the program is closed and before
    * the session and the scroll areas go, so a release that throws leaves no timer running. The keyboard's handles are released last.
    */

@@ -254,6 +254,30 @@ describe("a watch that goes on from what an earlier one of the terminal told", (
     });
   }
 
+  it("shows nothing of the session before, its limits included, in one that has no transcript yet", async () => {
+    const rig = new Rig();
+    rig.bindings = [{ kind: "cant-tell", reason: "no transcript yet", sessionId: OTHER_SESSION }];
+    await rig.start(HERE, await toldIn(bound));
+    assert.deepEqual(
+      rig.published.map(({ model, context, tokens, costUsd, windows }) => [model, context, tokens, costUsd, windows]),
+      [[null, null, null, null, []]],
+    );
+    rig.watch?.close();
+  });
+
+  for (const [what, answer] of [
+    ["the same session has no transcript yet", { kind: "cant-tell", reason: "no transcript yet", sessionId: SESSION }],
+    ["the session cannot be asked about", { kind: "cant-tell", reason: "ssh: connection lost" }],
+  ] as const satisfies readonly (readonly [string, Binding])[])
+    it(`keeps the values while ${what}`, async () => {
+      const rig = new Rig();
+      rig.bindings = [answer];
+      await rig.start(HERE, await toldIn(bound));
+      await rig.clock.advance(30_000);
+      assert.deepEqual(rig.published, []);
+      rig.watch?.close();
+    });
+
   it("keeps the values of the session while their reads fail", async () => {
     const rig = new Rig();
     rig.readAnswers = [{ kind: "failed", message: "ssh: connection lost" }];

@@ -6,6 +6,9 @@
 /** How long a toggle may show no progress before a press starts another one anyway, in milliseconds. */
 export const STUCK_TOGGLE_MS = 30_000;
 
+/** How long after its last progress a toggle's next step is awaited as one that lands, in milliseconds. */
+const MOVING_MS = 1000;
+
 /**
  * What a press does: it starts a toggle with the id the lock gave it, or it does nothing; `overriddenAfter` is how long
  * the earlier toggle had shown no progress when this one starts over it.
@@ -66,6 +69,18 @@ export const progressed = (lock: ToggleLock, id: number, now: number): ToggleLoc
  */
 export const released = (lock: ToggleLock, id: number): ToggleLock =>
   lock.holder?.id === id ? { ...lock, holder: undefined } : lock;
+
+/**
+ * Whether the toggle that holds the lock made progress a moment ago, so its next step is about to land. One that waits
+ * longer, for a step that does not land or because its task stopped, is not on the move.
+ *
+ * @param {ToggleLock} lock - The lock.
+ * @param {number} now - The time now, in milliseconds.
+ * @returns {boolean} True for less than a second after the holder's last progress; false when none holds it, and for a clock set
+ *   back since.
+ */
+export const isMoving = ({ holder }: ToggleLock, now: number): boolean =>
+  holder !== undefined && now >= holder.progressAt && now - holder.progressAt < MOVING_MS;
 
 /**
  * Whether a toggle holds the lock.

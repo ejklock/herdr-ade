@@ -71,9 +71,9 @@ describe("publishing the wanted terminals' snapshots", () => {
       setShared: store.setShared,
       startWatch: watches.start,
     });
-    /** The chats on screen, with those open in tabs not shown. */
-    const reconcile = (wanted: UsageTarget[], hidden: string[] = []) =>
-      publisher.reconcile({ wanted, open: new Set([...wanted.map(({ terminal }) => terminal), ...hidden]) });
+    /** The chats on screen, with the terminals that are there and show no chat. */
+    const reconcile = (wanted: UsageTarget[], others: string[] = []) =>
+      publisher.reconcile({ wanted, listed: new Set([...wanted.map(({ terminal }) => terminal), ...others]) });
     return { store, watches, publisher, reconcile };
   };
 
@@ -106,7 +106,7 @@ describe("publishing the wanted terminals' snapshots", () => {
     );
   });
 
-  it("closes the watch of a terminal no longer wanted and removes its snapshot", () => {
+  it("closes the watch of a terminal that is gone and removes its snapshot", () => {
     const { store, watches, reconcile } = setUp();
     reconcile([target("t1"), target("t2")]);
     watches.started[0]?.publish(snapshot("t1"));
@@ -191,15 +191,17 @@ describe("publishing the wanted terminals' snapshots", () => {
     assert.deepEqual(store.values.get("usage.byTerminal"), { t1: snapshot("t1") });
   });
 
-  it("keeps the last snapshot of a chat in a tab not shown, with no watch running for it, until the chat closes", () => {
+  it("keeps the last snapshot of a terminal whose chat left the screen, with no watch running for it and no write, until the terminal goes", () => {
     const { store, watches, reconcile } = setUp();
     reconcile([target("t1")]);
     watches.started[0]?.publish(snapshot("t1"));
+    const sets = store.sets;
     reconcile([], ["t1"]);
     assert.equal(watches.started[0]?.closed, true);
     assert.deepEqual(store.values.get("usage.byTerminal"), { t1: snapshot("t1") });
     reconcile([target("t1")]);
     assert.deepEqual([watches.started.length, store.values.get("usage.byTerminal")], [2, { t1: snapshot("t1") }]);
+    assert.equal(store.sets, sets);
     reconcile([]);
     assert.deepEqual(store.values.get("usage.byTerminal"), {});
   });
@@ -215,6 +217,18 @@ describe("publishing the wanted terminals' snapshots", () => {
       watches.started.map(({ before }) => before),
       [undefined, { snapshot: snapshot("t1"), session: "s1" }, undefined],
     );
+  });
+
+  it("forgets what a terminal told once its chat comes back for another program or machine", () => {
+    for (const other of [target("t1", null, "codex"), target("t1", "box")]) {
+      const { store, watches, reconcile } = setUp();
+      reconcile([target("t1")]);
+      watches.started[0]?.publish(snapshot("t1"), "s1");
+      reconcile([], ["t1"]);
+      reconcile([other]);
+      assert.equal(watches.started[1]?.before, undefined);
+      assert.deepEqual(store.values.get("usage.byTerminal"), {});
+    }
   });
 
   it("goes on with a watch while Herdr names no program for its terminal, and starts none for one with no name", () => {

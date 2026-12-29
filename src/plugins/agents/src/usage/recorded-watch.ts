@@ -183,10 +183,12 @@ export class RecordedUsageWatch implements UsageWatch {
 
   /**
    * Whether an answer that names no transcript still says the terminal is no longer in the session followed: it names
-   * another session, or the helper looked and found none that is it. A failure to ask says neither.
+   * another session, or the helper looked and found none that is it. A failure to ask says neither. Before the watch
+   * followed any, an agent that named no session yet has left the one an earlier watch told of: it is in one with no message.
    */
-  private hasLeft({ sessionId, store }: Extract<Binding, { kind: "cant-tell" }>): boolean {
-    return sessionId === undefined ? store !== undefined : sessionId !== this.followed();
+  private hasLeft({ sessionId, store, mayBeEmpty }: Extract<Binding, { kind: "cant-tell" }>): boolean {
+    if (sessionId !== undefined) return sessionId !== this.followed();
+    return store !== undefined || (this.session === undefined && mayBeEmpty === true);
   }
 
   /** The session what is shown is of: the one followed, or the one an earlier watch told of while none is. */

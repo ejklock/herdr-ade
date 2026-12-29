@@ -3,7 +3,7 @@
 import type { Adapters } from "@herdr-ade/view-program";
 import type { HcRun } from "#bind/bind.ts";
 import { layoutArgs, linksOnMachine } from "#chat/layout-links.ts";
-import { PANE_BUTTONS_SHARED, paneButtons, type ButtonPane } from "#chat/pane-buttons.ts";
+import { buttonsShared, PANE_BUTTONS_SHARED, paneButtons, type ButtonPane } from "#chat/pane-buttons.ts";
 import type { FocusRow, PaneRow } from "#chat/pane-swap.ts";
 import type { MachineState } from "#chat/toggle-intent.ts";
 import { commandWaitLine, errorLine, linkedLine } from "#chat/toggle-log.ts";
@@ -94,6 +94,27 @@ async function hearCommands(
   }
 }
 
+/** The pane headers' chat buttons; undefined when every listed pane's is shared already. */
+function changedButtons(
+  host: ToggleHost,
+  memory: ToggleMemory,
+  panes: readonly ButtonPane[],
+): ReturnType<typeof paneButtons> | undefined {
+  const bound = host.keys();
+  const buttons = paneButtons(panes, memory.chats(), hasChatAdapter, (label) => tooltipOf(bound, label));
+  return buttonsShared(host.shared(PANE_BUTTONS_SHARED), buttons, panes) ? undefined : buttons;
+}
+
+/** Shares the pane headers' chat buttons when a listed pane's changed; a failure is logged, and the next look tries again. */
+function shareButtons(host: ToggleHost, memory: ToggleMemory): void {
+  try {
+    const buttons = changedButtons(host, memory, host.panes());
+    if (buttons !== undefined) host.setShared(PANE_BUTTONS_SHARED, buttons);
+  } catch (error) {
+    memory.failed(error);
+  }
+}
+
 /**
  * The toggle's side of Herdr for one instance of its block, with the memory that instance keeps.
  *
@@ -106,6 +127,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
   const focus = (): FocusRow | undefined => host.focused() ?? undefined;
   const say = (toggle: number | undefined, line: string): void =>
     host.log(toggle === undefined ? line : `#${toggle} ${line}`);
+
   const runner: RunnerHost = {
     panes: host.panes,
     focus,
@@ -114,14 +136,8 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     failed: (error) => reportFailure(host.notify, error, NEXT_WORKS),
     say,
     memory,
+    shareButtons: () => shareButtons(host, memory),
     splits: { last: undefined },
-  };
-
-  /** The pane headers' chat buttons; every mod redraws on a shared value's change, so undefined when they are shared already. */
-  const changedButtons = (panes: readonly ButtonPane[]): ReturnType<typeof paneButtons> | undefined => {
-    const bound = host.keys();
-    const buttons = paneButtons(panes, memory.chats(), hasChatAdapter, (label) => tooltipOf(bound, label));
-    return JSON.stringify(host.shared(PANE_BUTTONS_SHARED) ?? {}) === JSON.stringify(buttons) ? undefined : buttons;
   };
 
   const look = (): ToggleMsg => {
@@ -129,7 +145,7 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
     return {
       type: "looked",
       seen: { panes, chats: memory.chats() },
-      buttons: changedButtons(panes),
+      buttons: changedButtons(host, memory, panes),
       unsaved: memory.unsaved(),
       placed: memory.leftPlaced(panes),
       machines: host.machines(),
@@ -187,7 +203,8 @@ export function toggleAdapters(host: ToggleHost): ToggleAdapters {
             progressed: () => send({ type: "progressed", id: run.id, now: Date.now() }),
           });
           send({ type: "ended", id: run.id, intentsLeft });
-          // The header of the pane the toggle left takes its button now, not at the next look of a list at rest.
+          // The chat pane closed is forgotten now, not at the next look of a list at rest, and a header whose button no step
+          // shared, as after a toggle that stopped, takes it.
           send(look());
         }),
     },

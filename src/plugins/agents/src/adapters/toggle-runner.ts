@@ -53,6 +53,8 @@ export type RunnerHost = {
   /** Adds one line to the toggle's log; undefined for a line that belongs to no toggle. */
   readonly say: (toggle: number | undefined, line: string) => void;
   readonly memory: Pick<ToggleMemory, "chats" | "remember" | "beforeStep" | "dropIntents" | "leaveIntents">;
+  /** Shares the pane headers' chat buttons when a listed pane's changed; a write that fails never stops the toggle. */
+  readonly shareButtons: () => void;
   /** The split sent last, by any run of the block; a run that sends one sets it. */
   readonly splits: { last: SentSplit | undefined };
 };
@@ -111,11 +113,16 @@ class StepRunner {
     }
   }
 
-  /** What a step that landed leaves to do: its chat pane is known from here on, and the pane it means gets the focus. */
+  /**
+   * What a step that landed leaves to do: its chat pane is known from here on, the headers of the panes it left take their
+   * buttons, and the pane it means gets the focus. All of it is sent at once, before the next step's command: Herdr draws
+   * every block of the window again for each write and command, and once for those that come together.
+   */
   private follow(step: Step, before: readonly PaneRow[]): void {
     const { host, split } = this;
     const after = this.panes();
     host.memory.remember(remembered(host.memory.chats(), step, before, after));
+    host.shareButtons();
     if (step.command === "pane.split" && split !== undefined) split.shown = true;
     const focus = focusAfter(step, before, after);
     if (focus !== undefined) host.run(focus.command, focus.args);

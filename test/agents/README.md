@@ -444,13 +444,18 @@ lines). It judges no reading. To compare two commits, run both checkouts at the 
 ## The batteries
 
 `run.sh profile` runs `profile-proof.sh`: the moments of one feature, each read `PROFILE_ROUNDS` (3) times in a scratch Herdr
-0.1.21. `PROFILE_FEATURE` names the feature; there is one so far, `chat`. The run writes to `$AGENTS_OUT/profile`:
+0.1.21. `PROFILE_FEATURE` names the feature; there is one so far, `chat`. `PROFILE_MOMENTS` keeps the moments whose name holds
+it, for a run that asks one thing. The run writes to `$AGENTS_OUT/profile`:
 
 - `result.md`: three tables, with the middle of the rounds, the least and the most. The window's draws and times come from
   `HERDR_APP_BENCH`, the CPU and the memory of the app, herdr-core and the reader from `/proc`, and each view's draws, time,
-  longest draw and stopped draws from the meter that `profile/meter.mjs` puts in the installed mods.
+  longest draw and stopped draws from the meter that `profile/meter.mjs` puts in the installed mods. A mod that fills several
+  blocks of the layout has a row for each, named by its role.
 - `result.json`: the same numbers, for a program to compare.
-- `readings.jsonl`, `bench.jsonl` and `draws.jsonl`: what they are made from.
+- `readings.jsonl`, `bench.jsonl` and `draws.jsonl`: what they are made from. With `PROFILE_TRACE=1` `draws.jsonl` also holds
+  when each view drew, and when each mod wrote a shared value or ran a command of Herdr's, which has every block of the window
+  drawn again: read in the order of their times, they tell which write caused which draws.
+  A mod's events are written about a second after it draws, so what it writes after its last draw is missing.
 
 It judges no number. A reading fails when the app was not where its moment says, for example when a hidden chat was drawn, and
 the tables then list that moment under "Not measured". A feature's moments are a file of their own in `profile/`, named in

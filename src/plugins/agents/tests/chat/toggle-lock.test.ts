@@ -4,6 +4,7 @@ import {
   claim,
   FREE_LOCK,
   isHeld,
+  isMoving,
   progressed,
   released,
   type Press,
@@ -125,6 +126,14 @@ describe("the lock a toggle holds", () => {
     const lock = held();
     assert.deepEqual(lock.claim(0, T0 + 60_000), { starts: false });
     assert.deepEqual(lock.claim(3, T0 + 60_001), { starts: true, id: 2, overriddenAfter: 60_001 });
+  });
+
+  it("is on the move for less than 1 s after its holder's last progress, and not on a clock set back or when free", () => {
+    const { now: lock } = held();
+    const at = (now: number): boolean => isMoving(lock, now);
+    assert.deepEqual([T0 - 1, T0, T0 + 999, T0 + 1000].map(at), [false, true, true, false]);
+    assert.equal(isMoving(progressed(lock, 1, T0 + 5000), T0 + 5999), true);
+    assert.equal(isMoving(FREE_LOCK, T0), false);
   });
 
   it("is the same lock after a call that changes nothing, so nothing is drawn for it", () => {

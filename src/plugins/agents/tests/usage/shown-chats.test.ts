@@ -29,18 +29,18 @@ const seen = (over: Partial<ChatsSeen> = {}): ChatsSeen => ({
 const wanted = (over?: Partial<ChatsSeen>) => chatUsage(seen(over)).wanted;
 
 describe("the chats whose usage is computed", () => {
-  it("are those of the shown tab, each with its machine and program; the others are only open", () => {
-    const { wanted: now, open } = chatUsage(seen());
+  it("are those of the shown tab, each with its machine and program; every terminal is listed", () => {
+    const { wanted: now, listed } = chatUsage(seen());
     assert.deepEqual(now, [
       { terminal: "t1", machine: null, program: "claude" },
       { terminal: "box/t3", machine: "box", program: "claude" },
     ]);
-    assert.deepEqual([...open], ["t1", "t2", "box/t3"]);
+    assert.deepEqual([...listed], ["t1", "t2", "box/t3", "t4"]);
   });
 
-  it("are none while no tab is shown or the window is not on screen, and stay open", () => {
-    const { wanted: now, open } = chatUsage(seen({ tab: undefined }));
-    assert.deepEqual([now, open.size], [[], 3]);
+  it("are none while no tab is shown or the window is not on screen, and their terminals stay listed", () => {
+    const { wanted: now, listed } = chatUsage(seen({ tab: undefined }));
+    assert.deepEqual([now, listed.size], [[], 4]);
   });
 
   it("run here on a machine that is this computer, and wait until the machines are known", () => {
@@ -55,9 +55,9 @@ describe("the chats whose usage is computed", () => {
     );
   });
 
-  it("leave out a chat whose terminal is gone, also from the open ones, and one whose pane is", () => {
+  it("leave out a chat whose terminal is gone and one whose pane is", () => {
     const gone = chatUsage(seen({ terminals: [{ address: "t2", program: claude }] }));
-    assert.deepEqual([gone.wanted, [...gone.open]], [[], ["t2"]]);
+    assert.deepEqual([gone.wanted, [...gone.listed]], [[], ["t2"]]);
     assert.deepEqual(wanted({ panes: [] }), []);
   });
 
@@ -68,7 +68,6 @@ describe("the chats whose usage is computed", () => {
   });
 
   it("are none for a shared value that holds no pairs", () => {
-    const none = chatUsage(seen({ chatPanes: undefined }));
-    assert.deepEqual([none.wanted, none.open.size], [[], 0]);
+    assert.deepEqual(wanted({ chatPanes: undefined }), []);
   });
 });

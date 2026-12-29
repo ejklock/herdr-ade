@@ -382,6 +382,65 @@ describe("what the block shares", () => {
     assert.equal(writes(), settled);
   });
 
+  /** What a toggle there and one back write and command, each moment once, with the time since the press. */
+  async function writtenBy(setup: Setup): Promise<{ there: string[]; back: string[] }> {
+    const run = await started(setup);
+    await run.pass(ENDED_MS);
+    const moments: string[] = [];
+    let pressed = 0;
+    const set = run.shared.set.bind(run.shared);
+    run.shared.set = (name, value) => {
+      moments.push(`${run.now - pressed} ${name}`);
+      return set(name, value);
+    };
+    const runs = run.run.bind(run);
+    run.run = (command, args) => {
+      moments.push(`${run.now - pressed} ${command}`);
+      runs(command, args);
+    };
+    const toggled = async (): Promise<string[]> => {
+      moments.length = 0;
+      pressed = run.now;
+      run.press();
+      await run.pass(ENDED_MS);
+      return [...moments];
+    };
+    return { there: await toggled(), back: await toggled() };
+  }
+
+  for (const [name, tab] of [
+    ["alone in its tab", TABS.alone],
+    ["beside others", TABS.second],
+  ] as const)
+    it(`writes what a toggle of a pane ${name} changes as a command runs, and only the chat pane's end after the last`, async () => {
+      const { there, back } = await writtenBy({ rows: tab.map((row) => ({ ...row, program })), focus: "p1" });
+      const at = (moments: string[], what: string): string[] =>
+        moments.filter((line) => line.endsWith(` ${what}`)).map((line) => line.split(" ")[0] ?? "");
+      for (const key of ["chat.panes", PANE_BUTTONS_SHARED])
+        assert.deepEqual(at(there, key), at(there, "pane.focus"), `${key} of ${there.join(", ")}`);
+      assert.equal(at(back, "chat.panes").length, 1, back.join(", "));
+      assert.equal(at(back, PANE_BUTTONS_SHARED).length, 1, back.join(", "));
+      assert.ok(at(back, "pane.focus").includes(at(back, PANE_BUTTONS_SHARED)[0] ?? ""), back.join(", "));
+    });
+
+  it("runs a toggle to its end while Herdr refuses the buttons, tells the log why once, and shares them later", async () => {
+    const run = await started({ rows: rows.map((row) => ({ ...row, program: { key: "shell" } })) });
+    const set = run.shared.set.bind(run.shared);
+    let refused = true;
+    run.shared.set = (name, value) => {
+      if (refused && name === PANE_BUTTONS_SHARED) throw new Error("too large");
+      return set(name, value);
+    };
+    run.press();
+    await run.pass(ENDED_MS);
+    assert.deepEqual(ran(run), ["terminal.park", "pane.split", "pane.focus"]);
+    assert.deepEqual([run.notes, run.logLines().filter((line) => line.includes("too large")).length], [[], 1]);
+    refused = false;
+    await run.pass(ENDED_MS);
+    const buttons = run.shared.get(PANE_BUTTONS_SHARED) as Record<string, { label: string }>;
+    assert.equal(buttons["c1"]?.label, "Show terminal");
+  });
+
   it("reads the panes twice a second while no toggle runs", async () => {
     const run = await started({ rows });
     await run.pass(ENDED_MS);

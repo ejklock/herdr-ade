@@ -159,7 +159,7 @@ describe("closing a chat pane", () => {
       hide();
     });
     mock.method(sharedValues, "set", (key: string, value: unknown) => {
-      if (key === CLAIMS) events.push("claims dropped");
+      if (key === CLAIMS) events.push("claims written");
       return Map.prototype.set.call(sharedValues, key, value);
     });
     const smallViews = chat.cx.children.filter((child) => child.releases === 0);
@@ -174,7 +174,6 @@ describe("closing a chat pane", () => {
 
     assert.deepEqual(events, [
       "source stopped",
-      "claims dropped",
       // The elapsed times' views, then the blocks', each with the two places its call's input and output were scrolled to.
       ...smallViews.filter((child) => !isBlock(child)).map(() => "small view released"),
       ...smallViews.filter(isBlock).flatMap(() => ["small view released", "screen released", "screen released"]),

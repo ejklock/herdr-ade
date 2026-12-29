@@ -70,6 +70,7 @@ describe("a swap whose pane is not listed", () => {
       failed: (error) => told.push(`failed ${String(error)}`),
       say: (toggle, line) => told.push(`#${toggle} ${line.replace(/\d+ ms/, "0 ms")}`),
       memory: made().memory,
+      shareButtons: () => undefined,
       splits: { last: undefined },
     };
     const steps = [{ swapLeft: "chat", terminal: "t1" }] as const;

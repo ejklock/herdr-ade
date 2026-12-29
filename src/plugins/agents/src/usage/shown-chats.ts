@@ -18,11 +18,11 @@ export type ChatsSeen = {
 };
 
 /**
- * The chats on screen, and all that are open. O(chats × terminals + panes), read every two seconds.
+ * The chats on screen, and the terminals that are there. O(chats × terminals + panes), read every two seconds.
  *
  * @param {ChatsSeen} seen - The shared pairs, the panes, the tab on screen, the terminals and the machines.
- * @returns {ChatUsage} The terminals of the chats in the tab on screen, with an empty program while Herdr names none; and those of
- *   every chat whose terminal is there. A chat on another machine is not wanted until the machines are known.
+ * @returns {ChatUsage} The terminals of the chats in the tab on screen, with an empty program while Herdr names none; and
+ *   every terminal listed. A chat on another machine is not wanted until the machines are known.
  */
 export function chatUsage({ chatPanes, panes, tab, terminals, local }: ChatsSeen): ChatUsage {
   const listed = new Set(terminals.map(({ address }) => address));
@@ -33,5 +33,5 @@ export function chatUsage({ chatPanes, panes, tab, terminals, local }: ChatsSeen
     const shown = shownTerminalOf({ terminal, terminals: [...terminals], local });
     return shown === undefined ? [] : [{ terminal, machine: shown.machine, program: shown.programKey }];
   });
-  return { wanted, open: new Set(pairs.map(([, terminal]) => terminal)) };
+  return { wanted, listed };
 }

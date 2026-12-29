@@ -12,7 +12,7 @@ import {
   type Step,
 } from "#chat/pane-swap.ts";
 import { closedChats, decideRepair, machineOf } from "#chat/toggle-intent.ts";
-import { claim, isHeld, progressed, released, type ToggleLock } from "#chat/toggle-lock.ts";
+import { claim, isHeld, isMoving, progressed, released, type ToggleLock } from "#chat/toggle-lock.ts";
 import type { ToggleCommand, ToggleModel, ToggleMsg } from "./model.ts";
 
 type Of<Type extends ToggleMsg["type"]> = Extract<ToggleMsg, { readonly type: Type }>;
@@ -81,9 +81,10 @@ function strays(model: ToggleModel, { seen: { panes, chats }, now }: Of<"looked"
 
 /**
  * A look at the pane list: the pane headers' buttons are shared when they changed, and the chat panes that were closed are
- * forgotten, and those no pair names are looked for. None is while a toggle runs, nor while its machine lists no pane: it is
- * so while the app restores its tabs after a start, and forgetting then would drop every chat pane for good. An intent left
- * to the next instance goes once its terminal has a pane again.
+ * forgotten, and those no pair names are looked for. A toggle on the move shares the buttons itself, as its steps land. No
+ * chat pane is forgotten while one runs, nor while its machine lists no pane: it is so while the app restores its tabs after
+ * a start, and forgetting then would drop every chat pane for good. An intent left to the next instance goes once its
+ * terminal has a pane again.
  */
 function looked(model: ToggleModel, msg: Of<"looked">): Next {
   const { seen, buttons, unsaved, placed, machines } = msg;
@@ -98,7 +99,7 @@ function looked(model: ToggleModel, msg: Of<"looked">): Next {
     commands.push(...wanted);
   }
   if (placed.length > 0) commands.push({ type: "intents.drop", terminals: placed });
-  if (buttons !== undefined) commands.push({ type: "buttons.share", buttons });
+  if (buttons !== undefined && !isMoving(model.lock, msg.now)) commands.push({ type: "buttons.share", buttons });
   return [next, commands];
 }
 

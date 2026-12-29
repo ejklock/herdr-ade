@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { paneButtons, type ButtonPane } from "../../src/chat/pane-buttons.ts";
+import { buttonsShared, paneButtons, type ButtonPane } from "../../src/chat/pane-buttons.ts";
 import { paneCommand } from "../../src/chat/pane-swap.ts";
 
 // Which pane header shows the chat button, and what it runs: a terminal pane whose program the chat has an adapter for
@@ -81,5 +81,27 @@ describe("the pane headers' chat buttons", () => {
       ),
       ["pA", "pPi"],
     );
+  });
+});
+
+describe("the buttons shared already", () => {
+  const panes = [terminalPane("pA", "tA", "claude"), terminalPane("pShell", "t1", "shell")];
+  const buttons = paneButtons(panes, new Map(), claudeOnly, TOOLTIP);
+  const [button] = Object.values(buttons);
+  const cases = [
+    ["are those of every listed pane", buttons, true],
+    ["may name a pane that is gone, whose header nobody draws", { ...buttons, pGone: button }, true],
+    ["lack one of a listed pane", {}, false],
+    ["were never shared", undefined, false],
+    ["give a listed pane another button", { pA: { ...button, tooltip: "Show chat (f1)" } }, false],
+    ["give one to a listed pane that has none", { ...buttons, pShell: button }, false],
+  ] as const;
+  for (const [name, shared, same] of cases)
+    it(`${same ? "stand" : "are written again"} when they ${name}`, () => {
+      assert.equal(buttonsShared(shared, buttons, panes), same);
+    });
+
+  it("stand while no pane is listed", () => {
+    assert.equal(buttonsShared(buttons, {}, []), true);
   });
 });
