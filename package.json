@@ -1,6 +1,6 @@
 {
   "name": "@ejklock/herdr-ade",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "description": "A Herdr app layout and mod: a workspace switcher that groups spaces into workspaces across several herdr-core machines.",
   "keywords": [
     "herdr",
