@@ -38,7 +38,6 @@
 * [0119 — A message sent from the chat reaches the agent once](0119-a-message-sent-from-the-chat-reaches-the-agent-once.md) - open
 * [0120 — Each feature has a battery that measures its time and resources](0120-each-feature-has-a-battery-that-measures-its-time-and-resources.md) - open
 * [0121 — A chat's first opening never shows a red line for a stopped draw](0121-a-chat-s-first-opening-never-shows-a-red-line-for-a-stopped-draw.md) - open
-* [0122 — Opening and closing a chat redraws the window less](0122-opening-and-closing-a-chat-redraws-the-window-less.md) - open
 
 ## Closed
 
@@ -127,3 +126,4 @@
 * [0108 — A command run after a stopped turn is hidden in the chat](0108-a-command-run-after-a-stopped-turn-is-hidden-in-the-chat.md) - closed
 * [0109 — Each tool call of the chat says what it did in one line](0109-each-tool-call-of-the-chat-says-what-it-did-in-one-line.md) - closed
 * [0110 — Text of the chat is selected and copied like in any other app](0110-text-of-the-chat-is-selected-and-copied-like-in-any-other-app.md) - closed
+* [0122 — Opening and closing a chat redraws the window less](0122-opening-and-closing-a-chat-redraws-the-window-less.md) - closed
