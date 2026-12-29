@@ -20,10 +20,13 @@
  * and the same draft followed by an empty row have alike texts and different boxes. It is for comparing two readings
  * for equality and nothing else; only the adapter derives it, and the chat never looks inside it. A reading that
  * cannot tell has no box, so it is never taken for a change or for a likeness.
+ *
+ * `pasting` says that the agent still takes in what was pasted, a picture for one: what the box holds is not all it will
+ * hold, and an Enter pressed meanwhile is lost.
  */
 export type PromptReading =
-  | { kind: "empty"; box: string }
-  | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean; box: string }
+  | { kind: "empty"; box: string; pasting?: true }
+  | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean; box: string; pasting?: true }
   | { kind: "sub-agent"; name: string; box: string }
   | { kind: "unknown" };
 

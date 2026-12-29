@@ -8,28 +8,26 @@ timestamp: 2026-12-29T14:32:50Z
 
 ## 0119. A message sent from the chat reaches the agent once
 
-A message sent from the chat to Claude Code stayed stuck, was sent again by the owner, and then the stuck one arrived too, so the agent got it twice. It was seen on 2026-12-29, with the agent on Linux and the app on a Mac. The cause is not known.
+A message with a picture stayed in Claude Code's prompt while the chat took it for sent. The next message was then held, and "Send anyway" joined the two in one. The owner saw it on 2026-12-29, with the agent on Linux and the app on a Mac, and the short message they sent next reached the agent twice.
 
-What the agent's transcript holds, in UTC:
+The cause: Claude Code 2.1.358 shows "Pasting…" while it takes in a pasted picture, 1.1 to 3.5 s for one of 3.6 MB, and loses the Enter that `hc send` presses meanwhile. `hc send` still ends well. It answers `started: false` for an idle agent, which the chat did not read, and `started: true` for one that works. A picture of 60 KB is taken in before the Enter.
 
-- 14:19:14: the agent's turn ends.
-- 14:20:53.607: one message arrives, with an image, a long text and, on its last line, the short text the owner had sent.
-- 14:20:59.8: the short text arrives again, alone.
-
-Two readings fit, and neither is proved. The short text may have been held in the chat, and gone out after the long message landed. Or its first send may have been taken as failed, so its text went back to the field in front of or behind the long one, while it was still to be sent.
+The chat's own composer, run against Claude Code in a container, gave the joined message the owner's transcript holds. The second arrival of the short message, alone and 6 s later, was not reproduced. It may be the owner's second press of it, which waited in the queue; that is an inference.
 
 ### Scope
 
-- In: a message sent from the chat reaches the agent once, or stays in the chat and says that it did not go out.
-
-What the owner remembers: the short message was sent, Claude Code got busy, the owner went to another screen, and the chat gave up on the send. On the next message the chat said that one was stuck and not sent. The owner chose to send anyway, and the new and the old one both arrived.
+- In: a message sent from the chat to an agent whose prompt the chat reads leaves the prompt, or the chat says that it did not.
+- In: a message pressed meanwhile waits for it.
+- Kept: Enter is never pressed when the prompt holds anything but the message and the draft it was sent over.
 
 ### Acceptance
 
-- A1: a test reproduces a message that is stuck and then arrives twice.
-- A2: the same steps deliver it once.
+- A1: a message with a large picture reaches Claude Code by itself, with the agent idle or at work.
+- A2: a message pressed while the picture is taken in arrives after it, apart and once.
+- A3: when the message stays in the prompt all the same, it is back in the card, which says why.
 
 ### Plan
 
-- S1: the steps are reproduced and the cause is named (A1) | files: src/plugins/agents/tests/ | after: none
-- S2: the message arrives once (A2) | files: src/plugins/agents/src/ui/composer/, src/plugins/agents/src/chat-view/ | after: S1
+- S1: the message is submitted once the picture was taken in (A1, A2, A3) | files: src/plugins/agents/src/ui/composer/store.ts, src/plugins/agents/src/ui/composer/left-in-prompt.ts, src/agents/claude-code/src/prompt.ts, src/agents/port/src/prompt.ts and their tests | after: none | proof: the composer's tests, red before and green after; the composer run against Claude Code 2.1.358 delivered both messages apart, in order and once, idle and at work, and a picture over a draft and with a text of 12 lines
+- S2: the same seen in the app with an agent on another machine (A1, A2) | files: test/agents/ | after: S1
+- S3: the looks taken before a send also wait while a picture is taken in, as one pasted with Ctrl+V in the terminal may be; found by reading, to be reproduced first | files: src/plugins/agents/src/ui/composer/store.ts | after: S1

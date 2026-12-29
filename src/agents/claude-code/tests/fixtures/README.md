@@ -83,6 +83,9 @@
   server asks the questions with `AskUserQuestion`, the permission and the denial with a `Bash` call under
   `--permission-mode default`, and the plan with `ExitPlanMode` under `--permission-mode plan`. Each holds only the
   container's working folder and the harness's own prompts (checked with `grep`).
+- `image-pasting.txt` and `image-pasted.txt` are Claude Code 2.1.358 screens read with `hc read` in a container with no
+  network, while and after it took in a generated picture of 3.6 MB that `hc send` gave it by its path. Line ends are
+  trimmed and runs of blank lines made one.
 - `request-permission-long-0-open.txt` is a Claude Code 2.1.358 screen of 200 columns, read with `hc read` in a container
   with no network, where the fake model server asked for a `Bash` call of a long command. Line ends are trimmed and
   runs of blank lines made one. It shows the bar beside the command, a warning about it, and the time left to answer.

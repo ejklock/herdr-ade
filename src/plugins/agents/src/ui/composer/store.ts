@@ -6,6 +6,7 @@ import { addAttachment, messageOf, removeAttachment, type Attachment } from "./a
 import type { PromptReading, ReadPrompt } from "@herdr-ade/agent-port";
 import type { SendMode } from "#kernel/options.ts";
 import { PendingMessages, type PendingMessage, type Shown } from "#chat-view/pending.ts";
+import { hasPicture, standingIn, type SentMessage, type Standing } from "./left-in-prompt.ts";
 import { MessageQueue, type QueuedMessage } from "./queue.ts";
 import type { Status } from "#chat-view/state.ts";
 import { isInTurn } from "./turn-state.ts";
@@ -292,6 +293,15 @@ const PASTE_CLIPBOARD = ["ctrl+v"];
 /** What the agent puts in its prompt for the images it attached: one or more numbered tokens, each with the white space after it. */
 const IMAGE_TOKENS = /^\s*(?:\[Image #\d+\]\s*)+$/;
 const IMAGE_TOKEN = /\[Image #\d+\]/;
+/**
+ * How many looks, `PROMPT_POLL_MS` apart, the agent is given to take in what was pasted, and how many of them may tell
+ * nothing. Claude Code 2.1.358 took up to 3.5 s for a picture of 3.6 MB, and the card takes ones of 20 MB.
+ */
+const PASTE_POLL_READS = 300;
+const PASTE_UNTOLD_READS = 10;
+/** How many looks a message is given to leave the prompt after Enter; one put back too soon would be sent twice. */
+const SUBMIT_POLL_READS = 30;
+const SUBMIT = ["enter"];
 const IMAGE_BEFORE_SHELL =
   "The terminal's prompt holds an image, and a shell command typed after it would not run as one. Remove the image there, or delete the ! to send a message.";
 
@@ -310,6 +320,8 @@ const CANNOT_APPEND =
   "The terminal's prompt now holds text that a message added to it would change. Send or clear it there.";
 const ON_SUB_AGENT =
   "The terminal is now open on a sub-agent, which would get the message. Go back to main in the terminal and send again.";
+const LEFT_IN_PROMPT =
+  "The message was typed in the terminal's prompt, but the agent did not take it. Clear it there and send again.";
 const NOT_RESTORED =
   "The terminal's prompt did not come back as it was after the keys were sent, and the message was not sent. Check what it holds in the terminal.";
 const NOT_MOVED =
@@ -367,10 +379,28 @@ type CardSend = {
  * A send of one terminal that has not answered: the queued message it carries (undefined for the card's own draft) and
  * the time `hc send` was issued, which stays undefined while the prompt is read or the keys of a handshake are sent.
  */
-type Flight = { sends: boolean; queued: QueuedMessage | undefined; issuedAt: number | undefined };
+type Flight = {
+  sends: boolean;
+  queued: QueuedMessage | undefined;
+  issuedAt: number | undefined;
+  /** Whether `hc send` answered that no turn started, which it says of a message left in the prompt too. */
+  notStarted?: boolean;
+  /** The person's draft that stands in the prompt before the message. */
+  before?: string;
+};
 
 /** Thrown inside a send of a queued message that was removed or edited before `hc send` was issued; nothing was sent. */
 class Withdrawn extends Error {}
+
+/** Whether what `hc send` printed says that no turn started. */
+function saysNotStarted(stdout: string): boolean {
+  try {
+    const answer: unknown = JSON.parse(stdout);
+    return typeof answer === "object" && answer !== null && "started" in answer && answer.started === false;
+  } catch {
+    return false;
+  }
+}
 
 /** Why something that threw failed, in one line. */
 const thrownReason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -1639,7 +1669,10 @@ export class Composer {
       flight.issuedAt = this.deps.now();
       this.deps.after(UNKNOWN_AFTER_MS, () => this.deps.changed());
     }
-    return this.run(["send", terminal, "--", line]);
+    const asked = await this.ask(["send", terminal, "--", line]);
+    if ("failure" in asked) return asked.failure;
+    if (flight !== undefined) flight.notStarted = saysNotStarted(asked.answer.stdout);
+    return asked.answer.code === 0 ? undefined : reasonOf(asked.answer);
   }
 
   /** Copies the files where the agent can read them, then sends the message; why that failed, or undefined when it worked. */
@@ -1654,7 +1687,52 @@ export class Composer {
     if ("failure" in landed) return landed.failure;
     const message = messageOf(sent, landed.paths);
     if (shellPrefix !== undefined) return this.sendCommand(terminal, message, shellPrefix);
-    return policy === "send-over" ? this.sendOverDraft(terminal, message) : this.sendLine(terminal, message);
+    const failure = await (policy === "send-over"
+      ? this.sendOverDraft(terminal, message)
+      : this.sendLine(terminal, message));
+    return failure ?? this.submitted(terminal, message, landed.paths);
+  }
+
+  /**
+   * Sees that a message `hc send` put in the prompt left it. Claude Code loses the Enter pressed while it takes in a
+   * picture, and `hc send` then still ends well, so the message stood in the prompt while the chat took it for sent.
+   * Enter is pressed again only once the prompt holds this message and no words of a person's own. A key that failed
+   * may have submitted it all the same, so the prompt says what became of the message, not the key.
+   */
+  private async submitted(terminal: string, message: string, paths: readonly string[]): Promise<string | undefined> {
+    const read = this.deps.promptReader(terminal);
+    const flight = this.inFlight.get(terminal);
+    const sent: SentMessage = { before: flight?.before ?? "", message, paths };
+    if (read === undefined || !(hasPicture(sent) || flight?.notStarted === true)) return undefined;
+    const standing = await this.standing(terminal, read, sent);
+    if (standing !== "whole") return standing === "no" ? undefined : LEFT_IN_PROMPT;
+    const failed = await this.run(["keys", terminal, ...SUBMIT]);
+    const gone = await this.watch(
+      terminal,
+      read,
+      (now) => now.kind !== "draft" || standingIn(now.text, sent) === "no",
+      SUBMIT_POLL_READS,
+    );
+    if (gone === "seen") return undefined;
+    return gone === "unread" ? failed : (failed ?? LEFT_IN_PROMPT);
+  }
+
+  /**
+   * How the message stands in the prompt once nothing is being pasted there. One still being taken in at the last look
+   * is `mixed`, as it will stand there with nobody to submit it. A message with no picture is looked at once: a slash
+   * command starts no turn either, and may open a dialog that no look can tell.
+   */
+  private async standing(terminal: string, read: ReadPrompt, sent: SentMessage): Promise<Standing> {
+    let untold = hasPicture(sent) ? PASTE_UNTOLD_READS : 1;
+    for (let reads = 0; reads < PASTE_POLL_READS; reads += 1) {
+      const now = await this.reading(terminal, read);
+      if (now.kind === "unknown") untold -= 1;
+      else if (now.kind === "sub-agent" || now.pasting !== true)
+        return now.kind === "draft" ? standingIn(now.text, sent) : "no";
+      if (untold === 0) return "no";
+      await new Promise<void>((resolve) => this.deps.after(PROMPT_POLL_MS, resolve));
+    }
+    return "mixed";
   }
 
   /**
@@ -1693,6 +1771,8 @@ export class Composer {
     const changed = await this.watch(terminal, read, ({ box }) => box !== before.box);
     if (changed === "unread") return PROMPT_UNREAD;
     if (changed === "unseen") return before.mayBeSuggestion ? this.sendLine(terminal, message) : NOT_MOVED;
+    const flight = this.inFlight.get(terminal);
+    if (flight !== undefined) flight.before = before.text;
     return this.pasteBack(terminal, read, before.box, message);
   }
 
