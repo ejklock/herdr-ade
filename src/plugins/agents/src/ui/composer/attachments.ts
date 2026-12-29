@@ -33,7 +33,7 @@ export type Added = { chips: readonly Attachment[]; refusal: string | undefined 
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
-const isImage = (name: string): boolean => {
+export const isImage = (name: string): boolean => {
   const dot = name.lastIndexOf(".");
   return dot > 0 && IMAGE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 };

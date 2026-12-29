@@ -18,7 +18,7 @@ const screen = (name: string): string => readFileSync(join(FIXTURES, name), "utf
 
 /** A reading without its `box`, which only the tests that look at it compare; the rest compare what the reading says. */
 type Boxless =
-  | { kind: "empty" }
+  | { kind: "empty"; pasting?: true }
   | { kind: "draft"; text: string; appendable: boolean; mayBeSuggestion: boolean }
   | { kind: "sub-agent"; name: string }
   | { kind: "unknown" };
@@ -34,6 +34,26 @@ const boxOf = (text: string): string | undefined => {
   const reading = readClaudeCodePrompt(text);
   return reading.kind === "unknown" ? undefined : reading.box;
 };
+
+describe("a picture pasted at Claude Code's prompt", () => {
+  it("is being taken in while the box is empty", () => {
+    assert.deepEqual(read("image-pasting.txt"), { kind: "empty", pasting: true });
+  });
+
+  it("is being taken in too when the footer says something else at the end of its row", () => {
+    const text = screen("image-pasting.txt").replace("Pasting…", "Pasting…          ◐ medium · /effort");
+    assert.deepEqual(readAs(text), { kind: "empty", pasting: true });
+  });
+
+  it("stands in the box with the text once taken in", () => {
+    assert.deepEqual(read("image-pasted.txt"), {
+      kind: "draft",
+      text: "[Image #1] look at this",
+      appendable: true,
+      mayBeSuggestion: true,
+    });
+  });
+});
 
 const EMPTY: Boxless = { kind: "empty" };
 const UNKNOWN: Boxless = { kind: "unknown" };

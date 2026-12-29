@@ -26,15 +26,23 @@ const CUT_MARK = "…";
 const CUT_HINT_MIN = 8;
 /** What Claude Code 2.1.357 draws in its empty prompt while the terminal is open on a sub-agent, which gets what is sent. */
 const SUB_AGENT_HINT = /^Message @(.+)…$/;
+/**
+ * What Claude Code 2.1.358 draws under its box while it reads a pasted picture: 1.1 to 3.5 s for one of 3.6 MB, against
+ * less than 0.4 s for one of 60 KB. Other words may follow on its row, after a gap. The box stays empty until the end, and an Enter pressed meanwhile does nothing.
+ */
+const PASTING = /^\s*Pasting…(?:\s{2,}.*)?$/;
 const UNKNOWN: PromptReading = { kind: "unknown" };
 
+/** What is read off the screen: the box's rows, and whether a paste is being taken in. */
+type Box = { rows: readonly string[]; pasting: boolean };
+
 /** The rows between the last two rules of the screen, of which only the upper one may carry a title; undefined with no such pair. */
-function boxOn(screen: string): readonly string[] | undefined {
+function boxOn(screen: string): Box | undefined {
   const lines = screen.split("\n");
   const edges = lines.flatMap((line, index) => (RULE.test(line) || TITLED_RULE.test(line) ? [index] : []));
   const [top, bottom] = edges.slice(-2);
   if (top === undefined || bottom === undefined || !RULE.test(lines[bottom] ?? "")) return undefined;
-  return lines.slice(top + 1, bottom);
+  return { rows: lines.slice(top + 1, bottom), pasting: lines.slice(bottom + 1).some((line) => PASTING.test(line)) };
 }
 
 /**
@@ -69,14 +77,16 @@ function holdsNothing(text: string): boolean {
  * @returns {PromptReading} Empty when the box holds nothing but spaces or Claude Code's hint about its queue, the sub-agent it writes to, a draft with its text when it holds any, else unknown.
  */
 export function readClaudeCodePrompt(screen: string): PromptReading {
-  const box = boxOn(screen);
-  if (box === undefined) return UNKNOWN;
+  const drawn = boxOn(screen);
+  if (drawn === undefined) return UNKNOWN;
+  const box = drawn.rows;
+  const paste = drawn.pasting ? ({ pasting: true } as const) : {};
   const marked = MARK.exec((box[0] ?? "").trimEnd());
   if (marked === null) return UNKNOWN;
   const mark = marked[1] ?? "";
   const text = draftOf(box, mark, (marked[2] ?? "").trimEnd());
   const exact = box.join("\n");
-  if (holdsNothing(text)) return { kind: "empty", box: exact };
+  if (holdsNothing(text)) return { kind: "empty", box: exact, ...paste };
   const subAgent = mark === "!" ? undefined : SUB_AGENT_HINT.exec(text)?.[1];
   if (subAgent !== undefined) return { kind: "sub-agent", name: subAgent, box: exact };
   const textBelow = box.slice(1).some((line) => line.trim() !== "");
@@ -86,5 +96,6 @@ export function readClaudeCodePrompt(screen: string): PromptReading {
     appendable: mark !== "!" && !text.startsWith("/"),
     mayBeSuggestion: !textBelow,
     box: exact,
+    ...paste,
   };
 }
