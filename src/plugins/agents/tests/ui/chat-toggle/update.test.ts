@@ -179,7 +179,13 @@ describe("a look at the pane list", () => {
       [],
     ],
     ["forgets nothing while a toggle runs", running, looked({ seen: noChat, unsaved: true }), []],
-    ["shares the buttons while a toggle runs", running, looked({ buttons }), [{ type: "buttons.share", buttons }]],
+    ["leaves the buttons to a toggle that made progress just now", running, looked({ buttons, now: T0 + 999 }), []],
+    [
+      "shares the buttons while a toggle waits",
+      running,
+      looked({ buttons, now: T0 + 1000 }),
+      [{ type: "buttons.share", buttons }],
+    ],
   ] as const;
   for (const [name, model, msg, commands] of cases)
     it(name, () => {

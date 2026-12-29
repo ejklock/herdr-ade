@@ -330,6 +330,12 @@ describe("the usage watch of an agent that records its usage in its transcript",
       await left.clock.advance(0);
       assert.deepEqual(inputs(left), [undefined]);
       left.watch?.close();
+      const empty = new Rig();
+      empty.bindings = [{ kind: "cant-tell", reason: "no message yet", mayBeEmpty: true }];
+      empty.start("box", before);
+      await empty.clock.advance(0);
+      assert.deepEqual(inputs(empty), [undefined]);
+      empty.watch?.close();
       const same = new Rig();
       same.bindings = [{ kind: "cant-tell", reason: "no transcript yet", sessionId: SESSION }];
       same.start("box", before);
@@ -503,6 +509,7 @@ describe("the usage watch of an agent that records its usage in its transcript",
       [said({ sessionId: OTHER_SESSION }), true],
       [said({ store: "/home/me/.codex/sessions" }), true],
       [said({ sessionId: SESSION }), false],
+      [said({ mayBeEmpty: true }), false],
       [said({}), false],
     ] as const) {
       const rig = new Rig();

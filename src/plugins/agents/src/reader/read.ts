@@ -33,8 +33,8 @@ export type StartWatch = (target: UsageTarget, publish: PublishUsage, before?: T
 export type ChatUsage = {
   /** The terminals whose usage is on screen, each once; a program that is empty is one Herdr does not name now. */
   readonly wanted: readonly UsageTarget[];
-  /** The terminals of every chat that is open, on screen or not. */
-  readonly open: ReadonlySet<string>;
+  /** Every terminal that is there, whether it shows a chat or not. */
+  readonly listed: ReadonlySet<string>;
 };
 
 /** What the publisher reaches: Herdr's shared state, and the start of a watch. */
@@ -49,14 +49,16 @@ type Running = { target: UsageTarget; watch: UsageWatch };
 
 /**
  * Keeps one watch per wanted terminal and publishes their snapshots under the by-terminal key. A watch is closed when its
- * terminal is not wanted any more; its last snapshot stays while the chat is open and is given to the next watch, so the
- * bar of a chat that comes back on screen says what it said until the new watch knows better.
+ * terminal is not wanted any more; its last snapshot stays while the terminal is there and is given to the next watch, so
+ * the bar of a chat that comes back on screen, or is opened again, says what it said until the new watch knows
+ * better, or finds the terminal in another session. A chat that closes so writes nothing: each write has Herdr draw every
+ * block of the window again.
  */
 export class UsagePublisher {
   private readonly host: PublishHost;
   private readonly running = new Map<string, Running>();
-  /** What was last told of each terminal whose chat is open. */
-  private readonly told = new Map<string, ToldUsage>();
+  /** What was last told of each terminal that is there, and the target it was told of. */
+  private readonly told = new Map<string, { readonly target: UsageTarget; readonly usage: ToldUsage }>();
 
   constructor(host: PublishHost) {
     this.host = host;
@@ -67,14 +69,14 @@ export class UsagePublisher {
    * watch of each that is not wanted, and publishes the snapshots when they changed. A terminal whose program Herdr does
    * not name now keeps the watch it has.
    *
-   * @param {ChatUsage} chats - The terminals whose usage is on screen and those of every open chat.
+   * @param {ChatUsage} chats - The terminals whose usage is on screen and every one that is there.
    */
-  reconcile({ wanted, open }: ChatUsage): void {
+  reconcile({ wanted, listed }: ChatUsage): void {
     const names = new Set(wanted.map((target) => target.terminal));
     for (const [terminal, running] of this.running) {
       if (!names.has(terminal)) this.stop(terminal, running);
     }
-    for (const terminal of this.told.keys()) if (!open.has(terminal)) this.told.delete(terminal);
+    for (const terminal of this.told.keys()) if (!listed.has(terminal)) this.told.delete(terminal);
     for (const target of wanted) this.watch(target);
     this.publish();
   }
@@ -83,10 +85,9 @@ export class UsagePublisher {
   private watch(target: UsageTarget): void {
     const running = this.running.get(target.terminal);
     if (target.program === "" || (running !== undefined && sameTarget(running.target, target))) return;
-    if (running !== undefined) {
-      this.stop(target.terminal, running);
-      this.told.delete(target.terminal);
-    }
+    if (running !== undefined) this.stop(target.terminal, running);
+    const told = this.told.get(target.terminal);
+    if (told !== undefined && !sameTarget(told.target, target)) this.told.delete(target.terminal);
     this.start(target);
   }
 
@@ -100,10 +101,10 @@ export class UsagePublisher {
     const publish: PublishUsage = (snapshot, session) => {
       // A snapshot that arrives after its watch was closed or replaced is not published.
       if (entry.running === undefined || this.running.get(target.terminal) !== entry.running) return;
-      this.told.set(target.terminal, { snapshot, session });
+      this.told.set(target.terminal, { target, usage: { snapshot, session } });
       this.publish();
     };
-    const watch = this.host.startWatch(target, publish, this.told.get(target.terminal));
+    const watch = this.host.startWatch(target, publish, this.told.get(target.terminal)?.usage);
     if (watch === undefined) return;
     entry.running = { target, watch };
     this.running.set(target.terminal, entry.running);
@@ -116,7 +117,7 @@ export class UsagePublisher {
 
   /** Sets the shared key only when the snapshots changed, since every mod redraws on each set. */
   private publish(): void {
-    const byTerminal = Object.fromEntries([...this.told].map(([terminal, { snapshot }]) => [terminal, snapshot]));
+    const byTerminal = Object.fromEntries([...this.told].map(([terminal, { usage }]) => [terminal, usage.snapshot]));
     if (JSON.stringify(this.host.shared(BY_TERMINAL_KEY)) === JSON.stringify(byTerminal)) return;
     this.host.setShared(BY_TERMINAL_KEY, byTerminal);
   }

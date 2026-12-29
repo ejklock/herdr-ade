@@ -111,6 +111,8 @@ export class VirtualHost implements Herdr {
   now = 1_000_000;
   private readonly began = this.now;
   private rows: HostPane[];
+  /** The program of each terminal that runs one Herdr names, which its pane is listed with wherever it is. */
+  private readonly programs: ReadonlyMap<string | null, Pick<HostPane, "program">>;
   private focus: string | undefined;
   private readonly latencies: Latencies;
   private readonly known: readonly string[];
@@ -176,6 +178,7 @@ export class VirtualHost implements Herdr {
 
   constructor({ rows, focus = "p1", latencies = LATENCIES, parked = [], stored = {}, reloadKind = "stops" }: Setup) {
     this.rows = [...rows, OTHER];
+    this.programs = new Map(rows.map(({ terminal, program }) => [terminal, program === undefined ? {} : { program }]));
     this.focus = focus;
     this.latencies = latencies;
     this.reloadKind = reloadKind;
@@ -403,7 +406,7 @@ export class VirtualHost implements Herdr {
     if (command === "terminal.park") this.remove(this.paneOf(terminal));
     if (command === "pane.close") this.remove(pane);
     if (command === "terminal.keep" && terminal !== this.lostKeep && !this.shows(terminal))
-      this.insert(this.keptBeside(), { pane: `n${++this.opened}`, terminal });
+      this.insert(this.keptBeside(), { pane: `n${++this.opened}`, terminal, ...this.programs.get(terminal) });
     if (command === "pane.split") this.split(pane, (args as { props: { terminal: string } }).props.terminal);
     if (command === "pane.swap") this.moveLeft(pane);
   }
@@ -448,7 +451,7 @@ export class VirtualHost implements Herdr {
     if (this.focus === pane) this.focus = heir?.pane ?? this.rows[0]?.pane;
   }
 
-  private insert(after: string | undefined, row: Omit<PaneRow, "tab">): void {
+  private insert(after: string | undefined, row: Omit<HostPane, "tab">): void {
     const at = this.rows.findIndex((other) => other.pane === after);
     const anchor = this.rows[at];
     if (anchor !== undefined) this.rows.splice(at + 1, 0, { ...row, tab: anchor.tab });

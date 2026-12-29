@@ -1,6 +1,6 @@
 // The pane a copy of the chat view holds, as the root program reaches the host: what a tick's look reads of the focus, the
 // panes, the shared claims and the panes the chat toggle shares with their terminals, the claim written to the claims'
-// shared value and dropped from it as the copy closes, and the source of the host's "focus" commands. Nothing here throws.
+// shared value and left as the copy closes, and the source of the host's "focus" commands. Nothing here throws.
 // It imports nothing from Herdr or the kit, so a node test runs it against a shared value, a list of panes and a command
 // stream that are fakes.
 import { CHAT_PANES_SHARED, parseChatPanePairs } from "@herdr-ade/kernel";
@@ -206,20 +206,15 @@ export function paneAdapters(deps: PaneDeps): Adapters<OwnPaneCommand, Msg> {
 }
 
 /**
- * Drops what a copy that closes still claims, since its claim on another copy's pane would keep that copy from it for as
- * long as the pane is listed. A shared value that cannot be read or written is reported and stops nothing of the closing.
+ * Leaves what a copy that closes still claims, since its claim on another copy's pane would keep that copy from it for as
+ * long as the pane is listed. The claim counts for nothing from here on, and goes from the shared value with the next claim
+ * another copy writes: a write of its own would have Herdr draw every block of the window again.
  *
- * @param {PaneDeps} deps - The shared values and where a failure is written.
+ * @param {ClaimReads} reads - The reads of every copy of this load.
  * @param {string} token - The closing copy's token in the claims.
  */
-export function dropClaims({ shared, setShared, report }: PaneDeps, token: string): void {
-  try {
-    const claims = claimsOf(shared(PANE_CLAIMS));
-    const others = claimsWith(claims, token, undefined, Object.keys(claims));
-    if (!sameClaims(claims, others)) setShared(PANE_CLAIMS, others);
-  } catch (error) {
-    report(`The claims of a closed chat pane were not dropped: ${String(error)}`);
-  }
+export function leaveClaims(reads: ClaimReads, token: string): void {
+  reads.set(token, Number.NEGATIVE_INFINITY);
 }
 
 /**

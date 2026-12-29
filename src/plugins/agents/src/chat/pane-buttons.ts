@@ -54,3 +54,22 @@ export function paneButtons(
   }
   return buttons;
 }
+
+/**
+ * Whether the buttons shared already give each listed pane its button, or none where it has none. A button of a pane that is
+ * gone may stay: no header draws it, and a write only to drop it would have Herdr draw every block of the window again.
+ * O(panes).
+ *
+ * @param {unknown} shared - What `PANE_BUTTONS_SHARED` holds; undefined when nothing was shared.
+ * @param {Readonly<Record<string, PaneButton>>} buttons - The buttons as they should be, by pane.
+ * @param {readonly Pick<ButtonPane, "pane">[]} panes - Every pane, as listed now.
+ * @returns {boolean} True when no listed pane's button differs.
+ */
+export function buttonsShared(
+  shared: unknown,
+  buttons: Readonly<Record<string, PaneButton>>,
+  panes: readonly Pick<ButtonPane, "pane">[],
+): boolean {
+  const held = (shared ?? {}) as Readonly<Record<string, unknown>>;
+  return panes.every(({ pane }) => JSON.stringify(held[pane]) === JSON.stringify(buttons[pane]));
+}

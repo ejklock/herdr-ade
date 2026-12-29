@@ -217,7 +217,27 @@ export class ClaudeWatch implements UsageWatch {
     if (this.closed || described.kind !== "described") return undefined;
     const { foreground } = described;
     const binding = await this.deps.bind({ ...target, foreground, turn: described.turn });
-    return !this.closed && binding.kind === "bound" ? { binding, foreground } : undefined;
+    if (this.closed) return undefined;
+    if (binding.kind === "bound") return { binding, foreground };
+    if (this.session === undefined && this.isAnother(binding.sessionId)) this.letGoOfTold();
+    return undefined;
+  }
+
+  /** Whether an answer with no transcript names a session, and not the one what is known is of. */
+  private isAnother(id: string | undefined): boolean {
+    return id !== undefined && this.knownOf?.startsWith(`[${JSON.stringify(id)},`) !== true;
+  }
+
+  /**
+   * Shows no usage in place of what an earlier watch told: the terminal is in a session with no message yet. The limits go
+   * too, since none are asked for until the session is bound, and those told may be hours old.
+   */
+  private letGoOfTold(): void {
+    this.known = NOTHING_KNOWN;
+    this.knownOf = undefined;
+    this.windows = [];
+    this.limitsNote = null;
+    this.emit();
   }
 
   /**

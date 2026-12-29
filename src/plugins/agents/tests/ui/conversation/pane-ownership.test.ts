@@ -191,7 +191,7 @@ describe("the pane each copy of the chat claims", () => {
     assert.deepEqual(claims(), { p1: two });
   });
 
-  it("is dropped from the claims once its pane closes", async () => {
+  it("closes with no write of its own, and its claim goes with the next one written", async () => {
     const copy = twoCopies("p1", "p2");
     const first = copy(0);
     focus.pane = "p1";
@@ -208,8 +208,14 @@ describe("the pane each copy of the chat claims", () => {
     listedPanes.splice(1);
     await looked(first);
     await looked(first);
-    assert.deepEqual(written(), [{ p1: one }, { p1: one, p2: two }, { p1: one }]);
-    assert.deepEqual(claims(), { p1: one });
+    assert.deepEqual(written(), [{ p1: one }, { p1: one, p2: two }]);
+
+    listedPanes.push(chatPane("p3"));
+    const third = copy(1);
+    focus.pane = "p3";
+    layOut(third.view, third.cx);
+    await looked(first, third);
+    assert.deepEqual(claims(), { p1: one, p3: holder("p3") });
   });
 
   it("is none for the copy that only looks at the queue, whatever is sent to it", async () => {

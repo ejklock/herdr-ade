@@ -7,8 +7,8 @@ import { mountOnScriptedHost } from "@herdr-ade/view-program/testing";
 import { CHAT_PANES_SHARED } from "@herdr-ade/kernel";
 import type { Program } from "@herdr-ade/view-program";
 import {
-  dropClaims,
   focusSource,
+  leaveClaims,
   onScreenReading,
   paneAdapters,
   paneReading,
@@ -205,31 +205,23 @@ describe("a claim", () => {
 });
 
 describe("the claims of a copy that closes", () => {
-  const cases = [
-    { name: "are dropped and the other copies' stay", held: { p1: "mine", p2: "other" }, writes: [{ p2: "other" }] },
-    { name: "are not written when it has none", held: { p2: "other" }, writes: [] },
-    { name: "are not written when nothing was ever shared", held: undefined, writes: [] },
-  ];
+  it("count for nothing at once, with no write, and go with the next claim another copy writes", () => {
+    const store = fakeShared({});
+    const reads = new Map<string, number>();
+    const reader = (token: string) => withoutGoneClaims({ shared: store.shared, now: () => 1000 }, token, reads);
+    const [closing, staying] = [reader("closing"), reader("me")];
+    for (const read of [closing, staying]) assert.deepEqual(read(CLAIMS), {});
+    store.state.value = { p1: "closing", p2: "me" };
+    for (const read of [closing, staying]) assert.deepEqual(read(CLAIMS), { p1: "closing", p2: "me" });
 
-  for (const { name, held, writes } of cases) {
-    it(name, () => {
-      const store = fakeShared(held);
-      dropClaims({ shared: store.shared, setShared: store.setShared, report: (line) => assert.fail(line) }, "mine");
-      assert.deepEqual(store.writes, writes);
-    });
-  }
+    leaveClaims(reads, "closing");
+    assert.deepEqual(staying(CLAIMS), { p2: "me" });
+    assert.deepEqual(store.writes, []);
 
-  for (const side of ["read", "write"] as const) {
-    it(`are reported and nothing is thrown when the ${side} of the shared value fails`, () => {
-      const store = fakeShared({ p1: "mine" });
-      store.state.broken[side] = "released";
-      const lines: string[] = [];
-      const report = (line: string): void => void lines.push(line);
-      dropClaims({ shared: store.shared, setShared: store.setShared, report }, "mine");
-      assert.deepEqual(store.writes, []);
-      assert.deepEqual(lines, ["The claims of a closed chat pane were not dropped: Error: released"]);
-    });
-  }
+    const adapters = paneAdapters({ shared: staying, setShared: store.setShared, report: assert.fail });
+    assert.deepEqual(adapters["pane.claim"](claim("p3")), answered(true, "p3"));
+    assert.deepEqual(store.writes, [{ p3: "me" }]);
+  });
 });
 
 /**
