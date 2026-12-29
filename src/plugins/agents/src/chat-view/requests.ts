@@ -78,7 +78,7 @@ export class RequestDesk {
     for (const step of steps) {
       if (step.when !== undefined && !(await this.shows(terminal, adapter, turns, step.when)))
         return { kind: "changed" };
-      const failure = await this.press(terminal, step);
+      const failure = await this.press(terminal, adapter, turns, step);
       if (failure !== undefined) return { kind: "failed", reason: failure };
     }
     return { kind: "sent" };
@@ -100,13 +100,56 @@ export class RequestDesk {
     return false;
   }
 
-  /** Presses the step's keys; why it failed, or undefined when they went out. */
-  private async press(terminal: string, step: KeyStep): Promise<string | undefined> {
-    const sent = await this.ask(["keys", terminal, ...step.keys]);
+  /** Presses the step's keys, or pastes its text; why it failed, or undefined when they went out. */
+  private press(
+    terminal: string,
+    adapter: RequestAdapter,
+    turns: readonly Turn[],
+    step: KeyStep,
+  ): Promise<string | undefined> {
+    return step.text === undefined
+      ? this.run(["keys", terminal, ...step.keys])
+      : this.paste(terminal, adapter, turns, step.text, step.when);
+  }
+
+  /**
+   * Pastes the text and sends it with Enter; why it failed, or undefined when it went out. `hc send` types nothing for an
+   * agent that waits for the person unless forced, since the text may answer another dialog; here the screen was read
+   * just before and shows the one the text is for. It comes back only once the agent starts a turn, or 5 seconds later
+   * when the agent goes on to its next question (measured with Herdr 0.1.21, the text lands within half a second), so
+   * the paste is over as soon as the screen no longer shows what the step was for.
+   */
+  private async paste(
+    terminal: string,
+    adapter: RequestAdapter,
+    turns: readonly Turn[],
+    text: string,
+    accepts: KeyStep["when"],
+  ): Promise<string | undefined> {
+    let back = false;
+    const sent = this.run(["send", "--force", terminal, "--", text]).finally(() => {
+      back = true;
+    });
+    if (accepts === undefined) return sent;
+    const left = async (): Promise<undefined> => {
+      while (!back) {
+        await this.deps.sleep(STEP_PAUSE_MS);
+        const screen = back ? undefined : await this.screen(terminal);
+        const now = screen === undefined ? undefined : adapter.read(screen, turns);
+        if (screen !== undefined && (now === undefined || !accepts(now))) return undefined;
+      }
+      return undefined;
+    };
+    return Promise.race([sent, left()]);
+  }
+
+  /** Runs an `hc` command that types; why it failed, or undefined when it did not. */
+  private async run(args: string[]): Promise<string | undefined> {
+    const sent = await this.ask(args);
     if ("failure" in sent) return sent.failure;
     return sent.answer.code === 0
       ? undefined
-      : sent.answer.stderr.trim() || sent.answer.stdout.trim() || `hc keys exited with ${sent.answer.code}`;
+      : sent.answer.stderr.trim() || sent.answer.stdout.trim() || `hc ${args[0]} exited with ${sent.answer.code}`;
   }
 
   /** The terminal's screen as text; undefined when it cannot be read. */

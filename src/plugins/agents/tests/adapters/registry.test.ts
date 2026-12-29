@@ -30,6 +30,7 @@ import {
 } from "../../src/adapters/registry.ts";
 import { ChatSession } from "../../src/chat-view/session.ts";
 import { claudeCodeRequestKeys, readClaudeCodeRequest } from "@herdr-ade/agent-claude-code";
+import { piRequestKeys, readPiRequest } from "@herdr-ade/agent-pi";
 import type { Exec, HelperRun, HelperRunner, HelperRunners, HelperTarget } from "@herdr-ade/agent-port";
 
 // The adapter the chat view chooses for the program Herdr detects in a terminal, driven through the real binder,
@@ -226,9 +227,10 @@ describe("the prompt reading the chat view chooses", () => {
 });
 
 describe("the request reading the chat view chooses", () => {
-  it("reads and answers Claude Code's questions, plans and permissions, and no other program's", () => {
+  it("reads and answers Claude Code's requests and the questions of Pi, and no other program's", () => {
     assert.deepEqual(requestAdapterFor("claude"), { read: readClaudeCodeRequest, keys: claudeCodeRequestKeys });
-    for (const key of ["", "shell", "pi", "opencode", "__proto__", "toString"])
+    assert.deepEqual(requestAdapterFor("pi"), { read: readPiRequest, keys: piRequestKeys });
+    for (const key of ["", "shell", "pig", "omp", "prime-agent", "opencode", "__proto__", "toString"])
       assert.equal(requestAdapterFor(key), undefined, key);
   });
 });
@@ -247,14 +249,14 @@ describe("the registry's adapter object per harness", () => {
     assert.notEqual(adapterChooser(runners, clock, noExec)("claude"), undefined);
   });
 
-  it("holds Pi's adapter, with a chat to offer but no prompt or request reading yet (Proves: the five lookups for Pi)", () => {
+  it("holds Pi's adapter, with a chat to offer and its questions read, but no prompt reading yet (Proves: the five lookups for Pi)", () => {
     const adapter = harnessFor("pi");
     assert.notEqual(adapter, undefined);
     assert.deepEqual(adapter?.newConversation().turns(), []);
     assert.notEqual(adapter?.chat, undefined);
     assert.equal(hasChatAdapter("pi"), true);
     assert.equal(promptReaderFor("pi"), undefined);
-    assert.equal(requestAdapterFor("pi"), undefined);
+    assert.notEqual(requestAdapterFor("pi"), undefined);
     assert.notEqual(adapterChooser(runners, clock, noExec)("pi"), undefined);
   });
 

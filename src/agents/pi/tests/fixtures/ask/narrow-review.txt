@@ -1,0 +1,40 @@
+ it how to use or extend Pi.
+
+[Extensions]
+  ask
+
+
+ Warning: fd not found. Offline mode enabled, skipping
+ download.
+
+
+ Run the shell command echo fake-tool-ok and tell me what
+ it printed.
+
+
+
+ Ask Names · Name
+
+
+────────────────────────────────────────────────────────────
+ ←  ■ Names   □ Name   ✓ Submit  →
+
+
+ Review your answers
+
+  ● Names
+    →
+ release/2026-12-29-with-a-long-name-that-wraps-around,
+ next
+
+────────────────────────────────────────────────────────────
+
+ ⚠ Answer remaining questions before submitting: Name
+❯ 1. Submit answers
+  2. Cancel
+ Enter to select · ↑/↓ to navigate · n to add a note · Esc …
+
+
+
+/work
+↑2.6k ↓177 2.2%/128k (auto)                       fake-model

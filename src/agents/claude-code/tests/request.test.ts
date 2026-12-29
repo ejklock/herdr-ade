@@ -247,9 +247,9 @@ describe("claudeCodeRequestKeys", () => {
   it("clears the own-words field before the words, so words it kept from an earlier answer are replaced", () => {
     const steps = claudeCodeRequestKeys(must("request-single-0-open.txt"), { kind: "own", text: "blue" });
     assert.ok(steps !== undefined);
-    assert.deepEqual(steps[1]?.keys.slice(0, 2), ["ctrl+e", "ctrl+u"], "to the line's end, then to its start");
-    assert.deepEqual(steps[1]?.keys.slice(2), ["b", "l", "u", "e", "enter"]);
-    assert.equal(steps[0]?.keys.includes("ctrl+u"), false, "nothing is cleared before the field is open");
+    assert.deepEqual(steps[1]?.keys?.slice(0, 2), ["ctrl+e", "ctrl+u"], "to the line's end, then to its start");
+    assert.deepEqual(steps[1]?.keys?.slice(2), ["b", "l", "u", "e", "enter"]);
+    assert.equal(steps[0]?.keys?.includes("ctrl+u"), false, "nothing is cleared before the field is open");
   });
 
   it("reads whether the own-words field is open", () => {

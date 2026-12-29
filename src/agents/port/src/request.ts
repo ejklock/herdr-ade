@@ -101,10 +101,14 @@ export type RequestAnswer =
 export type ReadRequest = (screen: string, turns: readonly Turn[]) => AgentRequest | undefined;
 
 /**
- * Keys pressed at once. `when`, when given, must hold of the request read off the screen again before they go: a key
- * that opens a field, and the words typed into it, go as two steps, so no word lands before the field takes it.
+ * Keys pressed at once, or a text pasted whole and sent with Enter. `when`, when given, must hold of the request read
+ * off the screen again before they go: a key that opens a field, and the words that go into it, are two steps, so no
+ * word lands before the field takes it.
  */
-export type KeyStep = { keys: readonly string[]; when?: (request: AgentRequest) => boolean };
+export type KeyStep = { when?: (request: AgentRequest) => boolean } & (
+  | { keys: readonly string[]; text?: undefined }
+  | { text: string; keys?: undefined }
+);
 
 /**
  * The keys that give the agent the answer to the request as it was read.
