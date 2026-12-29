@@ -83,7 +83,7 @@ describe("what the session reports to the root program", () => {
   it("shows the finding an observe answer brings", () => {
     const { model, commands } = run([{ type: "sessionRead", state: { kind: "finding" } }]);
     assert.deepEqual(model.session, { kind: "finding" });
-    assert.deepEqual(commands, [[]]);
+    assert.deepEqual(commands, [[{ type: "keyboard.viewLeft" }]]);
   });
 
   it("shows the conversation of an observe answer that holds other turns", () => {

@@ -79,7 +79,7 @@ function area(terminal: string | undefined, model: Model, states: readonly SubAg
     presses: {} as Presses,
     ticking: (_key: string, read: () => string) => read(),
   };
-  const drawn = [...queuedArea(parts, model, LOOK), ...inputArea(parts, model, VIEW, LOOK)];
+  const drawn = [...queuedArea(parts, model, VIEW, LOOK), ...inputArea(parts, model, VIEW, LOOK)];
   return { drawn: drawn.map((element) => elementTree(element) as ElementNode), attached };
 }
 

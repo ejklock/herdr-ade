@@ -57,7 +57,7 @@ export const idleField: SourceSub<Msg> = { key: FIELD_SOURCE, kind: "source", st
  */
 export const restingField = (): FieldSeen => ({
   shown: undefined,
-  conversation: false,
+  drawn: false,
   placeholder: undefined,
   field: { terminal: undefined, text: "", placeholder: "" },
 });
@@ -80,7 +80,7 @@ const restingScroll = (): ScrollLook => ({
 });
 
 /** A look that finds no chat pane and no focus, so the pane's part changes nothing. */
-const restingPane = (): PaneLook => ({
+export const restingPane = (): PaneLook => ({
   token: "resting",
   focused: undefined,
   before: undefined,

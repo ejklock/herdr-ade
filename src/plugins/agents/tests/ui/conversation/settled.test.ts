@@ -24,6 +24,7 @@ describe("a chat", () => {
   it("is settled on screen, in its pane, with nothing under way, also once a Done has faded", () => {
     assert.equal(settled(REST), true);
     assert.equal(settled({ ...REST, pill: { ...pill, mark: { kind: "done", visible: false } } }), true);
+    assert.equal(settled({ ...REST, session: { kind: "finding" }, search: { since: 0, told: true } }), true);
   });
 
   const UNDER_WAY: readonly (readonly [string, Partial<Model>])[] = [
@@ -35,6 +36,7 @@ describe("a chat", () => {
     ["the keyboard is on its way to the field", { keyboardLanding: { expiresAt: undefined } }],
     ["the completion menu is open", { composer: { ...composer, menu: { ...composer.menu, shownKind: "command" } } }],
     ["a message sent waits to be shown", { scroll: { ...scroll, pending: [{} as PendingMessage] } }],
+    ["the search for the conversation is not said yet", { session: { kind: "finding" } }],
     ["a turn runs", { pill: { ...pill, mark: { kind: "working", visible: true } } }],
     ["the agent waits for the person", { pill: { ...pill, mark: { kind: "blocked", visible: true } } }],
     ["a Done is about to fade", { pill: { ...pill, mark: { kind: "done", visible: true } } }],

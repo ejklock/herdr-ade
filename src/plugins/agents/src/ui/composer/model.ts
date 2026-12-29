@@ -95,8 +95,8 @@ export type MenuSeen = {
 export type FieldSeen = {
   /** The terminal the chat shows; undefined while it is not laid out or the app lists none. */
   readonly shown: string | undefined;
-  /** Whether the session draws a conversation, which the placeholder waits for. */
-  readonly conversation: boolean;
+  /** Whether the chat draws the field, which the keyboard on its way to it waits for. */
+  readonly drawn: boolean;
   /** What the empty field should say now; undefined while the card has no state to say it for. */
   readonly placeholder: string | undefined;
   /** What the field is now. */

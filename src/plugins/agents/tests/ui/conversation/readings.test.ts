@@ -25,6 +25,7 @@ const CONVERSATION = {
 } as unknown as Extract<SessionState, { kind: "conversation" }>;
 
 const FINDING: SessionState = { kind: "finding" };
+const UNTOLD: SessionState = { kind: "cant-tell", text: "", hint: "" };
 
 /** A laid-out chat of a working agent in t1, which shows its conversation. */
 const chat = (over: Partial<Model> = {}): Model => ({
@@ -78,6 +79,10 @@ describe("what the field is asked to say", () => {
     assert.equal(placeholder(chat({ macOS: true })), "Message Claude Code — Enter to steer, ⌘Enter to queue");
   });
 
+  it("is the same while the conversation is being found, so the field is not made again once it is", () => {
+    assert.equal(placeholder(chat({ session: FINDING })), placeholder(chat()));
+  });
+
   it("names no program for a terminal that names none", () => {
     const row = { address: "t1", status: "working", program: undefined };
     const unnamed = chat({ app: { ...chat().app, row } });
@@ -98,7 +103,7 @@ describe("what the field is asked to say", () => {
   });
 
   it("is nothing before the layout, with no conversation or with no terminal, and no card is then asked for", () => {
-    for (const model of [chat({ laidOut: false }), chat({ session: FINDING }), chat({ app: initialModel.app })]) {
+    for (const model of [chat({ laidOut: false }), chat({ session: UNTOLD }), chat({ app: initialModel.app })]) {
       const { fieldSeen, asked } = readingsOf(undefined);
       assert.equal(fieldSeen(model).placeholder, undefined);
       assert.deepEqual(asked.cards, []);
@@ -112,13 +117,14 @@ describe("what the field is asked to say", () => {
 });
 
 describe("what is read of the field with it", () => {
-  it("is the terminal shown once the chat is laid out, whether a conversation is drawn, and the field as it is", () => {
+  it("is the terminal shown once the chat is laid out, whether the field is drawn, and the field as it is", () => {
     const field = { terminal: "t0", text: "typed", placeholder: "as made" };
     const { fieldSeen } = readingsOf("t0");
     const seen = fieldSeen(chat());
-    assert.deepEqual([seen.shown, seen.conversation, seen.field], ["t1", true, field]);
+    assert.deepEqual([seen.shown, seen.drawn, seen.field], ["t1", true, field]);
     assert.equal(fieldSeen(chat({ laidOut: false })).shown, undefined);
-    assert.equal(fieldSeen(chat({ session: FINDING })).conversation, false);
+    assert.equal(fieldSeen(chat({ session: FINDING })).drawn, true);
+    assert.equal(fieldSeen(chat({ session: UNTOLD })).drawn, false);
   });
 });
 

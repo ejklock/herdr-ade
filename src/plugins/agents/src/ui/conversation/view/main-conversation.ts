@@ -13,6 +13,7 @@ import {
   drawLatest,
   drawMessageArea,
   drawNotice,
+  drawSearch,
   quietLine,
   SIDE_PADDING,
 } from "#ui/conversation/view/chrome.ts";
@@ -86,6 +87,25 @@ function turnsArea(draw: ChatDraw, view: Conversation): Element {
 }
 
 /**
+ * Draws the frame of the main conversation while it is being found: the header and the input card where they stay once it
+ * is there, so that only its messages come in after.
+ *
+ * @param {ChatDraw} draw - The draw.
+ * @returns {Element} The header, the empty message area, the messages queued and the input card.
+ */
+export function drawConversationSearch(draw: ChatDraw): Element {
+  const { model, palette, width, chat } = draw;
+  const { keyboard, rowPress } = draw.handles;
+  const input = inputParts(draw);
+  return v_flex()
+    .size_full()
+    .child(drawHeader(chromeEnv(draw), chat))
+    .child(drawMessageArea(drawSearch(palette, model.search?.told === true), { rowPress, focus: keyboard.rows }))
+    .children(queuedArea(input, model, undefined, { palette, width }))
+    .children(inputArea(input, model, undefined, { palette, width }));
+}
+
+/**
  * Draws the main conversation.
  *
  * @param {ChatDraw} draw - The draw.
@@ -114,7 +134,7 @@ export function drawMainConversation(draw: ChatDraw, view: Conversation): Elemen
         .child(drawLatest(chrome, model))
         .children(drawPill(palette, model.pill.mark, { column: width, sidePadding: SIDE_PADDING })),
     )
-    .children(queuedArea(input, model, { palette, width }))
+    .children(queuedArea(input, model, view, { palette, width }))
     .children(inputArea(input, model, view, { palette, width }))
     .children(drawSubAgentList(subAgentEnv(draw), listed, subAgentListView(draw, listed, undefined)));
 }

@@ -11,7 +11,7 @@ import { initialModel, type FieldNow, type Model, type Msg, type SeenRow } from 
 import { OFF_SCREEN_LOOK_MS, ON_SCREEN_LOOK_MS, type ConversationHost } from "#ui/conversation/program.ts";
 import { cardTerminalOf, menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import { update } from "#ui/conversation/update.ts";
-import { lookWith, programDrawnBy, restingAgent } from "./resting-field.ts";
+import { lookWith, programDrawnBy, restingAgent, restingPane } from "./resting-field.ts";
 
 const row = (address: string): SeenRow => ({ address, status: "idle", program: undefined });
 
@@ -122,6 +122,35 @@ describe("what the completion menu follows", () => {
       })[0].composer,
     );
   });
+});
+
+describe("the search for a conversation", () => {
+  const searching = (over: Partial<Model> = {}): Model => chatOf("t1", { session: { kind: "finding" }, ...over });
+  const toldAfter = (model: Model, ...times: readonly number[]): readonly (boolean | undefined)[] => {
+    let now = model;
+    return times.map((at) => {
+      [now] = update(now, lookWith({ pane: { ...restingPane(), now: at } }));
+      return now.search?.told;
+    });
+  };
+
+  it("is said only once it has gone on for a while from the first look that finds it", () => {
+    assert.deepEqual(toldAfter(searching(), 1000, 1599, 1600, 1700), [false, false, true, true]);
+  });
+
+  it("counts again from a look whose clock went back", () => {
+    assert.deepEqual(toldAfter(searching(), 1000, 400, 999, 1000), [false, false, false, true]);
+  });
+
+  for (const type of ["sessionChanged", "sessionRead"] as const) {
+    it(`is over once a conversation is found (${type}), so another one is counted from its own start`, () => {
+      const told = searching({ search: { since: 0, told: true } });
+      const [found] = update(told, { type, state: CONVERSATION });
+      assert.equal(found.search, undefined);
+      const [again] = update(found, { type, state: { kind: "finding" } });
+      assert.deepEqual(toldAfter(again, 50), [false]);
+    });
+  }
 });
 
 const agent = (address: string, status: Status): AgentRow => ({

@@ -18,16 +18,27 @@ export type KeyboardReading = {
 };
 
 /**
+ * Whether the chat draws its frame, with the header over it and the input card under it: over a conversation, and while one
+ * is being found, so that the conversation comes into a frame that already stands.
+ *
+ * @param {Pick<Model["session"], "kind">} session - The session's state.
+ * @returns {boolean} False while a message stands in the chat's place.
+ */
+export const drawsFrame = ({ kind }: Pick<Model["session"], "kind">): boolean =>
+  kind === "conversation" || kind === "finding";
+
+/**
  * What takes the keyboard now.
  *
  * @param {KeyboardReading} model - The session's state, the request card's part, the sub-agent's and the layout's options.
- * @returns {KeyboardHolder} What stands in place of the pane while there is no conversation; else the request card while a
- *   request shows, or its field for the person's own words while the person is on them; else the sub-agent's view while one is shown in place of the pane, which draws no field; else the
+ * @returns {KeyboardHolder} The field while the conversation is being found, whatever was shown of the one before; what
+ *   stands in place of the pane in any other state with no conversation; else the request card while a request shows, or its field for the person's own words while the person is on them; else the sub-agent's view while one is shown in place of the pane, which draws no field; else the
  *   field. A pane opened for a sub-agent has no such place: it takes no keys of its own.
  */
 export function keyboardHolder({ session, request, subAgent, app }: KeyboardReading): KeyboardHolder {
   const { shown, pinned } = subAgent;
-  if (session.kind !== "conversation" && pinned === undefined) return "pane";
+  if (session.kind === "finding") return "field";
+  if (!drawsFrame(session) && pinned === undefined) return "pane";
   if (request.shown !== undefined)
     return onOwnWords(request.shown.request, request.shown.choice) ? "ownField" : "request";
   return shown !== undefined && pinned === undefined && subAgentPlace(app.options) === "pane" ? "pane" : "field";

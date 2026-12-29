@@ -49,19 +49,23 @@ type Conversation = Extract<SessionState, { kind: "conversation" }>;
  *
  * @param {InputAreaParts} parts - What the area is drawn through.
  * @param {Model} model - What is drawn.
+ * @param {Conversation | undefined} view - The conversation above the rows; undefined while it is being found, when none of
+ *   them can be sent now.
  * @param {InputAreaLook} look - The theme and the column.
  * @returns {Element[]} The rows' block; none while nothing is queued or the card acts for no terminal.
  */
 export function queuedArea(
   { between, composer, presses }: InputAreaParts,
   model: Model,
+  view: Conversation | undefined,
   { palette, width }: InputAreaLook,
 ): Element[] {
   const terminal = between.terminal();
   if (terminal === undefined) return [];
-  const { editQueued: edit, removeQueued: remove, sendQueuedNow: sendNow } = presses;
+  const { editQueued: edit, removeQueued: remove } = presses;
+  const sendNow = view === undefined ? undefined : (id: number) => presses.sendQueuedNow(id);
   return drawQueued(
-    { palette, width, edit: (id) => edit(id), remove: (id) => remove(id), sendNow: (id) => sendNow(id) },
+    { palette, width, edit: (id) => edit(id), remove: (id) => remove(id), sendNow },
     composer.card(terminal, model.app.status).queued,
   );
 }
@@ -113,19 +117,22 @@ function turnElapsed(
 function inputCard(
   parts: InputAreaParts,
   model: Model,
-  view: Conversation,
+  view: Conversation | undefined,
   terminal: string,
   { palette, width }: InputAreaLook,
 ): Element {
   const { keyboard, session, composer, presses } = parts;
   const { status, mono } = model.app;
   const field = keyboard.field.state();
+  const turns = view?.turns ?? [];
+  const card = composer.card(terminal, status);
   const inputs = cardInputs({
     composer: model.composer,
     terminal,
     fieldText: field.value(),
-    entries: [MAIN_ENTRY, ...listedSubAgents(view.turns).map((agent) => agent.callId)],
-    card: composer.card(terminal, status),
+    entries: [MAIN_ENTRY, ...listedSubAgents(turns).map((agent) => agent.callId)],
+    // A send needs the conversation, which says what is shown and how a shell command is written.
+    card: view === undefined ? { ...card, enabled: false } : card,
     status,
     running: session.subAgents().filter((agent) => agent.state === "running").length,
     ...subAgentShownIn(model.subAgent),
@@ -139,7 +146,7 @@ function inputCard(
     width,
     field,
     status,
-    permissionLabel: view.permissionLabel,
+    permissionLabel: view?.permissionLabel,
     branch: model.branch,
     folder: session.folder(),
     mono,
@@ -154,22 +161,29 @@ function inputCard(
     menuKey: (key) => presses.menuKey(key),
     listKey: (key) => presses.fieldListKey(key),
     historyKey: (key) => presses.historyKey(key),
-    elapsed: status === "working" ? turnElapsed(parts.ticking, view.turns.at(-1)?.startedAt) : undefined,
+    elapsed: status === "working" ? turnElapsed(parts.ticking, turns.at(-1)?.startedAt) : undefined,
     pickRow: (index) => presses.menuRow(index),
   });
 }
 
 /**
- * Draws the card under the conversation: the input card, or the card of the request the agent waits on in its place.
+ * Draws the card under the conversation: the input card, or the card of the request the agent waits on in its place. While
+ * the conversation is being found it is the input card, which takes the draft and sends nothing.
  *
  * @param {InputAreaParts} parts - What the area is drawn through; its frame is told what takes the keyboard.
  * @param {Model} model - What is drawn.
- * @param {Conversation} view - The conversation above the card.
+ * @param {Conversation | undefined} view - The conversation above the card; undefined while it is being found.
  * @param {InputAreaLook} look - The theme and the column.
  * @returns {Element[]} The card; none until the chat knows which terminal it shows.
  */
-export function inputArea(parts: InputAreaParts, model: Model, view: Conversation, look: InputAreaLook): Element[] {
+export function inputArea(
+  parts: InputAreaParts,
+  model: Model,
+  view: Conversation | undefined,
+  look: InputAreaLook,
+): Element[] {
   const terminal = parts.between.terminal();
   if (terminal === undefined) return [];
-  return [requestCard(parts, model, terminal, look) ?? inputCard(parts, model, view, terminal, look)];
+  const request = view === undefined ? undefined : requestCard(parts, model, terminal, look);
+  return [request ?? inputCard(parts, model, view, terminal, look)];
 }

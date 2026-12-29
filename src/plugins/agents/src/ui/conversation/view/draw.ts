@@ -219,8 +219,8 @@ export type QueueEnv = {
   edit(id: number, cx: Context): void;
   /** Pressed on Remove. */
   remove(id: number, cx: Context): void;
-  /** Pressed on Send now. */
-  sendNow(id: number, cx: Context): void;
+  /** Pressed on Send now; undefined while there is no conversation to send to, which draws it disabled. */
+  sendNow: ((id: number, cx: Context) => void) | undefined;
 };
 
 /** The most the rows may take of the window's height, in pixels, before they scroll. */
@@ -265,6 +265,7 @@ function queuedRow(env: QueueEnv, row: QueuedRow): Element {
         : [div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(row.files.join(", "))],
     );
   const shown = queuedActions(row);
+  const sends = shown.sendNow && env.sendNow !== undefined;
   const actions = h_flex()
     .gap(SPACE.medium)
     .items_center()
@@ -272,7 +273,7 @@ function queuedRow(env: QueueEnv, row: QueuedRow): Element {
     .child(div().text_size(SMALL_TEXT).text_color(env.palette.get("muted")).child(shown.note))
     .child(queueAction(env, `queued-edit-${row.id}`, "Edit", shown.edit, (cx) => env.edit(row.id, cx)))
     .child(queueAction(env, `queued-remove-${row.id}`, "Remove", shown.remove, (cx) => env.remove(row.id, cx)))
-    .child(queueAction(env, `queued-send-now-${row.id}`, "Send now", shown.sendNow, (cx) => env.sendNow(row.id, cx)));
+    .child(queueAction(env, `queued-send-now-${row.id}`, "Send now", sends, (cx) => env.sendNow?.(row.id, cx)));
   const column = v_flex().items_end().gap(SPACE.hair).max_w("100%").child(bubble).child(actions);
   return v_flex()
     .id(`queued-${row.id}`)

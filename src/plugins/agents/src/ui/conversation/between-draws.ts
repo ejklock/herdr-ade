@@ -11,7 +11,7 @@ import type { ComposerField, SettleField } from "#ui/composer/field.ts";
 import type { MenuSeen } from "#ui/composer/model.ts";
 import type { Button, Composer } from "#ui/composer/store.ts";
 import type { DrawnFrame } from "#ui/conversation/drawn-frame.ts";
-import { keyboardHolder, type KeyboardHolder } from "#ui/conversation/keyboard.ts";
+import { drawsFrame, keyboardHolder, type KeyboardHolder } from "#ui/conversation/keyboard.ts";
 import type { FieldNow } from "#ui/conversation/model.ts";
 import { cardTerminalOf, menuSeenOf, shownTerminal } from "#ui/conversation/target.ts";
 import type { SubAgentMsg } from "#ui/sub-agent/model.ts";
@@ -71,8 +71,9 @@ export type BetweenDraws = {
   /**
    * The number of the ask for the keyboard the last draw is to send on its way: it attached what holds the keyboard while
    * the ask waited. Undefined when none waits, and while the chat is not laid out or that is not drawn, when the ask
-   * waits on; so does one not tied to the chat's pane while there is no conversation. A click picked this pane, so its ask
-   * waits only for a drawn conversation: it leaves the other pane even when what holds the keyboard is not drawn.
+   * waits on; so does one not tied to the chat's pane while a message stands in the chat's place. A click picked this
+   * pane, so its ask waits no longer than for a drawn conversation: it leaves the other pane even when what holds the
+   * keyboard is not drawn.
    */
   readonly askDrawn: () => number | undefined;
   /**
@@ -109,13 +110,13 @@ function unsettledIn(frame: DrawnFrame, field: Pick<ComposerField, "unanswered">
 /**
  * What the last draw says of its ask: whether it attached what the ask waits for. The message of a chat with no
  * conversation takes no keys, so it is given the keyboard only by an ask that ends at the focus leaving the chat's pane,
- * which one made while the chat had the keyboard or the focus does; the opening's waits for a conversation.
+ * which one made while the chat had the keyboard or the focus does; the opening's waits for the field.
  */
 function attachedIn(frame: DrawnFrame, shown: Shown | undefined): boolean {
   const { keyboard, session } = frame.model;
-  if (keyboard.picked) return shown !== undefined;
+  if (keyboard.picked && shown !== undefined) return true;
   const drawn = frame.laidOut && frame.holds(holderIn(frame));
-  return drawn && (session.kind === "conversation" || keyboard.endsAtAnotherPane);
+  return drawn && (drawsFrame(session) || keyboard.endsAtAnotherPane);
 }
 
 /** Tells the program of a choice and has the frame go by it at once; whether it changed the sub-agent shown. */

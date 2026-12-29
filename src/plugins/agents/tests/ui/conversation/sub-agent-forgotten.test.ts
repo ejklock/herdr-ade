@@ -101,6 +101,7 @@ type Case = {
 
 const forgotten = { shown: undefined, turnsDrawn: undefined, commands: LEFT };
 const kept = { shown: "a", turnsDrawn: 3, commands: [] };
+const keptUndrawn = { ...kept, commands: [{ type: "keyboard.viewLeft" }] } as const;
 const none = { shown: undefined, turnsDrawn: undefined, commands: [] };
 
 const CASES: readonly Case[] = [
@@ -125,13 +126,18 @@ const CASES: readonly Case[] = [
     states: [conversation([turnNaming("a")], 2)],
     ...kept,
   },
-  { name: "keeps it while the conversation is being found", from: viewing, states: [finding], ...kept },
+  {
+    name: "keeps it while the conversation is being found, which draws the field in its place",
+    from: viewing,
+    states: [finding],
+    ...keptUndrawn,
+  },
   { name: "keeps it while the following is stopped", from: viewing, states: [stopped], ...kept },
   {
     name: "keeps it when the same conversation comes back",
     from: viewing,
     states: [finding, stopped, naming],
-    ...kept,
+    ...keptUndrawn,
   },
   { name: "keeps a pinned pane's, whatever the conversation names", from: pinned, states: [another], ...kept },
   {

@@ -9,6 +9,7 @@ import { viewingPlaceholder } from "#chat-view/subagent-lines.ts";
 import type { ComposerField } from "#ui/composer/field.ts";
 import type { FieldSeen } from "#ui/composer/model.ts";
 import { enterModifier, fieldPlaceholder, type Composer } from "#ui/composer/store.ts";
+import { drawsFrame } from "#ui/conversation/keyboard.ts";
 import type { Model, Seen } from "#ui/conversation/model.ts";
 import { agentNameOf, cardTerminalOf, shownTerminal } from "#ui/conversation/target.ts";
 
@@ -43,15 +44,16 @@ export type DrawReadings = {
  *
  * @param {Model} model - The model about to be drawn, with the app as this draw read it.
  * @param {ReadingParts} parts - The field, whose terminal the card acts for, and the composer, which answers the card.
- * @returns {string | undefined} The placeholder; undefined while the chat is not laid out, shows no conversation, or
- *   shows or acts for no terminal.
+ * @returns {string | undefined} The placeholder, the same while the conversation is being found as once it is; undefined
+ *   while the chat is not laid out, draws no field, or shows or acts for no terminal.
  */
 function wantedPlaceholder(model: Model, { field, composer }: ReadingParts): string | undefined {
   const { session, subAgent } = model;
   const terminal = cardTerminalOf(model, field.holds());
-  if (!model.laidOut || terminal === undefined || session.kind !== "conversation") return undefined;
+  if (!model.laidOut || terminal === undefined || !drawsFrame(session)) return undefined;
   if (shownTerminal(model) === undefined) return undefined;
-  const viewed = subAgentsOf(session.turns).find((agent) => agent.callId === subAgent.shown);
+  const turns = session.kind === "conversation" ? session.turns : [];
+  const viewed = subAgentsOf(turns).find((agent) => agent.callId === subAgent.shown);
   if (viewed !== undefined) return viewingPlaceholder(viewed.agentType);
   return fieldPlaceholder(composer.card(terminal, model.app.status), agentNameOf(model), enterModifier(model.macOS));
 }
@@ -77,7 +79,7 @@ export function drawReadings(parts: ReadingParts): DrawReadings {
     },
     fieldSeen: (model) => ({
       shown: model.laidOut ? shownTerminal(model)?.terminal : undefined,
-      conversation: model.session.kind === "conversation",
+      drawn: drawsFrame(model.session),
       placeholder: wantedPlaceholder(model, parts),
       field: { terminal: field.holds(), text: field.value(), placeholder: field.placeholder() },
     }),

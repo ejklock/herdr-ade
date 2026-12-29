@@ -111,6 +111,20 @@ export function drawMessageArea(rows: Element, { rowPress, focus }: MessageAreaE
   return focus === undefined ? area : area.track_focus(focus);
 }
 
+/**
+ * What stands in the message area while the conversation is being found: nothing, or a line in its middle that says so.
+ *
+ * @param {Palette} palette - The theme's colors.
+ * @param {boolean} told - Whether the search has gone on long enough to be said.
+ * @returns {Element} What fills the area.
+ */
+export const drawSearch = (palette: Palette, told: boolean): Element =>
+  v_flex()
+    .size_full()
+    .items_center()
+    .justify_center()
+    .children(told ? [quietLine(palette, FINDING_HEADLINE)] : []);
+
 /** A line in the small, muted type: a hint, or what stands where rows would be. */
 export const quietLine = (palette: Palette, text: string): Element =>
   div().text_size(LABEL_TEXT).text_color(palette.get("muted")).child(text);
