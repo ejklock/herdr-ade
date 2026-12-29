@@ -213,4 +213,7 @@ ARG COMMAND_CODE_VERSION=1.100.3
 RUN npm install --prefix /opt/command-code --no-fund --no-audit --save-exact "command-code@${COMMAND_CODE_VERSION}" \
  && chmod -R a+rX /opt/command-code && test -x /opt/command-code/node_modules/.bin/command-code
 
+# A display whose windows are drawn by the graphics card, for the batteries: Xvfb has none.
+RUN apt-get update -qq && apt-get install -y --no-install-recommends weston xwayland && rm -rf /var/lib/apt/lists/*
+
 COPY serve.mjs /opt/fake-server/serve.mjs

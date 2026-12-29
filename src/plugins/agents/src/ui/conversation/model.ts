@@ -95,6 +95,14 @@ export type KeyboardLanding = {
   readonly expiresAt: number | undefined;
 };
 
+/** A search for the conversation, on the clock of a look's time. */
+export type Search = {
+  /** When the first look found it going on. */
+  readonly since: number;
+  /** Whether it has gone on long enough for the chat to say so. */
+  readonly told: boolean;
+};
+
 /**
  * The state the session last reported, the last reading of the app that the session was told about, the input card's part,
  * the request card's, the running pill's, the sub-agent's, the pictures', the scroll's and the pane's, the asks for the
@@ -103,6 +111,8 @@ export type KeyboardLanding = {
  */
 export type Model = {
   readonly session: SessionState;
+  /** The search for the conversation the looks have seen going on; undefined while they saw none. */
+  readonly search: Search | undefined;
   /** Undefined until the first reading, which is always passed to the session. */
   readonly seen: Seen | undefined;
   readonly composer: ComposerModel;
@@ -356,6 +366,7 @@ export type Command =
 /** The model before the session has said anything. */
 export const initialModel: Model = {
   session: { kind: "no-conversation" },
+  search: undefined,
   seen: undefined,
   composer: initialComposer,
   request: initialRequest,

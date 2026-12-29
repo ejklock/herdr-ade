@@ -21,6 +21,7 @@ sh test/agents/run.sh midcall    # no Herdr: how the parent's transcript holds t
 sh test/agents/run.sh paste      # the chat's field for Claude Code on a second core reached as another machine: ctrl+v with a PNG and then two files on the X clipboard draws the chips, sends no key, and the send delivers the picture to the machine's transcript and copies the files beside the terminal; paste/
 sh test/agents/run.sh bg         # no app: Claude Code in a herdr-core terminal sent to the background with /bg; which session files name which session, the process tree, HC_TERMINAL_ID and the transcript the next turn grows; bg/
 sh test/agents/run.sh editor     # no agent: the editor mods installed with bin/install into a scratch app home; a typed change saved with cmd-s and with the Save button, a file on another machine read-only until Edit, the changes list and a commit from its box, the file tree with a new file, the search; editor/
+sh test/agents/run.sh profile    # the time, the CPU and the memory each moment of a feature takes, view by view, in tables; PROFILE_FEATURE=chat, PROFILE_ROUNDS=3; profile/
 sh test/agents/run.sh chat-remote  # Claude Code's pane turned into its chat and back, idle and while a turn runs, on this computer and on a second core in a workspace of that core, and the mods reinstalled while a toggle runs: its Unplaced row, its agent card (by the sidebar's rule and drawn), the chat toggle's log and how long each toggle took; chat-remote/
 sh test/agents/run.sh pi-chat    # Pi 1.11.0 on a second core that runs as a user that is not root: its pane offers the chat, the chat opens on a Pi with no message yet, sends the first one, follows the file Pi writes and the next one after /new, shows Pi's usage, its Stop ends a turn, and it gives the pane back; pi-chat/
 sh test/agents/run.sh pig-chat   # the same with PiG 0.9.6 from its release; pig-chat/
@@ -439,6 +440,27 @@ lines). It judges no reading. To compare two commits, run both checkouts at the 
 
     AGENTS_OUT=<dir a> sem --id se-heavy -j 2 --fg sh <checkout a>/test/agents/run.sh idle
     AGENTS_OUT=<dir b> sem --id se-heavy -j 2 --fg sh <checkout b>/test/agents/run.sh idle
+
+## The batteries
+
+`run.sh profile` runs `profile-proof.sh`: the moments of one feature, each read `PROFILE_ROUNDS` (3) times in a scratch Herdr
+0.1.21. `PROFILE_FEATURE` names the feature; there is one so far, `chat`. The run writes to `$AGENTS_OUT/profile`:
+
+- `result.md`: three tables, with the middle of the rounds, the least and the most. The window's draws and times come from
+  `HERDR_APP_BENCH`, the CPU and the memory of the app, herdr-core and the reader from `/proc`, and each view's draws, time,
+  longest draw and stopped draws from the meter that `profile/meter.mjs` puts in the installed mods.
+- `result.json`: the same numbers, for a program to compare.
+- `readings.jsonl`, `bench.jsonl` and `draws.jsonl`: what they are made from.
+
+It judges no number. A reading fails when the app was not where its moment says, for example when a hidden chat was drawn, and
+the tables then list that moment under "Not measured". A feature's moments are a file of their own in `profile/`, named in
+`profile/run.mjs`.
+
+The app draws on the machine's first graphics card (`/dev/dri/renderD*`), which `run.sh` hands to this mode alone. Without a card
+the run stops, unless `PROFILE_DRAW=processor` asks for the processor. The report names what drew, and only runs drawn by the same
+one are compared. What the card itself
+spends is not measured. The numbers hold for the machine and the load they were read under, so two checkouts are compared by
+runs at the same time, as the idle readings are.
 
 ## The composer proof
 

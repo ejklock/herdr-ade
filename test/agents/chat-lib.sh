@@ -101,11 +101,16 @@ export REPORT_SHOT_DIR=$SHOTS
 report_shot() { "$H" shot "$1"; }
 report_start "$MODE"
 
+# start_display: starts the X display :99, drawn by the processor; a proof that wants another defines its own before.
+if ! declare -F start_display > /dev/null; then
+  start_display() { Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 & }
+fi
+
 start_app() {
   serve "$SERVER" || harness_fails "the fake model server did not start"
   configure "$SERVER"
   prepare_agent
-  Xvfb :99 -screen 0 1600x1000x24 > /tmp/xvfb.log 2>&1 &
+  start_display
   wait_for "the X display" 30 xdotool getdisplaygeometry || harness_fails "no X display"
   install_pane_probe "$HERDR_APP_HOME"
   printf '{ "frame.welcomed": "skipped" }\n' > "$HERDR_APP_HOME/shared.json"

@@ -324,6 +324,15 @@ describe("the guards of the card's actions", () => {
       assert.deepEqual(commands, [], state.kind);
     }
   });
+
+  it("asks for a paste with no text while the conversation is being found, when the field is drawn already", () => {
+    const [, commands] = updateComposer(
+      initialComposer,
+      { type: "pasteWithoutText", terminal: "t1" },
+      { kind: "finding" },
+    );
+    assert.deepEqual(commands, [{ type: "composer.pasteWithoutText", terminal: "t1" }]);
+  });
 });
 
 describe("a change of the store", () => {
@@ -409,7 +418,7 @@ describe("what the field tells the composer", () => {
 /** What the chat read of its field, with the field filled for the terminal shown and already right. */
 const seen = (over: Partial<Omit<FieldSeen, "field">> & { field?: Partial<FieldSeen["field"]> } = {}): FieldSeen => ({
   shown: "t1",
-  conversation: true,
+  drawn: true,
   placeholder: "Ask anything",
   ...over,
   field: { terminal: "t1", text: "", placeholder: "Ask anything", ...over.field },
@@ -490,8 +499,8 @@ describe("what the field is asked for when its placeholder is not the one wanted
     assert.deepEqual(asked(seen({ placeholder: wanted }), initialComposer, true)[1], []);
   });
 
-  it("does not wait for a keyboard that no drawn conversation can take", () => {
-    assert.deepEqual(asked(seen({ placeholder: wanted, conversation: false }), initialComposer, true)[1], [
+  it("does not wait for a keyboard that no drawn field can take", () => {
+    assert.deepEqual(asked(seen({ placeholder: wanted, drawn: false }), initialComposer, true)[1], [
       { type: "composer.remakeField", placeholder: wanted },
     ]);
   });

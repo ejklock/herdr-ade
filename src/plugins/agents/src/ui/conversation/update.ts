@@ -7,8 +7,8 @@
 // A click, the pane's part and the request card ask for the keyboard: each ask is numbered and waits until it is applied,
 // until a press asks for the card's own-words field, or, for one of the pane's part, until the focus is away from the
 // chat's pane. A conversation that does not name the sub-agent shown leaves it. When what holds the keyboard changes with
-// what is shown, such as the message drawn while another conversation is found, it is asked for as the pane's part does,
-// if the holder before had it.
+// what is shown, such as the message drawn when another conversation cannot be told, it is asked for as the pane's part
+// does, if the holder before had it.
 // A field given the keyboard by an ask applied or by a press, which has not said it has it, has it on its way: until it
 // says so, another holder takes over, or a bounded time passes on the looks.
 // A reading of what the drawing shows of the app changes the model only when a fact of it changed, and it alone writes
@@ -55,6 +55,9 @@ type Conversation = Extract<SessionState, { kind: "conversation" }>;
 
 /** How long, from the first look that finds it on its way, the field has to say it has the keyboard. */
 const LANDING_MS = 500;
+
+/** How long a search for the conversation goes on before the chat says so: most end sooner, and words that come and go at once would flash. */
+const SEARCH_TOLD_MS = 600;
 
 /** What a conversation state holds besides its source and turns, which are compared by identity. */
 const CONVERSATION_SETTINGS = ["epoch", "earlier", "notice", "permissionLabel", "shellPrefix", "choice"] as const;
@@ -199,6 +202,15 @@ function landingAt(model: Model, now: number): Model {
   if (landing.expiresAt === undefined) return { ...model, keyboardLanding: { expiresAt: now + LANDING_MS } };
   const left = landing.expiresAt - now;
   return left > 0 && left <= LANDING_MS ? model : landingEnded(model);
+}
+
+/** What a look's time does to the search for the conversation: the first look starts its count, and one after a while has it said. */
+function searchedAt(model: Model, now: number): Model {
+  const { session, search } = model;
+  if (session.kind !== "finding") return model;
+  if (search?.told === true) return model;
+  if (search === undefined || now < search.since) return { ...model, search: { since: now, told: false } };
+  return now - search.since < SEARCH_TOLD_MS ? model : { ...model, search: { ...search, told: true } };
 }
 
 /**
@@ -429,10 +441,17 @@ function namedSubAgentStep(model: Model, msg: SubAgentMsg | undefined): Step {
   return [next, [...commands, ...left]];
 }
 
+/** The model with the session in that state. One that ends the search ends its count too, so that a next search starts its own. */
+const inSession = (model: Model, session: SessionState): Model => ({
+  ...model,
+  session,
+  search: session.kind === "finding" ? model.search : undefined,
+});
+
 /** A state the session was read to be in; one that draws the same as the held one changes nothing. */
 function sessionReadStep(model: Model, state: SessionState): Step {
   if (sameSession(model.session, state)) return [model, []];
-  return withKeyboardFrom(model, unnamedSubAgentStep({ ...model, session: state }));
+  return withKeyboardFrom(model, unnamedSubAgentStep(inSession(model, state)));
 }
 
 /** The scroll's part of the program takes the message, with what of the program says whether a look counts. */
@@ -472,7 +491,10 @@ function leftItsPane({ keyboard, ownPane: { own } }: Model, { focused, terminalI
 function lookStep(model: Model, { pane, scroll, clocksDue, field, agent }: Extract<Msg, { type: "look" }>): Step {
   const [held, asked] = paneStep(model, { type: "look", look: pane });
   const kept = leftItsPane(held, pane) ? wantEnded(held) : held;
-  const [followed, commands] = scrollStep(landingAt(kept, pane.now), { type: "look", look: scroll });
+  const [followed, commands] = scrollStep(searchedAt(landingAt(kept, pane.now), pane.now), {
+    type: "look",
+    look: scroll,
+  });
   const [next] = subAgentStep(followed, { type: "look", area: scroll.subAgentArea });
   const placed = placedOnScreen(next, pane.onScreen);
   const [completed, lists] = field === undefined ? [placed, []] : menuStep(placed, field);
@@ -496,7 +518,7 @@ function screenStep(model: Model, agent: AgentNow | undefined): Step {
 /** A change the session reports, which the scroll's part takes too, before the draw that shows it. */
 function sessionChangedStep(model: Model, state: SessionState): Step {
   const [scroll, commands] = arrived(model.scroll, state, model.laidOut);
-  const [next, left] = withKeyboardFrom(model, unnamedSubAgentStep({ ...model, session: state, scroll }));
+  const [next, left] = withKeyboardFrom(model, unnamedSubAgentStep({ ...inSession(model, state), scroll }));
   return [next, [...commands, ...left]];
 }
 

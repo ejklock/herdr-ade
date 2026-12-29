@@ -1,5 +1,5 @@
-// What the chat view's root program draws: the conversation of the sub-agent chosen, the main conversation, or what the chat
-// says when it has none, inside the chat's root. The frame takes the model first, for the code that runs until the next draw.
+// What the chat view's root program draws: the conversation of the sub-agent chosen, the main conversation or its frame while
+// it is being found, or what the chat says when it has none, inside the chat's root. The frame takes the model first, for the code that runs until the next draw.
 import type { Element } from "gpui-kit";
 import { Palette } from "@herdr-ade/look";
 import type { SessionState } from "#chat-view/session.ts";
@@ -8,7 +8,7 @@ import { chatWidth, columnWidth, conversationLook } from "#kernel/options.ts";
 import type { Model, Msg } from "#ui/conversation/model.ts";
 import { drawMessage, drawRoot, type RootEvents } from "#ui/conversation/view/chrome.ts";
 import type { ChatHandles } from "#ui/conversation/view/handles.ts";
-import { drawMainConversation } from "#ui/conversation/view/main-conversation.ts";
+import { drawConversationSearch, drawMainConversation } from "#ui/conversation/view/main-conversation.ts";
 import { drawSubAgentConversation } from "#ui/conversation/view/sub-agent-conversation.ts";
 import { chromeEnv, type ChatDraw } from "#ui/conversation/view/turns.ts";
 import { pinnedStep, SUB_AGENT_MISSING } from "#ui/sub-agent/pinned.ts";
@@ -33,6 +33,7 @@ function content(draw: ChatDraw): Element {
     handles.frame.attach("pane");
     return drawn.id("chat-message").track_focus(handles.keyboard.pane);
   };
+  if (view.kind === "finding" && model.subAgent.pinned === undefined) return drawConversationSearch(draw);
   if (view.kind !== "conversation") return message(view);
   const agent = handles.rows.agentOf(model.subAgent.shown);
   if (agent !== undefined) return drawSubAgentConversation(draw, view, agent);

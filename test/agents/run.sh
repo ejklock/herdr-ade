@@ -116,6 +116,8 @@
 # `idle` starts four Claude Codes on the fake server in Herdr tabs behind a fifth one, and reads the CPU time each process uses
 # over a minute with the four terminals hidden and then with their four chats hidden; with IDLE_TIMERS set it counts the chats'
 # repeating timers instead. It judges no reading: a run is compared with a run of another checkout (idle-proof.sh).
+# `profile` reads what each moment of a feature takes, in time, CPU and memory, with every mod's draws counted, PROFILE_ROUNDS
+# (3) times, for the feature PROFILE_FEATURE names (chat), and writes the tables to $AGENTS_OUT/profile (profile-proof.sh).
 # Every mode writes one report, $AGENTS_OUT/report.md, with a line per check: passed, failed with its message and the shot
 # it took, or skipped, naming the failed check it waits on. Its last line counts them, and it is also the last line of the
 # output. report.sh does this; the probe goes on past a failed check that the next checks do not wait on.
@@ -132,11 +134,11 @@
 # follows the file Antigravity writes to, also after `/clear` and `/resume`, that a line after an exclamation mark is refused and
 # reaches no model, that the usage is Antigravity's and that Stop ends a turn, with shots, to $AGENTS_OUT/antigravity-chat
 # (antigravity-chat-proof.sh); it ends with the count line.
-# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>
+# usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle|profile>
 set -eu
 case ${1:-} in
-  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle) mode=$1 ;;
-  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle>" >&2; exit 2 ;;
+  claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle|profile) mode=$1 ;;
+  *) echo "usage: sh test/agents/run.sh <claude|pi|opencode|herdr|pane|send|image|effect|host-probe|sidebar|commands-probe|composer|attach|paste|subagents|handback|midcall|requests|bg|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle|profile>" >&2; exit 2 ;;
 esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$DIR/../.." && pwd)
@@ -197,7 +199,7 @@ fi
 # host with the musl target the container runs that fresh build; a host without that target (macOS, or Linux without
 # musl) builds another target, and the container may run an older musl build left in build/agents/helper.
 case $mode in
-  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
+  herdr|sidebar|composer|paste|bg|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle|profile)
     sh "$REPO/src/plugins/agents/helper/bin/build" >/dev/null || host_fails "the reader helper did not build"
     ;;
 esac
@@ -205,7 +207,7 @@ esac
 # types until the app starts. So the build's bundle is written here, on the host, without the type check, as the release does,
 # for every mode that runs bin/install; the install keeps a build that no source is newer than.
 case $mode in
-  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle)
+  herdr|pane|send|image|effect|host-probe|sidebar|composer|paste|requests|loops|engine|editor|chat-remote|pi-chat|pig-chat|omp-chat|prime-chat|kimi-chat|crush-chat|hermes-chat|command-code-chat|goose-chat|opencode-chat|codex-chat|gemini-chat|copilot-chat|grok-chat|antigravity-chat|idle|profile)
     (cd "$REPO" && npm run emit --silent --workspace src/plugins/workspaces) || host_fails "the workspaces plugin did not emit" ;;
 esac
 # The editor's five mods are bundled the same way for the modes that install them.
@@ -228,6 +230,14 @@ set --
 if [ -d "$SNAP/workspaces" ]; then set -- "$@" -v "$SNAP/workspaces:/repo/build/workspaces:ro"; fi
 if [ -d "$SNAP/helper" ]; then set -- "$@" -v "$SNAP/helper:/repo/build/agents/helper:ro"; fi
 if [ -d "$SNAP/editor" ]; then set -- "$@" -v "$SNAP/editor:/repo/build/editor:ro"; fi
+# The battery's app draws on the machine's graphics card, so that every measure is taken the same way; no other mode is given it.
+# A machine with no card says PROFILE_DRAW=processor, and the report then says so.
+if [ "$mode" = profile ] && [ "${PROFILE_DRAW:-card}" != processor ]; then
+  card=
+  for card in /dev/dri/renderD*; do [ ! -e "$card" ] || break; done
+  [ -e "$card" ] || host_fails "no graphics card at /dev/dri/renderD*; PROFILE_DRAW=processor measures without one"
+  set -- "$@" --device "$card"
+fi
 # --network none: the agents reach only the fake server on the container's own loopback.
 docker run -d --name "$NAME" --init --network none \
   -v "$DIR:/agents:ro" -v "$REPO:/repo:ro" -v "$OUT:/out" "$@" "$IMAGE" sleep infinity >/dev/null \
@@ -271,6 +281,8 @@ elif [ "$mode" = antigravity-chat ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/antigravity-chat-proof.sh || status=$?
 elif [ "$mode" = idle ]; then
   docker exec -e IDLE_SECONDS -e IDLE_TIMERS "$NAME" dbus-run-session -- bash /agents/idle-proof.sh || status=$?
+elif [ "$mode" = profile ]; then
+  docker exec -e PROFILE_FEATURE -e PROFILE_ROUNDS "$NAME" dbus-run-session -- bash /agents/profile-proof.sh || status=$?
 elif [ "$mode" = host-probe ]; then
   docker exec "$NAME" dbus-run-session -- bash /agents/host-probe.sh || status=$?
 elif [ "$mode" = sidebar ]; then

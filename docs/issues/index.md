@@ -36,6 +36,8 @@
 * [0117 — Own words with accents reach Claude Code from the chat](0117-own-words-with-accents-reach-claude-code-from-the-chat.md) - open
 * [0118 — The card of a long permission fits the screen](0118-the-card-of-a-long-permission-fits-the-screen.md) - open
 * [0119 — A message sent from the chat reaches the agent once](0119-a-message-sent-from-the-chat-reaches-the-agent-once.md) - open
+* [0120 — Each feature has a battery that measures its time and resources](0120-each-feature-has-a-battery-that-measures-its-time-and-resources.md) - open
+* [0121 — A chat's first opening never shows a red line for a stopped draw](0121-a-chat-s-first-opening-never-shows-a-red-line-for-a-stopped-draw.md) - open
 
 ## Closed
 

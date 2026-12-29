@@ -23,6 +23,9 @@ type Action = Extract<ComposerMsg, { terminal: string | undefined }>;
 /** The messages that send the draft, which switch the card's Send off until the store reports a change. */
 const SENDS: ReadonlySet<ComposerMsg["type"]> = new Set(["press", "sendAnyway", "submit", "submitOther"]);
 
+/** The states of the session in which the card's field is drawn. */
+const FIELD_IN: ReadonlySet<SessionState["kind"]> = new Set(["conversation", "finding"]);
+
 /** The command of an action that sends the draft: the terminal, status, text and button at the press, and the session's shell prefix and shown turns. */
 const sending = (msg: Sending & { terminal: string }, conversation: Conversation): ComposerCommand => ({
   type: `composer.${msg.type}` as const,
@@ -50,8 +53,6 @@ function inConversation(msg: Action, terminal: string, conversation: Conversatio
         status: msg.status,
         shown: shownOf(conversation),
       };
-    case "pasteWithoutText":
-      return { type: "composer.pasteWithoutText", terminal };
     default:
       return undefined;
   }
@@ -75,10 +76,15 @@ function onTerminal(msg: Action, terminal: string): ComposerCommand | undefined 
   }
 }
 
-/** The command an action asks for under its guard, or none: every action needs a terminal, and the ones that send also a conversation. */
+/**
+ * The command an action asks for under its guard, or none: every action needs a terminal, the ones that send also a
+ * conversation, and a paste with no text a drawn field, which a conversation has from the search for it on.
+ */
 function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefined {
   const { terminal } = msg;
   if (terminal === undefined) return undefined;
+  if (msg.type === "pasteWithoutText")
+    return FIELD_IN.has(parent.kind) ? { type: "composer.pasteWithoutText", terminal } : undefined;
   return (
     (parent.kind === "conversation" ? inConversation(msg, terminal, parent) : undefined) ?? onTerminal(msg, terminal)
   );
@@ -87,7 +93,7 @@ function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefi
 /**
  * What the field needs for what the chat reads of it. A field that is not the shown terminal's is filled with that
  * terminal's draft. An empty field made for another placeholder is made again only when it needs no fill and the keyboard
- * does not hold it back on a drawn conversation: a field made again while the keyboard is asked for, or given to the field
+ * does not hold it back while it is drawn: a field made again while the keyboard is asked for, or given to the field
  * and not yet said by it to be there, would not get it, and both are followed by a new reading. A field whose text is not
  * its terminal's draft is left: it takes the draft when the store reports a change.
  *
@@ -96,7 +102,7 @@ function commandFor(msg: Action, parent: SessionState): ComposerCommand | undefi
  */
 function fieldCommands({ seen, keyboardDue }: Extract<FieldMsg, { type: "fieldSeen" }>): readonly FieldCommand[] {
   const fill = textCommands(seen);
-  const keyboardOnItsWay = keyboardDue && seen.shown !== undefined && seen.conversation;
+  const keyboardOnItsWay = keyboardDue && seen.shown !== undefined && seen.drawn;
   return fill.length > 0 || keyboardOnItsWay ? fill : remakeCommands(seen);
 }
 

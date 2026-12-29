@@ -17,6 +17,7 @@ const inPane: Model = { ...talking, app: { ...talking.app, options: { subagents_
 const inChat: Model = { ...talking, app: { ...talking.app, options: { subagents_view: "chat" } } };
 
 const finding = (model: Model): Model => ({ ...model, session: { kind: "finding" } });
+const untold = (model: Model): Model => ({ ...model, session: { kind: "cant-tell", text: "", hint: "" } });
 
 const asked = (model: Model): Model => ({
   ...model,
@@ -76,11 +77,22 @@ const CASES: readonly { name: string; model: Model; holder: KeyboardHolder }[] =
     holder: "field",
   },
   { name: "the pane was opened for the sub-agent it shows", model: viewing(inPane, CALL, CALL), holder: "field" },
-  { name: "there is no conversation", model: finding(inChat), holder: "pane" },
-  { name: "there is no conversation and a request was shown", model: finding(asked(inChat)), holder: "pane" },
+  { name: "the conversation is being found", model: finding(inChat), holder: "field" },
+  {
+    name: "another conversation is being found and a request was shown",
+    model: finding(asked(inChat)),
+    holder: "field",
+  },
+  {
+    name: "another conversation is being found and a sub-agent was shown in place of the pane",
+    model: finding(viewing(inPane, CALL)),
+    holder: "field",
+  },
+  { name: "there is no conversation", model: untold(inChat), holder: "pane" },
+  { name: "there is no conversation and a request was shown", model: untold(asked(inChat)), holder: "pane" },
   {
     name: "there is no conversation in a pane opened for a sub-agent",
-    model: finding(viewing(inPane, CALL, CALL)),
+    model: untold(viewing(inPane, CALL, CALL)),
     holder: "field",
   },
   { name: "a sub-agent was just chosen", model: chosen(inPane, CALL), holder: "pane" },
