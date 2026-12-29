@@ -165,5 +165,5 @@ export function usageWatcherOf(wiring: UsageWiring): StartWatch {
   for (const [key, adapter] of HARNESSES) {
     if (adapter.usage !== undefined) watchers.set(key, adapter.usage.watcher(wiring));
   }
-  return (target, publish) => watchers.get(target.program)?.(target, publish);
+  return (target, publish, before) => watchers.get(target.program)?.(target, publish, before);
 }

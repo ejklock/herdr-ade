@@ -22,7 +22,7 @@ const USAGE: UsageSupport = {
     const binder = new TerminalBinder(CLAUDE_CODE_BIND, runners, clock.now);
     const usage = new ClaudeUsage(runners, host);
     const limits = new SharedLimits((target) => readClaudeCodeLimits(exec, target), clock.now);
-    return (target, publish) =>
+    return (target, publish, before) =>
       new ClaudeWatch(
         {
           hc,
@@ -35,6 +35,7 @@ const USAGE: UsageSupport = {
         },
         target,
         publish,
+        before,
       );
   },
 };
