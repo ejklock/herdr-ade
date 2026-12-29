@@ -172,6 +172,35 @@ describe("readClaudeCodeRequest: permissions and plans", () => {
     assert.equal(request.cursor, 0);
   });
 
+  it("reads a long command without the bar Claude Code draws beside it, and each warning on a line of its own", () => {
+    const request = must("request-permission-long-0-open.txt");
+    assert.equal(request.kind, "permission");
+    if (request.kind !== "permission") return;
+    assert.equal(request.detail, "Regenerate the slides and compare them");
+    assert.deepEqual(request.subject.slice(0, 5), [
+      "cat > $TMPDIR/e.py <<'E'",
+      "def swap(p, pairs):",
+      "    for a, b in pairs:",
+      "        assert a != b",
+      "",
+    ]);
+    assert.equal(request.subject.at(-1), "python3 -I $TMPDIR/e.py");
+    assert.deepEqual(request.question.split("\n"), [
+      'Dangerous rm operation on possibly-empty variable path: $O/$x/* in `rm -f $O/$x/*` (rewrite it as "${O:?}"/"${x:?}"/* or use a literal path)',
+      "⚠ Claude Code will automatically block this request in 1:51, to avoid holding up an unattended session",
+      "Do you want to proceed?",
+    ]);
+  });
+
+  it("is the same permission while the time left to answer it runs, and before that time is shown", () => {
+    const text = screen("request-permission-long-0-open.txt");
+    const { same } = must("request-permission-long-0-open.txt");
+    for (const left of ["0:29", "29s", "1h 2m"])
+      assert.equal(readClaudeCodeRequest(text.replace("in 1:51", `in ${left}`), [])?.same, same);
+    assert.equal(readClaudeCodeRequest(text.replace(/ ⚠ Claude Code will.*\n/, ""), [])?.same, same);
+    assert.notEqual(readClaudeCodeRequest(text.replace("Dangerous rm", "Dangerous mv"), [])?.same, same);
+  });
+
   it("tells two permissions apart by their command", () => {
     assert.notEqual(must("request-permission-0-open.txt").same, must("request-denied-0-open.txt").same);
   });
