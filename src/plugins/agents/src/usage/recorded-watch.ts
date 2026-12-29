@@ -15,7 +15,7 @@ import {
 } from "@herdr-ade/agent-port";
 import { describeTerminal, type BindableTerminal, type Binding, type HcRun } from "#bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
-import type { UsageWatch } from "#reader/read.ts";
+import type { PublishUsage, ToldUsage, UsageWatch } from "#reader/read.ts";
 import type { WatchedTerminal } from "./claude-watch.ts";
 
 /** What a harness's transcript says of its usage so far; each part is null until a line tells it, and the last two are absent for a harness that records none. */
@@ -58,6 +58,17 @@ export type RecordedWatchDeps = {
 
 /** What is shown of a terminal whose conversation has no message yet. */
 const NO_USAGE: RecordedUsage = { model: null, tokens: null, costUsd: null };
+
+/** What a snapshot says, as text, without when it was taken. */
+const saidBy = ({
+  model,
+  tokens,
+  costUsd,
+  context,
+  windows,
+}: Pick<UsageSnapshot, "model" | "tokens" | "costUsd" | "context" | "windows">): string =>
+  JSON.stringify({ model, tokens, costUsd, context, windows });
+
 /** How long the watch waits before it asks again which session the terminal is in, whether or not it found one. */
 const ASK_AGAIN_MS = 30_000;
 
@@ -88,7 +99,7 @@ type Session = { id: string; transcript: string; windowSize: number | undefined;
 export class RecordedUsageWatch implements UsageWatch {
   private readonly deps: RecordedWatchDeps;
   private readonly terminal: WatchedTerminal;
-  private readonly publish: (snapshot: UsageSnapshot) => void;
+  private readonly publish: PublishUsage;
   private closed = false;
   private session: Session | undefined;
   private follower: TranscriptFollower | undefined;
@@ -109,18 +120,28 @@ export class RecordedUsageWatch implements UsageWatch {
   private failures: Record<FailureKind, number> = { live: 0, page: 0 };
   /** What was last published, as text, so that a state that did not change is not published again. */
   private lastPublished: string | undefined;
+  /**
+   * What an earlier watch told of the session, until the whole file is read again: the sums of a part of it are smaller
+   * than those on show.
+   */
+  private standing: ToldUsage | undefined;
 
   /**
    * Starts watching at once; `close` ends it.
    *
    * @param {RecordedWatchDeps} deps - What the watch reaches outside the process through.
    * @param {WatchedTerminal} terminal - The terminal to watch.
-   * @param {(snapshot: UsageSnapshot) => void} publish - Receives each snapshot, when what it holds changed.
+   * @param {PublishUsage} publish - Receives each snapshot and its session, when what it holds changed.
+   * @param {ToldUsage} [before] - What is on show of the terminal, whose sums stand until the whole file is read.
    */
-  constructor(deps: RecordedWatchDeps, terminal: WatchedTerminal, publish: (snapshot: UsageSnapshot) => void) {
+  constructor(deps: RecordedWatchDeps, terminal: WatchedTerminal, publish: PublishUsage, before?: ToldUsage) {
     this.deps = deps;
     this.terminal = terminal;
     this.publish = publish;
+    if (before?.snapshot.agent === deps.agent) {
+      this.standing = before;
+      this.lastPublished = saidBy(before.snapshot);
+    }
     // The loops end on a throw only when the clock's own sleep rejects; the watch is over then, and ends as if closed.
     this.run().catch(() => this.close());
   }
@@ -165,7 +186,31 @@ export class RecordedUsageWatch implements UsageWatch {
    * another session, or the helper looked and found none that is it. A failure to ask says neither.
    */
   private hasLeft({ sessionId, store }: Extract<Binding, { kind: "cant-tell" }>): boolean {
-    return sessionId === undefined ? store !== undefined : sessionId !== this.session?.id;
+    return sessionId === undefined ? store !== undefined : sessionId !== this.followed();
+  }
+
+  /** The session what is shown is of: the one followed, or the one an earlier watch told of while none is. */
+  private followed(): string | undefined {
+    return this.session?.id ?? this.standing?.session;
+  }
+
+  /**
+   * What is known of the usage. While what an earlier watch told stands, the sums are its own, and so is the model, the
+   * context or the limits that no line read so far tells.
+   */
+  private usage(): RecordedUsage {
+    const read = this.session?.tally.usage() ?? NO_USAGE;
+    if (this.standing === undefined) return read;
+    const { model, context, windows, tokens, costUsd } = this.standing.snapshot;
+    // A reply tells the model and the tokens: once both are read, no context means that the newest one tells none.
+    const replyRead = read.model !== null && read.tokens !== null;
+    return {
+      model: read.model ?? model,
+      context: read.context ?? (replyRead ? null : context),
+      windows: read.windows === undefined || read.windows.length === 0 ? windows : read.windows,
+      tokens,
+      costUsd,
+    };
   }
 
   /** Ends the following and shows no usage, as for a conversation with no message yet. */
@@ -173,6 +218,7 @@ export class RecordedUsageWatch implements UsageWatch {
     this.follower?.close();
     this.follower = undefined;
     this.session = undefined;
+    this.standing = undefined;
   }
 
   /** Follows the bound session: a new one starts afresh with a new tally, the one followed already is given another follower only when its follower refused. */
@@ -184,6 +230,7 @@ export class RecordedUsageWatch implements UsageWatch {
     }
     const { sessionId: id, transcript, windowSize } = binding;
     const session: Session = { id, transcript, windowSize, tally: this.deps.newTally(() => session.windowSize) };
+    if (this.standing?.session !== id) this.standing = undefined;
     this.session = session;
     this.emit();
     this.startFollower(target, session);
@@ -248,6 +295,8 @@ export class RecordedUsageWatch implements UsageWatch {
       case "beginning":
         this.paging = false;
         this.upcoming = "next";
+        this.standing = undefined;
+        this.emit();
         return 0;
       case "idle":
         this.upcoming = this.liveOrPage();
@@ -287,6 +336,7 @@ export class RecordedUsageWatch implements UsageWatch {
     tally.add(lines);
     if (tally.isWhole?.() === true) this.paging = false;
     this.upcoming = this.liveOrPage();
+    if (!this.paging) this.standing = undefined;
     this.emit();
   }
 
@@ -294,13 +344,13 @@ export class RecordedUsageWatch implements UsageWatch {
   private emit(): void {
     if (this.closed) return;
     const now = this.deps.clock.now();
-    const { model, tokens, costUsd, context = null, windows: recorded = [] } = this.session?.tally.usage() ?? NO_USAGE;
+    const { model, tokens, costUsd, context = null, windows: recorded = [] } = this.usage();
     const windows = recorded.filter(({ resetsAt }) => resetsAt === null || Date.parse(resetsAt) > now);
-    const key = JSON.stringify({ model, tokens, costUsd, context, windows });
+    const key = saidBy({ model, tokens, costUsd, context, windows });
     if (key === this.lastPublished) return;
     if (this.lastPublished === undefined && model === null && tokens === null && costUsd === null) return;
     this.lastPublished = key;
-    this.publish({
+    const snapshot: UsageSnapshot = {
       version: SNAPSHOT_VERSION,
       agent: this.deps.agent,
       terminal: this.terminal.terminal,
@@ -311,6 +361,7 @@ export class RecordedUsageWatch implements UsageWatch {
       costUsd,
       limitsNote: null,
       windows,
-    });
+    };
+    this.publish(snapshot, this.followed());
   }
 }

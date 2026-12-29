@@ -28,6 +28,10 @@
 * [0105 — Every agent adapter is built from one kit of shared parts](0105-every-agent-adapter-is-built-from-one-kit-of-shared-parts.md) - open
 * [0106 — Every agent Herdr knows gets a chat and its usage](0106-every-agent-herdr-knows-gets-a-chat-and-its-usage.md) - open
 * [0111 — The frame-time bench measures the chat as it is drawn today](0111-the-frame-time-bench-measures-the-chat-as-it-is-drawn-today.md) - open
+* [0112 — A person can schedule a task an agent runs on its own](0112-a-person-can-schedule-a-task-an-agent-runs-on-its-own.md) - open
+* [0113 — Switching tab or space and a chat at work feel smooth](0113-switching-tab-or-space-and-a-chat-at-work-feel-smooth.md) - in-progress
+* [0114 — The usage strip of Claude Code reads new replies while an earlier page fails](0114-the-usage-strip-of-claude-code-reads-new-replies-while-an-earlier-page-fails.md) - open
+* [0115 — The limits of Codex told only earlier in its file are shown](0115-the-limits-of-codex-told-only-earlier-in-its-file-are-shown.md) - open
 
 ## Closed
 

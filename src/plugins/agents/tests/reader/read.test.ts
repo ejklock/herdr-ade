@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { HelperRun, HelperRunners, UsageSnapshot } from "@herdr-ade/agent-port";
 import { harnessFor, usageWatcherOf } from "../../src/adapters/registry.ts";
-import { UsagePublisher, type StartWatch, type UsageTarget } from "../../src/reader/read.ts";
+import { UsagePublisher, type StartWatch, type ToldUsage, type UsageTarget } from "../../src/reader/read.ts";
 
 const CLAUDE = "claude";
 const PI = "pi";
@@ -39,15 +39,20 @@ class SharedStore {
   };
 }
 
-type Started = { target: UsageTarget; publish: (snapshot: UsageSnapshot) => void; closed: boolean };
+type Started = {
+  target: UsageTarget;
+  publish: (snapshot: UsageSnapshot, session?: string) => void;
+  before: ToldUsage | undefined;
+  closed: boolean;
+};
 
 /** A start of watches that records each one, and starts none for a program in `without`, as the registry does for a harness with no usage part. */
 class Watches {
   readonly started: Started[] = [];
   private readonly without: readonly string[] = [PI];
-  start: StartWatch = (wanted, publish) => {
+  start: StartWatch = (wanted, publish, before) => {
     if (this.without.includes(wanted.program)) return undefined;
-    const entry: Started = { target: wanted, publish, closed: false };
+    const entry: Started = { target: wanted, publish, before, closed: false };
     this.started.push(entry);
     return {
       close: () => {
@@ -199,6 +204,19 @@ describe("publishing the wanted terminals' snapshots", () => {
     assert.deepEqual(store.values.get("usage.byTerminal"), {});
   });
 
+  it("hands the watch of a chat that comes back on screen its last snapshot with its session, and none to one that replaces a running watch", () => {
+    const { watches, reconcile } = setUp();
+    reconcile([target("t1")]);
+    watches.started[0]?.publish(snapshot("t1"), "s1");
+    reconcile([], ["t1"]);
+    reconcile([target("t1")]);
+    reconcile([target("t1", "box")]);
+    assert.deepEqual(
+      watches.started.map(({ before }) => before),
+      [undefined, { snapshot: snapshot("t1"), session: "s1" }, undefined],
+    );
+  });
+
   it("goes on with a watch while Herdr names no program for its terminal, and starts none for one with no name", () => {
     const { watches, reconcile } = setUp();
     reconcile([target("t1", null, "")]);
@@ -262,6 +280,63 @@ describe("the watches the registry starts", () => {
     assert.deepEqual(calls[0]?.args.slice(2), ["claude-limits", "/work", "/home/me/.claude", "claude"]);
     assert.equal(calls[0]?.args[1]?.includes("--strict-mcp-config"), true);
   });
+
+  /** What a watch of the program publishes, started by the registry over a helper that answers the same each time. */
+  const publishedBy = async (program: string, before?: ToldUsage): Promise<ToldUsage[]> => {
+    const session = "01a28c06-bb9a-77ca-a9f1-abfbdb4cb532";
+    const root = program === PI ? "/home/me/.pi/agent/sessions/--work--" : "/home/me/.claude/projects/-work";
+    const reply = JSON.stringify(
+      program === PI
+        ? {
+            type: "message",
+            message: {
+              role: "assistant",
+              model: "claude-sonnet-4-5",
+              usage: { input: 10, output: 2, cacheRead: 100, cacheWrite: 5, cost: { total: 0.25 } },
+            },
+          }
+        : { type: "assistant", message: { model: "claude-opus-4-1", usage: { input_tokens: 10, output_tokens: 2 } } },
+    );
+    let follows = 0;
+    const answer = (command: string | undefined): HelperRun => {
+      if (command === "bind" || command === "pi-session") return ran(`${session}\n${root}/${session}.jsonl\n`);
+      if (command !== "follow") return { kind: "failed", message: "ssh: connection lost" };
+      follows += 1;
+      const size = reply.length + 1;
+      const row = follows === 1 ? `L\t0\t0\t${size}\t${reply}\n` : "";
+      return ran(`${row}F\t0\t${size}\t${size}\t0\t${follows === 1 ? 0 : ""}\t801:1a2b3c\n`);
+    };
+    const foreground = { pid: 42, name: program, argv: [program], cwd: "/work" };
+    const start = usageWatcherOf({
+      runners: { runnerFor: () => ({ run: async (args) => answer(args[0]) }) },
+      clock: { now: () => 0, sleep: () => new Promise<void>(() => undefined) },
+      hc: () => Promise.resolve({ code: 0, stdout: JSON.stringify({ foreground, status: null, turn: 1 }), stderr: "" }),
+      exec: () => Promise.resolve({ code: 1, stdout: "", stderr: "no limits in this test" }),
+      host: {
+        appHome: () => "/app",
+        readTextFile: () => Promise.resolve(null),
+        writeTextFile: () => Promise.resolve(null),
+      },
+    });
+    const told: ToldUsage[] = [];
+    const watch = start(
+      target("t1", null, program),
+      (shown, of) => told.push({ snapshot: shown, session: of }),
+      before,
+    );
+    for (let tick = 0; tick < 30; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    watch?.close();
+    return told;
+  };
+
+  for (const program of [CLAUDE, PI]) {
+    it(`has the watch of a ${program} terminal go on from what an earlier one told`, async () => {
+      const before = (await publishedBy(program)).at(-1);
+      assert.ok(before);
+      assert.notEqual(before.snapshot.model, null);
+      assert.deepEqual(await publishedBy(program, before), []);
+    });
+  }
 
   it("has a usage part for Claude Code and for Pi", () => {
     assert.notEqual(harnessFor(CLAUDE)?.usage, undefined);

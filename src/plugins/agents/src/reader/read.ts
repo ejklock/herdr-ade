@@ -12,11 +12,22 @@ export type UsageTarget = { terminal: string; machine: string | null; program: s
 export type UsageWatch = { close(): void };
 
 /**
- * Starts the watch of one terminal, which calls `publish` with its snapshot each time that changes.
+ * What a watch told last, and the session it told it of, named as the harness's watch names its sessions; undefined for
+ * a terminal that was in none.
+ */
+export type ToldUsage = { readonly snapshot: UsageSnapshot; readonly session: string | undefined };
+
+/** Receives a terminal's snapshot and the session it tells of. */
+export type PublishUsage = (snapshot: UsageSnapshot, session?: string) => void;
+
+/**
+ * Starts the watch of one terminal, which calls `publish` with its snapshot each time that changes. Given `before`, what
+ * an earlier watch of the terminal told and is still on show, the watch goes on from it while the terminal is in that
+ * session: no snapshot it publishes lacks a value only because it was not read yet.
  *
  * @returns {UsageWatch | undefined} The running watch; undefined for a program whose usage is not computed.
  */
-export type StartWatch = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch | undefined;
+export type StartWatch = (target: UsageTarget, publish: PublishUsage, before?: ToldUsage) => UsageWatch | undefined;
 
 /** The chats the publisher keeps the usage of. */
 export type ChatUsage = {
@@ -38,14 +49,14 @@ type Running = { target: UsageTarget; watch: UsageWatch };
 
 /**
  * Keeps one watch per wanted terminal and publishes their snapshots under the by-terminal key. A watch is closed when its
- * terminal is not wanted any more; its last snapshot stays while the chat is open, so the bar of a chat that comes back on
- * screen says what it said until the new watch knows better.
+ * terminal is not wanted any more; its last snapshot stays while the chat is open and is given to the next watch, so the
+ * bar of a chat that comes back on screen says what it said until the new watch knows better.
  */
 export class UsagePublisher {
   private readonly host: PublishHost;
   private readonly running = new Map<string, Running>();
-  /** The last snapshot of each terminal whose chat is open. */
-  private readonly snapshots = new Map<string, UsageSnapshot>();
+  /** What was last told of each terminal whose chat is open. */
+  private readonly told = new Map<string, ToldUsage>();
 
   constructor(host: PublishHost) {
     this.host = host;
@@ -63,7 +74,7 @@ export class UsagePublisher {
     for (const [terminal, running] of this.running) {
       if (!names.has(terminal)) this.stop(terminal, running);
     }
-    for (const terminal of this.snapshots.keys()) if (!open.has(terminal)) this.snapshots.delete(terminal);
+    for (const terminal of this.told.keys()) if (!open.has(terminal)) this.told.delete(terminal);
     for (const target of wanted) this.watch(target);
     this.publish();
   }
@@ -74,7 +85,7 @@ export class UsagePublisher {
     if (target.program === "" || (running !== undefined && sameTarget(running.target, target))) return;
     if (running !== undefined) {
       this.stop(target.terminal, running);
-      this.snapshots.delete(target.terminal);
+      this.told.delete(target.terminal);
     }
     this.start(target);
   }
@@ -86,12 +97,13 @@ export class UsagePublisher {
 
   private start(target: UsageTarget): void {
     const entry: { running: Running | undefined } = { running: undefined };
-    const watch = this.host.startWatch(target, (snapshot) => {
+    const publish: PublishUsage = (snapshot, session) => {
       // A snapshot that arrives after its watch was closed or replaced is not published.
       if (entry.running === undefined || this.running.get(target.terminal) !== entry.running) return;
-      this.snapshots.set(target.terminal, snapshot);
+      this.told.set(target.terminal, { snapshot, session });
       this.publish();
-    });
+    };
+    const watch = this.host.startWatch(target, publish, this.told.get(target.terminal));
     if (watch === undefined) return;
     entry.running = { target, watch };
     this.running.set(target.terminal, entry.running);
@@ -104,7 +116,7 @@ export class UsagePublisher {
 
   /** Sets the shared key only when the snapshots changed, since every mod redraws on each set. */
   private publish(): void {
-    const byTerminal = Object.fromEntries(this.snapshots);
+    const byTerminal = Object.fromEntries([...this.told].map(([terminal, { snapshot }]) => [terminal, snapshot]));
     if (JSON.stringify(this.host.shared(BY_TERMINAL_KEY)) === JSON.stringify(byTerminal)) return;
     this.host.setShared(BY_TERMINAL_KEY, byTerminal);
   }

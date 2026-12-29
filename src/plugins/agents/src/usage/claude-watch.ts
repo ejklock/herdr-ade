@@ -24,7 +24,7 @@ import {
 } from "@herdr-ade/agent-claude-code";
 import { describeTerminal, type BindableTerminal, type Binding, type HcRun } from "#bind/bind.ts";
 import type { Clock, EarlierAnswer, NextAnswer, OpenAnswer, TranscriptFollower } from "#follow/follow.ts";
-import type { UsageWatch } from "#reader/read.ts";
+import type { PublishUsage, ToldUsage, UsageWatch } from "#reader/read.ts";
 import type { ClaudeUsageRead } from "./claude-usage.ts";
 import type { AccountLimits } from "./shared-limits.ts";
 
@@ -92,11 +92,28 @@ type Known = {
 
 const NOTHING_KNOWN: Known = { model: null, context: null, tokens: null, costUsd: null };
 
+/** The agent's name in the snapshots. */
+const AGENT = "claude-code";
+
+/** What a snapshot says, as text, without when it was taken. */
+const saidBy = ({
+  model,
+  context,
+  tokens,
+  costUsd,
+  windows,
+  limitsNote,
+}: Pick<UsageSnapshot, "model" | "context" | "tokens" | "costUsd" | "windows" | "limitsNote">): string =>
+  JSON.stringify({ model, context, tokens, costUsd, windows, limitsNote });
+
 /**
  * The session a watch follows now and when its `claude` was opened, where that is known: its tokens and cost count from
  * then, as Claude Code's own do. A loop of an earlier session ends when it sees another object here.
  */
 type Session = { id: string; transcript: string; openedAt: number | undefined };
+
+/** The session's name for a later watch: opened again it is another one, since its tokens and cost count from then. */
+const nameOf = ({ id, openedAt }: Session): string => JSON.stringify([id, openedAt ?? null]);
 
 /** A bound session and the foreground process Herdr named for its terminal. */
 type Found = { binding: Extract<Binding, { kind: "bound" }>; foreground: Foreground };
@@ -105,13 +122,15 @@ type Found = { binding: Extract<Binding, { kind: "bound" }>; foreground: Foregro
 export class ClaudeWatch implements UsageWatch {
   private readonly deps: ClaudeWatchDeps;
   private readonly terminal: WatchedTerminal;
-  private readonly publish: (snapshot: UsageSnapshot) => void;
+  private readonly publish: PublishUsage;
   private closed = false;
   private session: Session | undefined;
   private follower: TranscriptFollower | undefined;
   /** Whether the follower answered that it can follow no transcript, so the next check builds another. */
   private refused = false;
   private known: Known = NOTHING_KNOWN;
+  /** The name of the session what is known is of; undefined while nothing was told of any. */
+  private knownOf: string | undefined;
   /** What was last published, as text, so that a state that did not change is not published again. */
   private lastPublished: string | undefined;
   /** Whether the transcript grew since the last token read began. */
@@ -121,6 +140,8 @@ export class ClaudeWatch implements UsageWatch {
   /** Whether a reply is still looked for in lines before those read, and how many bytes from the end were read so far. */
   private paging = false;
   private looked = 0;
+  /** Whether a window of the session was read: a follower whose first call failed answers the first one as a reset. */
+  private windowRead = false;
   /** The follower's failed calls in a row. */
   private failures = 0;
   /** The account's windows last read; they belong to the config root they were read for. */
@@ -138,14 +159,26 @@ export class ClaudeWatch implements UsageWatch {
    *
    * @param {ClaudeWatchDeps} deps - What the watch reaches outside the process through.
    * @param {WatchedTerminal} terminal - The terminal to watch.
-   * @param {(snapshot: UsageSnapshot) => void} publish - Receives each snapshot, when what it holds changed.
+   * @param {PublishUsage} publish - Receives each snapshot and its session, when what it holds changed.
+   * @param {ToldUsage} [before] - What is on show of the terminal, whose values stand until each is read.
    */
-  constructor(deps: ClaudeWatchDeps, terminal: WatchedTerminal, publish: (snapshot: UsageSnapshot) => void) {
+  constructor(deps: ClaudeWatchDeps, terminal: WatchedTerminal, publish: PublishUsage, before?: ToldUsage) {
     this.deps = deps;
     this.terminal = terminal;
     this.publish = publish;
+    if (before?.snapshot.agent === AGENT) this.goOnFrom(before);
     // The loops end on a throw only when the clock's own sleep rejects; the watch is over then, and ends as if closed.
     this.run().catch(() => this.close());
+  }
+
+  /** Takes the values of the snapshot on show as known, and as published. */
+  private goOnFrom({ snapshot, session }: ToldUsage): void {
+    const { model, context, tokens, costUsd, windows, limitsNote } = snapshot;
+    this.known = { model, context, tokens, costUsd };
+    this.knownOf = session;
+    this.windows = windows;
+    this.limitsNote = limitsNote;
+    this.lastPublished = saidBy(snapshot);
   }
 
   /**
@@ -247,12 +280,14 @@ export class ClaudeWatch implements UsageWatch {
       transcript: binding.transcript,
       openedAt: binding.openedAt,
     };
+    if (this.knownOf !== nameOf(session)) this.known = NOTHING_KNOWN;
+    this.knownOf = nameOf(session);
     this.session = session;
     this.wakeReader?.();
     this.wakeReader = undefined;
-    this.known = NOTHING_KNOWN;
     this.paging = false;
     this.looked = 0;
+    this.windowRead = false;
     this.failures = 0;
     this.grown = true;
     this.emit();
@@ -321,7 +356,8 @@ export class ClaudeWatch implements UsageWatch {
         this.takeLines(call, answer.lines, "reset" in answer && answer.reset);
         return 0;
       case "beginning":
-        this.paging = false;
+        this.endWithNoReply();
+        this.emit();
         return 0;
       case "idle":
         return IDLE_FLOOR_MS;
@@ -332,8 +368,9 @@ export class ClaudeWatch implements UsageWatch {
   }
 
   /**
-   * Takes lines of the transcript. A window (the first, or one after a reset) replaces what was known of the model
-   * and the context; lines the agent wrote since are growth, which asks for a token read.
+   * Takes lines of the transcript. A window starts the search for a reply over: the first one leaves the model and the
+   * context as they were until the search ends, one of a replaced file drops them. Lines the agent wrote since are
+   * growth, which asks for a token read.
    */
   private takeLines(call: Call, lines: readonly FollowLine[], reset: boolean): void {
     const reading = latestContextOf(lines.map((line) => line.text));
@@ -342,9 +379,11 @@ export class ClaudeWatch implements UsageWatch {
       return;
     }
     if (call === "open" || reset) {
-      this.known = { ...this.known, model: null, context: null };
+      if (reset && this.windowRead) this.forgetReply();
+      this.windowRead = true;
       this.looked = bytesOf(lines);
       this.paging = reading === undefined && this.looked < LOOK_BACK_LIMIT_BYTES;
+      if (reading === undefined && !this.paging) this.forgetReply();
     }
     this.learn(reading);
     // The first window is covered by the read the watch starts with.
@@ -356,8 +395,20 @@ export class ClaudeWatch implements UsageWatch {
   private takePage(lines: readonly FollowLine[], reading: LatestContext): void {
     this.looked += bytesOf(lines);
     this.learn(reading);
-    if (reading !== undefined || lines.length === 0 || this.looked >= LOOK_BACK_LIMIT_BYTES) this.paging = false;
+    if (reading !== undefined) this.paging = false;
+    else if (lines.length === 0 || this.looked >= LOOK_BACK_LIMIT_BYTES) this.endWithNoReply();
     this.emit();
+  }
+
+  /** Ends the search for a reply, which found none in the lines it may read. */
+  private endWithNoReply(): void {
+    this.paging = false;
+    this.forgetReply();
+  }
+
+  /** Drops what a reply told: the model and the context. */
+  private forgetReply(): void {
+    this.known = { ...this.known, model: null, context: null };
   }
 
   /**
@@ -417,13 +468,13 @@ export class ClaudeWatch implements UsageWatch {
     const { model, context, tokens, costUsd } = this.known;
     const windows = [...this.windows];
     const limitsNote = this.limitsNote;
-    const key = JSON.stringify({ model, context, tokens, costUsd, windows, limitsNote });
+    const key = saidBy({ model, context, tokens, costUsd, windows, limitsNote });
     if (key === this.lastPublished) return;
     if (this.lastPublished === undefined && model === null && tokens === null && windows.length === 0) return;
     this.lastPublished = key;
-    this.publish({
+    const snapshot: UsageSnapshot = {
       version: SNAPSHOT_VERSION,
-      agent: "claude-code",
+      agent: AGENT,
       terminal: this.terminal.terminal,
       at: new Date(this.deps.clock.now()).toISOString(),
       model,
@@ -432,6 +483,7 @@ export class ClaudeWatch implements UsageWatch {
       costUsd,
       limitsNote,
       windows,
-    });
+    };
+    this.publish(snapshot, this.knownOf);
   }
 }

@@ -10,6 +10,7 @@ import {
 } from "@herdr-ade/agent-port";
 import type { BindableTerminal, Binding, HcRun } from "../../src/bind/bind.ts";
 import { createFollowerBelow, type NextAnswer } from "../../src/follow/follow.ts";
+import type { ToldUsage } from "../../src/reader/read.ts";
 import { RecordedUsageWatch, type RecordedWatchDeps, type UsageTally } from "../../src/usage/recorded-watch.ts";
 import { FakeFollower, ManualClock, START } from "./watch-fakes.ts";
 
@@ -34,6 +35,9 @@ class CountingTally implements UsageTally {
     this.texts.length = 0;
   }
   usage() {
+    return this.sums();
+  }
+  sums() {
     return this.texts.length === 0
       ? { model: null, tokens: null, costUsd: null }
       : {
@@ -119,6 +123,8 @@ function helperOverFile(
 class Rig {
   readonly clock = new ManualClock();
   readonly published: UsageSnapshot[] = [];
+  /** The session each published snapshot was said to be of. */
+  readonly sessions: (string | undefined)[] = [];
   readonly binds: BindableTerminal[] = [];
   readonly follows: { target: HelperTarget; transcript: string; session: string }[] = [];
   readonly tallies: CountingTally[] = [];
@@ -169,10 +175,12 @@ class Rig {
     };
   }
 
-  start(machine: string | null = "box"): RecordedUsageWatch {
-    this.watch = new RecordedUsageWatch(this.deps(), { terminal: "box/t4", machine }, (snapshot) =>
-      this.published.push(snapshot),
-    );
+  start(machine: string | null = "box", before?: ToldUsage): RecordedUsageWatch {
+    const publish = (snapshot: UsageSnapshot, session?: string): void => {
+      this.published.push(snapshot);
+      this.sessions.push(session);
+    };
+    this.watch = new RecordedUsageWatch(this.deps(), { terminal: "box/t4", machine }, publish, before);
     return this.watch;
   }
 }
@@ -187,6 +195,148 @@ describe("the usage watch of an agent that records its usage in its transcript",
     assert.deepEqual(rig.last?.tokens, { input: 3, output: 0, cacheRead: 0, cacheWrite: 0 });
     assert.equal(rig.last?.costUsd, 1.5);
     rig.watch?.close();
+  });
+
+  describe("going on from what an earlier watch of the terminal told", () => {
+    const toldBefore = async (): Promise<ToldUsage> => {
+      const rig = new Rig();
+      rig.start();
+      await rig.clock.advance(0);
+      rig.watch?.close();
+      const session = rig.sessions.at(-1);
+      assert.ok(rig.last);
+      assert.notEqual(session, undefined);
+      return { snapshot: rig.last, session };
+    };
+    const inputs = (rig: Rig) => rig.published.map(({ tokens }) => tokens?.input);
+
+    it("publishes no sum of a part of the file, only the whole one", async () => {
+      const before = await toldBefore();
+      const rig = new Rig();
+      rig.followers = [new FakeFollower([window("d")], [window("c"), window("b"), window("a")])];
+      rig.start("box", before);
+      await rig.clock.advance(0);
+      assert.deepEqual(
+        rig.published.map(({ tokens }) => tokens?.input),
+        [4],
+      );
+      rig.watch?.close();
+    });
+
+    it("publishes nothing when the file sums to what it did", async () => {
+      const before = await toldBefore();
+      const rig = new Rig();
+      rig.start("box", before);
+      await rig.clock.advance(0);
+      assert.deepEqual(rig.published, []);
+      rig.watch?.close();
+    });
+
+    it("publishes each sum as it is read when the earlier watch was of another agent", async () => {
+      const before = await toldBefore();
+      const rig = new Rig();
+      rig.start("box", { ...before, snapshot: { ...before.snapshot, agent: "codex" } });
+      await rig.clock.advance(0);
+      assert.deepEqual(
+        rig.published.map(({ tokens }) => tokens?.input),
+        [1, 2, 3],
+      );
+      rig.watch?.close();
+    });
+
+    it("shows nothing of the session before, then each sum, in another session", async () => {
+      const before = await toldBefore();
+      const rig = new Rig();
+      rig.bindings = [boundToOther];
+      rig.start("box", before);
+      await rig.clock.advance(0);
+      assert.deepEqual(inputs(rig), [undefined, 1, 2, 3]);
+      rig.watch?.close();
+    });
+
+    it("tells the context and the limits of the newest window at once, with the sums as they were while a page fails", async () => {
+      const before = await toldBefore();
+      const five = { id: "primary", label: "5h", usedPercent: 40, resetsAt: null, minutes: 300 };
+      const rig = new Rig();
+      rig.tally = () => {
+        const tally = new CountingTally();
+        const usage = () =>
+          tally.texts.length === 0
+            ? tally.sums()
+            : { ...tally.sums(), context: { used: tally.texts.length, size: 100 }, windows: [five] };
+        return Object.assign(tally, { usage });
+      };
+      rig.followers = [new FakeFollower([window("c")], [{ kind: "failed", message: "ssh: connection lost" }])];
+      rig.start("box", before);
+      await rig.clock.advance(0);
+      assert.deepEqual(
+        rig.published.map(({ tokens, costUsd, context, windows }) => ({
+          input: tokens?.input,
+          costUsd,
+          context,
+          windows,
+        })),
+        [{ input: 3, costUsd: 1.5, context: { used: 1, size: 100 }, windows: [five] }],
+      );
+      rig.watch?.close();
+    });
+
+    /** What the newest window of a file says, whose earlier pages cannot be read, over a context told before. */
+    const contextAfter = async (told: Partial<ReturnType<CountingTally["sums"]>>) => {
+      const before = await toldBefore();
+      const rig = new Rig();
+      rig.tally = () => {
+        const tally = new CountingTally();
+        const usage = () => (tally.texts.length === 0 ? tally.sums() : { ...tally.sums(), context: null, ...told });
+        return Object.assign(tally, { usage });
+      };
+      rig.followers = [new FakeFollower([window("c")], [{ kind: "failed", message: "ssh: connection lost" }])];
+      rig.start("box", { ...before, snapshot: { ...before.snapshot, context: { used: 90, size: 100 } } });
+      await rig.clock.advance(0);
+      rig.watch?.close();
+      return rig.published.map(({ context }) => context);
+    };
+
+    it("drops the context when the newest reply tells none, as after the conversation was made shorter", async () => {
+      assert.deepEqual(await contextAfter({}), [null]);
+    });
+
+    it("keeps the context while the lines read tell the model and no reply", async () => {
+      assert.deepEqual(await contextAfter({ tokens: null, costUsd: null }), []);
+    });
+
+    it("drops a limit once its reset passed, while the snapshot told before stands", async () => {
+      const before = await toldBefore();
+      const resetsAt = new Date(START + 15_000).toISOString();
+      const five = { id: "primary", label: "5h", usedPercent: 40, resetsAt, minutes: 300 };
+      const rig = new Rig();
+      rig.followers = [new FakeFollower([])];
+      rig.start("box", { ...before, snapshot: { ...before.snapshot, windows: [five] } });
+      await rig.clock.advance(14_000);
+      assert.equal(rig.published.length, 0);
+      await rig.clock.advance(16_000);
+      assert.deepEqual(
+        rig.published.map(({ tokens, windows }) => ({ input: tokens?.input, windows })),
+        [{ input: 3, windows: [] }],
+      );
+      rig.watch?.close();
+    });
+
+    it("shows no usage once the helper finds the terminal in no session, and keeps it while the session is only not found", async () => {
+      const before = await toldBefore();
+      const left = new Rig();
+      left.bindings = [{ kind: "cant-tell", reason: "no session is it", store: "/home/me/.pi/agent/sessions" }];
+      left.start("box", before);
+      await left.clock.advance(0);
+      assert.deepEqual(inputs(left), [undefined]);
+      left.watch?.close();
+      const same = new Rig();
+      same.bindings = [{ kind: "cant-tell", reason: "no transcript yet", sessionId: SESSION }];
+      same.start("box", before);
+      await same.clock.advance(0);
+      assert.deepEqual(same.published, []);
+      same.watch?.close();
+    });
   });
 
   it("tells the tally the size of the context last told with its own session", async () => {

@@ -6,13 +6,12 @@ import type {
   HelperTarget,
   ReadPrompt,
   RequestAdapter,
-  UsageSnapshot,
 } from "@herdr-ade/agent-port";
 import { TerminalBinder, type BindHarness, type HcRun } from "#bind/bind.ts";
 import { ChoiceBinder, type ChoiceHarness, type ChoiceMemory } from "#bind/choice.ts";
 import type { SessionAdapter } from "#chat-view/session.ts";
 import type { Clock, TranscriptFollower } from "#follow/follow.ts";
-import type { UsageTarget, UsageWatch } from "#reader/read.ts";
+import type { PublishUsage, ToldUsage, UsageTarget, UsageWatch } from "#reader/read.ts";
 import type { UsageHost } from "#usage/claude-usage.ts";
 import { RecordedUsageWatch, type RecordedWatchDeps } from "#usage/recorded-watch.ts";
 
@@ -63,8 +62,8 @@ export type HarnessAdapter = {
 /** What a harness's usage watch is built from: the helper runners, the clock, Herdr's `hc` and `exec`, and the app home. */
 export type UsageWiring = { runners: HelperRunners; clock: Clock; hc: HcRun; exec: Exec; host: UsageHost };
 
-/** The watch of one terminal of a harness: it publishes the terminal's usage snapshot each time it changes. */
-export type TerminalWatcher = (target: UsageTarget, publish: (snapshot: UsageSnapshot) => void) => UsageWatch;
+/** The watch of one terminal of a harness: it publishes the terminal's usage snapshot each time it changes, going on from what was told before while the terminal is in that session. */
+export type TerminalWatcher = (target: UsageTarget, publish: PublishUsage, before?: ToldUsage) => UsageWatch;
 
 /** What the plugin has of a harness's usage. */
 export type UsageSupport = {
@@ -119,7 +118,7 @@ export const recordedUsage = ({ bind, agent, newTally, follow }: RecordedUsageHa
   watcher: (wiring) => {
     const { runners, clock, hc } = wiring;
     const binder = new TerminalBinder(bind, runners, clock.now);
-    return (target, publish) =>
+    return (target, publish, before) =>
       new RecordedUsageWatch(
         {
           agent,
@@ -131,6 +130,7 @@ export const recordedUsage = ({ bind, agent, newTally, follow }: RecordedUsageHa
         },
         target,
         publish,
+        before,
       );
   },
 });

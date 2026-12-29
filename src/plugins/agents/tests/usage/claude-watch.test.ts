@@ -6,6 +6,7 @@ import type { EarlierAnswer, FollowerOptions, NextAnswer, OpenAnswer } from "../
 import { ClaudeWatch, type ClaudeWatchDeps } from "../../src/usage/claude-watch.ts";
 import { SharedLimits } from "../../src/usage/shared-limits.ts";
 import type { ClaudeUsageRead } from "../../src/usage/claude-usage.ts";
+import type { ToldUsage } from "../../src/reader/read.ts";
 import type { LimitsReading, LimitsTarget } from "@herdr-ade/agent-claude-code";
 import { Deferred, FakeFollower, ManualClock, START, settle } from "./watch-fakes.ts";
 
@@ -82,6 +83,8 @@ const boundToOther: Binding = {
 class Rig {
   readonly clock = new ManualClock();
   readonly published: UsageSnapshot[] = [];
+  /** The session each published snapshot was said to be of. */
+  readonly sessions: (string | undefined)[] = [];
   readonly described: string[][] = [];
   readonly binds: BindableTerminal[] = [];
   readonly follows: { target: HelperTarget; transcript: string; options: FollowerOptions | undefined }[] = [];
@@ -135,8 +138,12 @@ class Rig {
     };
   }
 
-  async start(terminal = { terminal: "t7", machine: null as string | null }): Promise<this> {
-    this.watch = new ClaudeWatch(this.deps(), terminal, (snapshot) => this.published.push(snapshot));
+  async start(terminal = { terminal: "t7", machine: null as string | null }, before?: ToldUsage): Promise<this> {
+    const publish = (snapshot: UsageSnapshot, session?: string): void => {
+      this.published.push(snapshot);
+      this.sessions.push(session);
+    };
+    this.watch = new ClaudeWatch(this.deps(), terminal, publish, before);
     await settle();
     return this;
   }
@@ -145,6 +152,137 @@ class Rig {
     return this.published.at(-1);
   }
 }
+
+describe("a watch that goes on from what an earlier one of the terminal told", () => {
+  const HERE = { terminal: "t7", machine: null };
+  const fiveHours = { id: "five_hour", label: "5h", usedPercent: 40, resetsAt: null, minutes: 300 };
+  const shown: UsageSnapshot = {
+    version: 1,
+    agent: "claude-code",
+    terminal: "t7",
+    at: new Date(START - 60_000).toISOString(),
+    model: "claude-opus-4-1",
+    context: { used: 900, size: 200_000 },
+    tokens: tallyOf(1),
+    costUsd: COST_OF_ONE,
+    limitsNote: null,
+    windows: [fiveHours],
+  };
+  /** The snapshot on show, told by an earlier watch while the terminal was in the session of the binding. */
+  const toldIn = async (binding: Binding, snapshot = shown): Promise<ToldUsage> => {
+    const rig = new Rig();
+    rig.bindings = [binding];
+    await rig.start(HERE);
+    rig.watch?.close();
+    const session = rig.sessions.at(-1);
+    assert.notEqual(session, undefined);
+    return { snapshot, session };
+  };
+  const unread = (): Promise<ClaudeUsageRead> => new Deferred<ClaudeUsageRead>().promise;
+
+  it("changes each value as it is read and keeps the others as they were", async () => {
+    const rig = new Rig();
+    const tokens = new Deferred<ClaudeUsageRead>();
+    const limits = new Deferred<LimitsReading>();
+    rig.readAnswers = [tokens.promise];
+    rig.limitAnswers = [limits.promise];
+    await rig.start(HERE, await toldIn(bound));
+    assert.deepEqual(
+      rig.published.map(({ context, tokens: told, windows }) => ({ context, told, windows })),
+      [{ context: { used: 1150, size: 200_000 }, told: tallyOf(1), windows: [fiveHours] }],
+    );
+    tokens.resolve(counted(2));
+    await settle();
+    assert.deepEqual([rig.last?.tokens, rig.last?.windows], [tallyOf(2), [fiveHours]]);
+    limits.resolve({ kind: "windows", windows: [{ ...fiveHours, usedPercent: 41 }] });
+    await settle();
+    assert.deepEqual([rig.last?.tokens, rig.last?.windows[0]?.usedPercent], [tallyOf(2), 41]);
+    rig.watch?.close();
+  });
+
+  it("publishes nothing when every value is what it was", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [{ kind: "windows", windows: [fiveHours] }];
+    await rig.start(HERE, await toldIn(bound, { ...shown, context: { used: 1150, size: 200_000 } }));
+    assert.deepEqual(rig.published, []);
+    rig.watch?.close();
+  });
+
+  it("keeps the context while it pages back for a reply, and drops it once the file holds none", async () => {
+    const rig = new Rig();
+    rig.limitAnswers = [{ kind: "windows", windows: [fiveHours] }];
+    rig.follower = new FakeFollower([lines(filler(KIB))], [{ kind: "lines", lines: [filler(KIB)] }]);
+    await rig.start(HERE, await toldIn(bound));
+    assert.deepEqual(
+      rig.published.map(({ model, context }) => ({ model, context })),
+      [{ model: null, context: null }],
+    );
+    rig.watch?.close();
+  });
+
+  it("takes nothing from what another agent told in the same terminal", async () => {
+    const rig = new Rig();
+    rig.readAnswers = [unread()];
+    await rig.start(HERE, await toldIn(bound, { ...shown, agent: "pi" }));
+    assert.deepEqual([rig.last?.tokens, rig.last?.windows], [null, []]);
+    rig.watch?.close();
+  });
+
+  const reopened: Binding = { ...bound, openedAt: START - 1000 };
+  for (const [what, now] of [
+    ["another session", boundToOther],
+    ["the same session opened again", reopened],
+  ] as const) {
+    it(`drops the tokens, the cost and the context at once in ${what}, and keeps the account's limits`, async () => {
+      const rig = new Rig();
+      rig.bindings = [now];
+      rig.readAnswers = [unread()];
+      rig.limitAnswers = [new Deferred<LimitsReading>().promise];
+      rig.follower = new FakeFollower([lines(filler(KIB))]);
+      await rig.start(HERE, await toldIn(bound));
+      assert.deepEqual(
+        rig.published.map(({ model, context, tokens, costUsd, windows }) => ({
+          model,
+          context,
+          tokens,
+          costUsd,
+          windows,
+        })),
+        [{ model: null, context: null, tokens: null, costUsd: null, windows: [fiveHours] }],
+      );
+      rig.watch?.close();
+    });
+  }
+
+  it("keeps the values of the session while their reads fail", async () => {
+    const rig = new Rig();
+    rig.readAnswers = [{ kind: "failed", message: "ssh: connection lost" }];
+    rig.limitAnswers = [{ kind: "windows", windows: [fiveHours] }];
+    rig.follower = new FakeFollower([]);
+    await rig.start(HERE, await toldIn(bound));
+    await rig.clock.advance(1000);
+    assert.deepEqual(rig.published, []);
+    rig.watch?.close();
+  });
+
+  it("keeps the context when the first window comes only after a failed call and holds no reply", async () => {
+    const rig = new Rig();
+    rig.readAnswers = [unread()];
+    rig.limitAnswers = [{ kind: "windows", windows: [fiveHours] }];
+    rig.follower = new FakeFollower(
+      [{ kind: "failed", message: "ssh: connection lost" }],
+      [{ kind: "lines", lines: [line(reply("claude-opus-4-1", 901))] }],
+    );
+    rig.follower.say(reset(filler(KIB)));
+    await rig.start(HERE, await toldIn(bound));
+    await rig.clock.advance(1000);
+    assert.deepEqual(
+      rig.published.map(({ context }) => context?.used),
+      [901],
+    );
+    rig.watch?.close();
+  });
+});
 
 describe("a watch finds the terminal's session", () => {
   it("describes the terminal and binds it on its own machine, with the foreground and turn Herdr gave", async () => {
