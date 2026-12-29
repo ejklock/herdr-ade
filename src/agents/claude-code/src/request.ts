@@ -19,6 +19,14 @@ const KEYED_CHOICE = /^\s*([a-z]+(?:\+[a-z]+)*) to (.+?)\s*$/i;
 const UNNUMBERED_CURSOR = /^\s*❯\s/;
 /** A bar Claude Code draws before a long question's text. */
 const BAR = /^│\s*/;
+/** The bar Claude Code 2.1.358 draws beside each line of a command and of what it warns about it; the line's own indent follows. */
+const SIDE_BAR = /^│ ?/;
+/** The start of the question itself, which ends what is under the command. */
+const QUESTION = /^(?:Do|Would) you want /;
+/** The start of a warning of its own under the command. */
+const WARNING = /^⚠/;
+/** The warning that a permission nobody answers is refused by itself, with the time left, which runs. */
+const TIME_LEFT = /⚠ Claude Code will automatically block this request in [^,\n]+, [^\n]*?session\s*/;
 /** A numbered option, with the arrow on the highlighted one. */
 const OPTION = /^\s*(❯\s+)?(\d+)\.\s+(.*?)\s*$/;
 /** The tab line of a set of questions: the word, then the questions' short names after a dot or after wide gaps. */
@@ -212,6 +220,25 @@ function planText(
   return inside.length > 0 ? inside.join("\n") : undefined;
 }
 
+const unbarred = (line: string): string => line.replace(SIDE_BAR, "");
+
+/**
+ * What stands between the command and the options: each warning on a line of its own, then the question. A line that a
+ * narrow terminal wrapped goes on with the one before.
+ */
+function questionOf(lines: readonly string[]): string {
+  const parts: { barred: boolean; text: string }[] = [];
+  for (const line of lines) {
+    const barred = SIDE_BAR.test(line);
+    const last = parts.at(-1);
+    const text = unbarred(line).trim();
+    const isNew = last === undefined || last.barred !== barred || WARNING.test(text) || QUESTION.test(text);
+    if (isNew) parts.push({ barred, text });
+    else last.text = `${last.text} ${text}`;
+  }
+  return parts.map((part) => part.text).join("\n");
+}
+
 /**
  * A permission or the plan-mode exit: a title, what it is for, the command or plan, the question and the options. A
  * dialog with no numbered options whose hint line names a key per choice (the auto mode check: "enter to stay in auto
@@ -237,17 +264,25 @@ function choicePage(lines: readonly string[], hints: string, turns: readonly Tur
       same: identity(["plan", title, plan ?? null, options.map((row) => row.label)]),
     };
   }
-  const detail = before.join(" ").trim();
-  const question = (inside.length > 0 ? after : []).join(" ").trim();
+  const detail = before.map(unbarred).join(" ").trim();
+  const subject = inside.map(unbarred);
+  const question = questionOf(inside.length > 0 ? after : []);
   return {
     kind: "permission",
     title,
     detail: detail === "" ? undefined : detail,
-    subject: inside,
+    subject,
     question,
     options,
     cursor,
-    same: identity(["permission", title, detail, inside, question, options.map((row) => row.label)]),
+    same: identity([
+      "permission",
+      title,
+      detail,
+      subject,
+      question.replace(TIME_LEFT, ""),
+      options.map((row) => row.label),
+    ]),
   };
 }
 

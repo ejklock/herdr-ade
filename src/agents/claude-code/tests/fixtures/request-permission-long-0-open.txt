@@ -1,0 +1,85 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /work
+
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and
+▎ blocks the rest.
+▎ https://code.claude.com/docs/en/permission-modes
+
+❯ Regenerate the slides.
+
+● Regenerating the slides and comparing them
+  ⎿  $ cat > $TMPDIR/e.py <<'E'
+     def swap(p, pairs):
+     for a, b in pairs:
+     assert a != b
+     swap('x', […
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Regenerate the slides and compare them
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ cat > $TMPDIR/e.py <<'E'
+ │ def swap(p, pairs):
+ │     for a, b in pairs:
+ │         assert a != b
+ │
+ │ swap('x', [
+ │     ("item 1", "a value of the table that is long enough to be wider than a card of the chat, 1 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 2", "a value of the table that is long enough to be wider than a card of the chat, 2 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 3", "a value of the table that is long enough to be wider than a card of the chat, 3 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 4", "a value of the table that is long enough to be wider than a card of the chat, 4 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 5", "a value of the table that is long enough to be wider than a card of the chat, 5 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 6", "a value of the table that is long enough to be wider than a card of the chat, 6 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 7", "a value of the table that is long enough to be wider than a card of the chat, 7 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 8", "a value of the table that is long enough to be wider than a card of the chat, 8 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 9", "a value of the table that is long enough to be wider than a card of the chat, 9 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 10", "a value of the table that is long enough to be wider than a card of the chat, 10 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 11", "a value of the table that is long enough to be wider than a card of the chat, 11 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 12", "a value of the table that is long enough to be wider than a card of the chat, 12 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 13", "a value of the table that is long enough to be wider than a card of the chat, 13 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 14", "a value of the table that is long enough to be wider than a card of the chat, 14 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 15", "a value of the table that is long enough to be wider than a card of the chat, 15 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 16", "a value of the table that is long enough to be wider than a card of the chat, 16 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 17", "a value of the table that is long enough to be wider than a card of the chat, 17 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 18", "a value of the table that is long enough to be wider than a card of the chat, 18 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 19", "a value of the table that is long enough to be wider than a card of the chat, 19 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 20", "a value of the table that is long enough to be wider than a card of the chat, 20 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 21", "a value of the table that is long enough to be wider than a card of the chat, 21 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 22", "a value of the table that is long enough to be wider than a card of the chat, 22 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 23", "a value of the table that is long enough to be wider than a card of the chat, 23 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 24", "a value of the table that is long enough to be wider than a card of the chat, 24 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 25", "a value of the table that is long enough to be wider than a card of the chat, 25 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 26", "a value of the table that is long enough to be wider than a card of the chat, 26 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 27", "a value of the table that is long enough to be wider than a card of the chat, 27 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 28", "a value of the table that is long enough to be wider than a card of the chat, 28 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 29", "a value of the table that is long enough to be wider than a card of the chat, 29 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 30", "a value of the table that is long enough to be wider than a card of the chat, 30 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 31", "a value of the table that is long enough to be wider than a card of the chat, 31 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 32", "a value of the table that is long enough to be wider than a card of the chat, 32 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 33", "a value of the table that is long enough to be wider than a card of the chat, 33 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 34", "a value of the table that is long enough to be wider than a card of the chat, 34 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 35", "a value of the table that is long enough to be wider than a card of the chat, 35 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 36", "a value of the table that is long enough to be wider than a card of the chat, 36 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 37", "a value of the table that is long enough to be wider than a card of the chat, 37 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 38", "a value of the table that is long enough to be wider than a card of the chat, 38 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 39", "a value of the table that is long enough to be wider than a card of the chat, 39 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │     ("item 40", "a value of the table that is long enough to be wider than a card of the chat, 40 of 40, and goes on past the edge of the terminal so it wraps there"),
+ │ ])
+ │ E
+ │ O=/tmp/out; x=slides
+ │ rm -f $O/$x/*
+ │ python3 -I $TMPDIR/e.py
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ │ Dangerous rm operation on possibly-empty variable path: $O/$x/* in `rm -f $O/$x/*` (rewrite it as "${O:?}"/"${x:?}"/* or use a literal path)
+ ⚠ Claude Code will automatically block this request in 1:51, to avoid holding up an unattended session
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · esc to cancel

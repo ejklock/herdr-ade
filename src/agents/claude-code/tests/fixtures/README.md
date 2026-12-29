@@ -83,6 +83,9 @@
   server asks the questions with `AskUserQuestion`, the permission and the denial with a `Bash` call under
   `--permission-mode default`, and the plan with `ExitPlanMode` under `--permission-mode plan`. Each holds only the
   container's working folder and the harness's own prompts (checked with `grep`).
+- `request-permission-long-0-open.txt` is a Claude Code 2.1.358 screen of 200 columns, read with `hc read` in a container
+  with no network, where the fake model server asked for a `Bash` call of a long command. Line ends are trimmed and
+  runs of blank lines made one. It shows the bar beside the command, a warning about it, and the time left to answer.
 - `get-usage-2.1.354-team.json` is the answer Claude Code 2.1.354 printed, on one line, to a `get_usage` control request
   with `skip_behaviors: true`, sent after `initialize` by the limits reader's own arguments and `--strict-mcp-config` on a
   machine signed in to a team subscription (one run the owner authorized, captured 2026-12-21). It is pretty-printed

@@ -34,6 +34,8 @@
 * [0115 — The limits of Codex told only earlier in its file are shown](0115-the-limits-of-codex-told-only-earlier-in-its-file-are-shown.md) - open
 * [0116 — The chat answers what Pi asks](0116-the-chat-answers-what-pi-asks.md) - open
 * [0117 — Own words with accents reach Claude Code from the chat](0117-own-words-with-accents-reach-claude-code-from-the-chat.md) - open
+* [0118 — The card of a long permission fits the screen](0118-the-card-of-a-long-permission-fits-the-screen.md) - open
+* [0119 — A message sent from the chat reaches the agent once](0119-a-message-sent-from-the-chat-reaches-the-agent-once.md) - open
 
 ## Closed
 

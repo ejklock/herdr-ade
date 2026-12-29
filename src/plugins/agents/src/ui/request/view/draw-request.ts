@@ -29,7 +29,8 @@ const OPTION_RADIUS = 11;
 const KEY_BOX = 20;
 const CHIP_RADIUS = 999;
 const BLOCK_RADIUS = 10;
-const PLAN_MAX_HEIGHT = 230;
+/** The height past which a plan or a command scrolls, so the options under it stay on the screen. */
+const BLOCK_MAX_HEIGHT = 230;
 
 /** What the view gives the drawing. */
 export type RequestCardEnv = {
@@ -118,34 +119,40 @@ function title(env: RequestCardEnv): Element {
     .min_w(0)
     .items_baseline()
     .gap(8)
-    .child(div().min_w(0).text_size(TITLE_TEXT).font_semibold().child(words));
+    .child(
+      v_flex()
+        .min_w(0)
+        .gap(4)
+        .text_size(TITLE_TEXT)
+        .font_semibold()
+        .children(words.split("\n").map((line) => div().child(line))),
+    );
   return request.kind === "question" && request.multiple
     ? row.child(div().flex_shrink_0().text_size(LABEL_TEXT).text_color(palette.get("muted")).child("choose any"))
     : row;
 }
 
-/** A block of monospaced text: a permission's command. */
-function codeBlock(env: RequestCardEnv, lines: readonly string[]): Element {
-  const { palette, mono } = env;
+/** A block of monospaced text that scrolls past a height and wraps its lines: a permission's command, read whole before it is allowed. */
+function codeBlock({ palette, mono }: RequestCardEnv, lines: readonly string[]): Element {
   const text = (line: string): Element => {
     const row = div()
       .text_size(LABEL_TEXT + 0.5)
-      .whitespace_nowrap()
-      .child(line);
+      .child(line === "" ? " " : line);
     return mono === "" ? row : row.font_family(mono);
   };
-  return v_flex()
-    .id("chat-request-subject")
-    .w_full()
-    .min_w(0)
-    .overflow_hidden()
-    .px(12)
-    .py(10)
-    .rounded(BLOCK_RADIUS)
-    .bg(palette.get("background"))
-    .border(1)
-    .border_color(palette.get("border"))
-    .children(lines.map(text));
+  return scrollBox(
+    "chat-request-subject",
+    v_flex()
+      .min_w(0)
+      .px(12)
+      .py(10)
+      .rounded(BLOCK_RADIUS)
+      .bg(palette.get("background"))
+      .border(1)
+      .border_color(palette.get("border"))
+      .children(lines.map(text)),
+    { most: BLOCK_MAX_HEIGHT },
+  );
 }
 
 /** What the request shows besides its options: a permission's purpose and command, a plan, the review's answers. */
@@ -177,7 +184,7 @@ function body(env: RequestCardEnv): Element[] {
                 .child(line === "" ? " " : line),
             ),
           ),
-        { most: PLAN_MAX_HEIGHT },
+        { most: BLOCK_MAX_HEIGHT },
       ),
     ];
   }

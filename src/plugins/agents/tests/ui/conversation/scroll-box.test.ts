@@ -63,6 +63,14 @@ const planCard = () =>
     ui: { at: 0, chosen: new Set(), own: "" },
   } as unknown as RequestEnv);
 
+const permissionCard = () =>
+  drawRequestCard({
+    palette,
+    mono: "",
+    request: { kind: "permission", title: "Bash command", subject: LINES, question: "Careful.\nProceed?", options: [] },
+    choice: { same: "", highlighted: 0, ticked: [] },
+  } as unknown as RequestEnv);
+
 const queue = () =>
   drawQueued({ palette, width: 900 } as unknown as QueueEnv, [
     { id: "q1", text: "later", files: [], state: "waiting" } as unknown as Parameters<typeof drawQueued>[1][number],
@@ -92,6 +100,7 @@ describe("a box that scrolls past a height", () => {
     ["another tool's result", () => drawToolCall(opened(), call), "c1-output"],
     ["a result in the cards look", () => drawCardsToolCall(opened(), call), "c1-result"],
     ["the plan of a request", planCard, "chat-request-plan"],
+    ["the command of a permission", permissionCard, "chat-request-subject"],
     ["the queued messages", queue, "chat-queued-rows"],
   ];
   for (const [what, draw, id] of boxes)
@@ -101,6 +110,13 @@ describe("a box that scrolls past a height", () => {
       assert.ok(has(area, "overflow_y_scroll") && has(area, "min_h"), "the area does not scroll");
       assert.ok(!has(area, "max_h"), "Herdr scrolls no area with a limit of its own");
     });
+
+  it("wraps the lines of a permission's command, so none is cut at the card's edge", () => {
+    const { area } = boxOf(tree(permissionCard()), "chat-request-subject");
+    const lines = area.children.filter((child) => typeof child !== "string");
+    assert.equal(lines.length, LINES.length);
+    assert.ok(!lines.some((line) => has(line, "whitespace_nowrap")));
+  });
 
   /** Whether a turn of the wheel over a command's output stays there, with the output scrolled to `y` of 1000 in 240. */
   function staysAt(y: number, delta: number): boolean {
