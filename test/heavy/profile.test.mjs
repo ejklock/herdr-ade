@@ -36,15 +36,23 @@ function routerOf() {
 }`;
 
 /** Runs a metered bundle; its classes, and each line it told once its wait ended. */
-function run(source) {
+function run(source, props = null) {
   const told = [];
   const waits = [];
-  const body = source.replace('import { exec as meterExec } from "herdr";', "");
+  const body = source.replace(/^import \{[^}]*\} from "herdr";$/gm, "");
   const cx = { timer: { after: (_ms, tell) => waits.push(tell) } };
   const made = new Function(
     "meterExec",
-    `${body}\nreturn { Block, Mounted: mountEachCopy(View), Router: routerOf() };`,
-  )((_command, args) => told.push(JSON.parse(args[3])));
+    "meterProps",
+    "meterRaw1",
+    "meterRaw2",
+    `${body}\nreturn { Block, Mounted: mountEachCopy(View), Router: routerOf(), press: typeof press === "function" ? press : undefined };`,
+  )(
+    (_command, args) => told.push(JSON.parse(args[3])),
+    () => props,
+    (key, value) => `shared ${key} ${value}`,
+    (command) => `ran ${command}`,
+  );
   return { ...made, cx, told, pass: () => waits.splice(0).forEach((tell) => tell()) };
 }
 
@@ -67,6 +75,34 @@ describe("the meter", () => {
         ["Block", 2, 2],
         ["View", 1, 1],
       ],
+    );
+  });
+
+  it("tells the blocks of one mod apart by the role their props name", () => {
+    const { source } = metered(BUNDLE, "workspaces", "/log");
+    const { Block, cx, told, pass } = run(source, { role: "chrome", footer: true });
+    new Block().render(cx);
+    pass();
+    assert.deepEqual(Object.keys(told[0].views), ["Block (chrome footer)"]);
+    assert.equal("events" in told[0], false);
+  });
+
+  it("traces, when asked, each draw and each change the mod makes, which still does what it did", () => {
+    const bundle = `import {
+  theme,
+  setShared as setShared2,
+  run
+} from "herdr";
+${BUNDLE}
+function press() { return [setShared2("chat.panes", 1), run("pane.split", {})]; }`;
+    const { source } = metered(bundle, "chat", "/log", true);
+    const { Block, press, cx, told, pass } = run(source);
+    assert.deepEqual(press(), ["shared chat.panes 1", "ran pane.split"]);
+    new Block().render(cx);
+    pass();
+    assert.deepEqual(
+      told[0].events.map(({ wrote, drew }) => wrote ?? drew),
+      ["setShared chat.panes", "run pane.split", "Block"],
     );
   });
 

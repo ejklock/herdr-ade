@@ -14,7 +14,9 @@ if (battery === undefined)
   throw new Error(`no battery for ${feature}; there is one for: ${Object.keys(FEATURES).join(", ")}`);
 const draws = join(folder, "draws.jsonl");
 const readings = join(folder, "readings.jsonl");
-const wanted = battery.moments(await battery.prepare(draws));
+const only = process.env.PROFILE_MOMENTS ?? "";
+const wanted = battery.moments(await battery.prepare(draws)).filter(({ name }) => name.includes(only));
+if (wanted.length === 0) throw new Error(`no moment of ${feature} is named "${only}"`);
 for (let round = 1; round <= ROUNDS; round += 1) {
   for (const moment of wanted) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- one moment is read at a time
