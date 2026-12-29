@@ -2,7 +2,7 @@
 type: Issue
 title: Opening and closing a chat redraws the window less
 description: What a chat writes as it is opened and closed goes together, so Herdr draws every block of the window fewer times.
-status: open
+status: closed
 timestamp: 2026-12-29T18:05:20Z
 ---
 
