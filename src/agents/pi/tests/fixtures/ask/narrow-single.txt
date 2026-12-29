@@ -1,0 +1,40 @@
+
+[Extensions]
+  ask
+
+
+ Warning: fd not found. Offline mode enabled, skipping
+ download.
+
+
+ Run the shell command echo fake-tool-ok and tell me what
+ it printed.
+
+
+
+ Ask Names · Name
+
+
+────────────────────────────────────────────────────────────
+ ←  ■ Names   □ Name   ✓ Submit  →
+
+
+ Which of these long names should the release branch carry
+ when it leaves the main one?
+
+❯ 1. release/2026-12-29-with-a-long-name-that-wraps-around
+     The date first, then what it holds, so the branches
+     sort by day in every list
+  2. next
+     Short
+  3. Type something.
+
+────────────────────────────────────────────────────────────
+
+ Enter to select · ↑/↓ to navigate · n to add notes · Tab t…
+
+
+
+
+/work
+↑2.6k ↓177 2.2%/128k (auto)                       fake-model

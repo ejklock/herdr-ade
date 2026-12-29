@@ -113,3 +113,24 @@ Cut before they were copied: the text and the fields of PiG's `system` message, 
 - `oh-my-pi-cleared.jsonl`: three messages, `/clear`, and two more.
 - `prime.jsonl`: as `pig.jsonl`. Prime has one tool, `python_repl`, whose Python it fetches on the first run, so offline
   no call of it succeeds; the tests make one by hand, by the shape its source writes (`crates/pa-core/src/tools/ipython.rs`).
+
+## The question tool's screens
+
+`ask/*.txt` are what `hc read` printed for Pi 1.12.0 with the extension `@juicesharp/rpiv-ask-user-question` 2.16.0 while
+its tool `ask_user_question` waited, on 2026-12-29, in the same image with no network, against the fake model server.
+The spaces at the end of each line are taken off; nothing else is changed. The terminal had 200 columns, the `narrow-*`
+ones 60 by 40, and `short` 60 by 16.
+
+- One question of one option: `single`, `single-own-words` (its last row open, two letters typed), `answered`.
+- One question of several options: `alone` (one ticked).
+- Several options first, then one: `several`, `several-ticked`, `several-own-row`, `several-next`, `review` (one answered).
+- One option first, then several: `back` and `back-own-words` (the first question again after an answer),
+  `review-complete`, `review-cancel`, `notes` (its notes open), `folded`.
+- Outside what the card shows: `preview` and `preview-own-row` (options with a preview, 90 by 45), `saved-note`,
+  `notes-long` (long notes open and scrolled, 100 by 60).
+- Long names: `narrow-several`, `narrow-single`, `narrow-review`, `short` (rows cut by the terminal's height).
+
+To capture them again: Pi's `package` folder and the extension's `node_modules` are mounted read-only, a file
+`~/.pi/agent/extensions/ask/index.ts` exports the extension, the fake server answers the prompt with a call of the tool,
+and each screen is read a second after its `hc keys`. A terminal gets its size from an `hc attach` under
+`script -qfc "stty cols 60 rows 40; hc attach <terminal>"`.

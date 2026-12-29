@@ -40,7 +40,8 @@ function fakeHc(screens: string[], keysCode = 0): { hc: (args: string[]) => Prom
   const hc = async (args: string[]): Promise<HcAnswer> => {
     calls.push(args);
     if (args[0] === "read") return { code: 0, stdout: screens.shift() ?? "", stderr: "" };
-    if (args[0] === "keys") return { code: keysCode, stdout: "", stderr: keysCode === 0 ? "" : "no such terminal" };
+    if (args[0] === "keys" || args[0] === "send")
+      return { code: keysCode, stdout: "", stderr: keysCode === 0 ? "" : "no such terminal" };
     return { code: 1, stdout: "", stderr: "unexpected" };
   };
   return { hc, calls };
@@ -203,6 +204,50 @@ describe("RequestDesk.answer", () => {
       [["keys", "t1", "4"]],
     );
     assert.ok(calls.length < 60, "the wait is bounded");
+  });
+
+  it("pastes a step's words whole into the field the screen shows open, and says why when that fails", async () => {
+    const words = "-- é só isso?\nSim";
+    const pasting: RequestAdapter = {
+      read: readFake,
+      keys: () => [{ keys: ["3"] }, { text: words, when: (now) => "cursor" in now && now.cursor === 2 }],
+    };
+    const { hc, calls } = fakeHc(["request:a", "request:a", "request:a@2"]);
+    const desk = new RequestDesk({ hc, adapterFor: () => pasting, sleep });
+    assert.deepEqual(await desk.answer("t1", request("a"), { kind: "own", text: words }, []), { kind: "sent" });
+    assert.deepEqual(
+      calls.filter((call) => call[0] !== "read"),
+      [
+        ["keys", "t1", "3"],
+        ["send", "--force", "t1", "--", words],
+      ],
+    );
+    const pasteOnly: RequestAdapter = { read: readFake, keys: () => [{ text: words }] };
+    const failing = new RequestDesk({ hc: fakeHc(["request:a"], 1).hc, adapterFor: () => pasteOnly, sleep });
+    assert.deepEqual(await failing.answer("t1", request("a"), { kind: "own", text: words }, []), {
+      kind: "failed",
+      reason: "no such terminal",
+    });
+  });
+
+  it("is done with a paste once the screen leaves the request, though hc send has not come back", async () => {
+    const pasting: RequestAdapter = {
+      read: readFake,
+      keys: () => [{ text: "words", when: (now) => now.same === "a" }],
+    };
+    const { hc, calls } = fakeHc(["request:a", "request:a", "request:a", "request:b"]);
+    const slow = (args: string[]): Promise<HcAnswer> =>
+      args[0] === "send" ? new Promise<HcAnswer>(() => calls.push(args)) : hc(args);
+    const desk = new RequestDesk({ hc: slow, adapterFor: () => pasting, sleep });
+    const outcome = await Promise.race([
+      desk.answer("t1", request("a"), { kind: "own", text: "words" }, []),
+      new Promise((resolve) => setTimeout(resolve, 200, "still waiting")),
+    ]);
+    assert.deepEqual(outcome, { kind: "sent" });
+    assert.deepEqual(
+      calls.map((call) => call[0]),
+      ["read", "read", "send", "read", "read"],
+    );
   });
 
   it("refuses for a terminal with no adapter", async () => {

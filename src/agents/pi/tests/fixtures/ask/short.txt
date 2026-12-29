@@ -1,0 +1,16 @@
+
+
+────────────────────────────────────────────────────────────
+ ←  □ Names   □ Name   ✓ Submit  →
+
+
+↑
+❯ 1. [ ] release/2026-12-29-with-a-long-name-that-wraps-aro…
+  The date first, then what it holds, so the branches
+  sort by day in every list
+↓
+────────────────────────────────────────────────────────────
+
+ Enter to select · ↑/↓ to navigate · Space to toggle · n to…
+/work
+↑2.6k ↓177 2.2%/128k (auto)                       fake-model
